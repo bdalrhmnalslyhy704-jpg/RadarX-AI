@@ -126,12 +126,12 @@ function validateHead(head, names, name) {
       'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY'&&
     calibration.training_partition==='PURGED_INNER_TRAINING_EXECUTION_HEAD_TRAINING_BLOCK'&&
     calibration.calibration_partition==='PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK'&&
-    Number.isInteger(calibration.training_rows)&&calibration.training_rows>=20&&
-    Number.isInteger(calibration.training_positive_rows)&&calibration.training_positive_rows>=8&&
-    Number.isInteger(calibration.training_non_positive_rows)&&calibration.training_non_positive_rows>=8&&
-    Number.isInteger(calibration.calibration_rows)&&calibration.calibration_rows>=30&&
-    Number.isInteger(calibration.calibration_positive_rows)&&calibration.calibration_positive_rows>=8&&
-    Number.isInteger(calibration.calibration_non_positive_rows)&&calibration.calibration_non_positive_rows>=8&&
+    Number.isInteger(calibration.training_rows)&&calibration.training_rows>=100&&
+    Number.isInteger(calibration.training_positive_rows)&&calibration.training_positive_rows>=50&&
+    Number.isInteger(calibration.training_non_positive_rows)&&calibration.training_non_positive_rows>=50&&
+    Number.isInteger(calibration.calibration_rows)&&calibration.calibration_rows>=100&&
+    Number.isInteger(calibration.calibration_positive_rows)&&calibration.calibration_positive_rows>=50&&
+    Number.isInteger(calibration.calibration_non_positive_rows)&&calibration.calibration_non_positive_rows>=50&&
     Number.isInteger(calibration.purged_rows)&&calibration.purged_rows>0&&
     Number.isInteger(calibration.horizon_ms)&&calibration.horizon_ms===14_400_000&&
     finite(calibration.training_max_at)&&finite(calibration.training_max_resolved_at)&&
