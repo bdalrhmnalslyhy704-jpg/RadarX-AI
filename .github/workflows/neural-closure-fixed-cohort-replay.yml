@@ -28,6 +28,7 @@ on:
       - 'phase2/core/temporal-logistic-baseline.mjs'
       - 'phase2/core/neural-closure-contracts.mjs'
       - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
+      - 'phase2/tests/neural-closure-training-wiring.test.mjs'
       - 'phase2/tests/ordered-temporal-ranker-artifact.test.mjs'
       - 'phase2/tests/hurdle-v2-artifact-contract.test.mjs'
       - '.github/workflows/neural-closure-fixed-cohort-replay.yml'
@@ -43,6 +44,7 @@ on:
       - 'phase2/core/temporal-logistic-baseline.mjs'
       - 'phase2/core/neural-closure-contracts.mjs'
       - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
+      - 'phase2/tests/neural-closure-training-wiring.test.mjs'
       - 'phase2/tests/ordered-temporal-ranker-artifact.test.mjs'
       - 'phase2/tests/hurdle-v2-artifact-contract.test.mjs'
       - '.github/workflows/neural-closure-fixed-cohort-replay.yml'
@@ -89,6 +91,7 @@ jobs:
         run: |
           node --test \
             phase2/tests/temporal-lstm-hybrid.test.mjs \
+            phase2/tests/neural-closure-training-wiring.test.mjs \
             phase2/tests/ordered-temporal-ranker-artifact.test.mjs \
             phase2/tests/hurdle-v2-artifact-contract.test.mjs
 
