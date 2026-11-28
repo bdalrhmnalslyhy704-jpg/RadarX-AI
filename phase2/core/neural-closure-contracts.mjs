@@ -2689,8 +2689,40 @@ export function bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
   ]));
   const baseline=probabilitiesByModel.LOGISTIC_REGRESSION;
   const firstDay=days[0];
-  const blockStarts=days.slice(0,days.length-blockLengthDays+1);
   const dayRows=days.map(day=>dayMap.get(day));
+  const blockStarts=[];
+  let currentContiguousRunDays=0;
+  let minimumIndependentBlockCount=0;
+  for(let dayIndex=0;dayIndex<days.length;dayIndex++){
+    const contiguous=dayIndex===0||
+      days[dayIndex]-days[dayIndex-1]===86_400_000;
+    if(!contiguous){
+      minimumIndependentBlockCount+=Math.floor(
+        currentContiguousRunDays/blockLengthDays
+      );
+      currentContiguousRunDays=0;
+    }
+    currentContiguousRunDays++;
+  }
+  minimumIndependentBlockCount+=Math.floor(
+    currentContiguousRunDays/blockLengthDays
+  );
+  for(let startIndex=0;startIndex<=days.length-blockLengthDays;startIndex++){
+    let contiguous=true;
+    for(let offset=1;offset<blockLengthDays;offset++){
+      if(days[startIndex+offset]-days[startIndex+offset-1]!==86_400_000){
+        contiguous=false;
+        break;
+      }
+    }
+    if(contiguous)blockStarts.push(startIndex);
+  }
+  if(minimumIndependentBlockCount<4||blockStarts.length===0)
+    return unavailable('BOOTSTRAP_TOO_FEW_CONTIGUOUS_TIME_BLOCKS',{
+      utc_day_count:days.length,block_length_days:blockLengthDays,
+      minimum_independent_blocks:minimumIndependentBlockCount,
+      eligible_contiguous_block_starts:blockStarts.length
+    });
   let completed=0;
   let observedValidationMetrics={};
   try{
@@ -2707,7 +2739,7 @@ export function bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
     for(let repetition=0;repetition<repetitions;repetition++){
       const sampledDayIndices=[];
       while(sampledDayIndices.length<days.length){
-        const startIndex=Math.floor(random()*blockStarts.length);
+        const startIndex=blockStarts[Math.floor(random()*blockStarts.length)];
         for(let offset=0;offset<blockLengthDays&&sampledDayIndices.length<days.length;offset++)
           sampledDayIndices.push(startIndex+offset);
       }
@@ -2845,7 +2877,8 @@ export function bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
       resampling:'CONTIGUOUS_UTC_DAY_BLOCKS_SAMPLED_WITH_REPLACEMENT',
       block_length_days:blockLengthDays,
       utc_day_count:days.length,
-      minimum_independent_blocks:Math.floor(days.length/blockLengthDays),
+      minimum_independent_blocks:minimumIndependentBlockCount,
+      eligible_contiguous_block_starts:blockStarts.length,
       blocks_sampled_per_repetition:Math.ceil(days.length/blockLengthDays),
       inter_block_gap_ms:86_400_000,
       repetitions:completed,seed,

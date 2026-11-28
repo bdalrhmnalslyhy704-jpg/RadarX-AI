@@ -1499,6 +1499,25 @@ test('outer-validation bootstrap fails closed when there are too few UTC-day blo
   assert.equal(result.holdout_rows_or_scores_used,false);
 });
 
+test('outer-validation bootstrap never constructs a moving block across a missing UTC calendar day',()=>{
+  const gapDay=20;
+  const rows=makeRows({days:60,rowsPerDay:20}).filter(row=>
+    Math.floor((row.at-BASE)/NEURAL_CLOSURE_PURGE_MS)!==gapDay
+  );
+  const probabilities=rows.map(row=>row.target?0.7:0.3);
+  const result=bootstrapOuterValidationUncertainty(rows,{
+    LOGISTIC_REGRESSION:probabilities
+  },{
+    executionScoresByPolicy:{LOGISTIC_REGRESSION:probabilities},
+    topKGrid:[1],roundTripCostBps:30,
+    repetitions:100,blockLengthDays:3,seed:22431,maxConcurrentPositions:30
+  });
+  assert.equal(result.status,'AVAILABLE',JSON.stringify(result));
+  assert.equal(result.sampling.utc_day_count,59);
+  assert.equal(result.sampling.eligible_contiguous_block_starts,55);
+  assert.equal(result.sampling.minimum_independent_blocks,19);
+});
+
 test('zero score floor rejects zero and negative predicted net-return scores',()=>{
   const rows=makeRows({days:1,rowsPerDay:30});
   const scores=rows.map((row,index)=>index<15
