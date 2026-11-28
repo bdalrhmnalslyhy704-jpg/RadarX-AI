@@ -81,7 +81,7 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
     'the prospective collector must account for historical liquidity exclusions separately');
   const prospectiveWorkflow=await readFile(new URL('../../.github/workflows/neural-closure-prospective-cohort.yml',import.meta.url),'utf8');
   assert.ok(prospectiveWorkflow.includes('default: "500"'));
-  assert.match(prospectiveWorkflow,/all_eligible_candidates_included!==true/);
+  assert.match(prospectiveWorkflow,/all_eligible_candidates_accounted!==true/);
   assert.match(trainer,/expectedUniverseSelection/);
   assert.match(trainer,/maximumCandidateSymbols>=10&&maximumCandidateSymbols<=100/);
   assert.match(trainer,/candidate_prefilter\?\.maximum_symbols\)===maximumCandidateSymbols/);
