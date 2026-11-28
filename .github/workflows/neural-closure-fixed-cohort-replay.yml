@@ -18,12 +18,31 @@ on:
       - research/build224-tcn-lstm-inner-logistic-parity-20261121
       - research/build224-execution-head-no-exposure-ablation-20261121
       - research/build224-multiscale-independent-return-ranker-20261121
+      - ops/build224-capture-locked-cohort-20261126
     paths:
       - 'phase2/core/temporal-lstm-hybrid.mjs'
       - 'phase2/core/hurdle-return-head.mjs'
+      - 'phase2/core/hurdle-v2-artifact-contract.mjs'
+      - 'phase2/core/ordered-temporal-ranker-artifact.mjs'
       - 'phase2/tools/train-neural-closure-models.mjs'
       - 'phase2/core/temporal-logistic-baseline.mjs'
       - 'phase2/core/neural-closure-contracts.mjs'
+      - 'phase2/tests/ordered-temporal-ranker-artifact.test.mjs'
+      - 'phase2/tests/hurdle-v2-artifact-contract.test.mjs'
+      - '.github/workflows/neural-closure-fixed-cohort-replay.yml'
+  pull_request:
+    branches:
+      - ops/build224-capture-locked-cohort-20261126
+    paths:
+      - 'phase2/core/temporal-lstm-hybrid.mjs'
+      - 'phase2/core/hurdle-return-head.mjs'
+      - 'phase2/core/hurdle-v2-artifact-contract.mjs'
+      - 'phase2/core/ordered-temporal-ranker-artifact.mjs'
+      - 'phase2/tools/train-neural-closure-models.mjs'
+      - 'phase2/core/temporal-logistic-baseline.mjs'
+      - 'phase2/core/neural-closure-contracts.mjs'
+      - 'phase2/tests/ordered-temporal-ranker-artifact.test.mjs'
+      - 'phase2/tests/hurdle-v2-artifact-contract.test.mjs'
       - '.github/workflows/neural-closure-fixed-cohort-replay.yml'
 
 permissions:
@@ -37,7 +56,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  contracts:
+    name: Validate Hurdle V2 and ordered temporal ranker contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact candidate SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Syntax-check the full Hurdle and ordered-ranker path
+        run: |
+          node --check phase2/core/temporal-lstm-hybrid.mjs
+          node --check phase2/core/hurdle-return-head.mjs
+          node --check phase2/core/hurdle-v2-artifact-contract.mjs
+          node --check phase2/core/ordered-temporal-ranker-artifact.mjs
+          node --check phase2/tools/train-neural-closure-models.mjs
+
+      - name: Run temporal, ranker and Hurdle contract tests
+        run: |
+          node --test \
+            phase2/tests/temporal-lstm-hybrid.test.mjs \
+            phase2/tests/ordered-temporal-ranker-artifact.test.mjs \
+            phase2/tests/hurdle-v2-artifact-contract.test.mjs
+
   replay:
+    if: github.event_name == 'push'
     name: Rebenchmark challengers on the immutable 180-day Binance Spot cohort
     runs-on: ubuntu-latest
     timeout-minutes: 120
