@@ -2131,6 +2131,7 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
   const hurdleCalibrationSplit=splitTcnLstmHurdleProbabilityCalibrationRows(
     rows,vectors.map(item=>item.net),{
       horizonMs:4*60*60*1000,
+      calibrationGroupFraction:0.40,
       minimumClassRows:50
     }
   );
