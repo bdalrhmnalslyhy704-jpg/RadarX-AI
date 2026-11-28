@@ -1636,6 +1636,18 @@ test('paired outer PnL bootstrap gate requires a strictly positive matched-Logis
           match_trade_counts_with:'LOGIT_CONTEXT_AUGMENTED'
         }
       },
+      observed_validation_metrics:{
+        '1':{
+          LOGIT_CONTEXT_AUGMENTED:{
+            return_data_status:'COMPLETE',trade_count:24,win_rate_pct:62.5,
+            net_pnl_pct:4.2,max_drawdown_pct:3.5
+          },
+          LOGISTIC_MATCHED_CONTEXT:{
+            return_data_status:'COMPLETE',trade_count:24,win_rate_pct:50,
+            net_pnl_pct:1.2,max_drawdown_pct:5.1
+          }
+        }
+      },
       paired_strategy_differences:{
         '1':{
           LOGIT_CONTEXT_AUGMENTED_MINUS_LOGISTIC_MATCHED_CONTEXT:{
@@ -1662,6 +1674,33 @@ test('paired outer PnL bootstrap gate requires a strictly positive matched-Logis
   assert.equal(passed.strict_positive_lower_95_bound,true);
   assert.equal(passed.candidate_minus_logistic_net_pnl_pct.lower_95,0.08);
   assert.equal(passed.holdout_rows_or_scores_used,false);
+  assert.equal(passed.outer_validation_absolute_gates.actual_trades,24);
+  assert.equal(passed.outer_validation_absolute_gates.minimum_win_rate_pct,55);
+
+  const tooFewTrades=makeEvidence();
+  tooFewTrades.execution.observed_validation_metrics['1']
+    .LOGIT_CONTEXT_AUGMENTED.trade_count=19;
+  assert.equal(qualifyPairedOuterExecutionPnlBootstrap(tooFewTrades).passed,false);
+
+  const lowWinRate=makeEvidence();
+  lowWinRate.execution.observed_validation_metrics['1']
+    .LOGIT_CONTEXT_AUGMENTED.win_rate_pct=54;
+  assert.equal(qualifyPairedOuterExecutionPnlBootstrap(lowWinRate).passed,false);
+
+  const nonPositiveNetPnl=makeEvidence();
+  nonPositiveNetPnl.execution.observed_validation_metrics['1']
+    .LOGIT_CONTEXT_AUGMENTED.net_pnl_pct=0;
+  assert.equal(qualifyPairedOuterExecutionPnlBootstrap(nonPositiveNetPnl).passed,false);
+
+  const excessiveDrawdown=makeEvidence();
+  excessiveDrawdown.execution.observed_validation_metrics['1']
+    .LOGIT_CONTEXT_AUGMENTED.max_drawdown_pct=8.01;
+  assert.equal(qualifyPairedOuterExecutionPnlBootstrap(excessiveDrawdown).passed,false);
+
+  const unmatchedTradeCount=makeEvidence();
+  unmatchedTradeCount.execution.observed_validation_metrics['1']
+    .LOGISTIC_MATCHED_CONTEXT.trade_count=23;
+  assert.equal(qualifyPairedOuterExecutionPnlBootstrap(unmatchedTradeCount).passed,false);
 
   const zeroBound=makeEvidence();
   zeroBound.execution.paired_strategy_differences['1']
