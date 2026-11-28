@@ -1710,13 +1710,15 @@ test('TCN-LSTM inner selector scores pairwise ranking on its own purged selectio
       internal?.validation_rows>=40&&internal?.purged_rows>=0&&
       internal?.purge_gap_ms>=4*60*60*1000&&
       internal?.l2_grid?.length===4&&
-      [0.25,0.5,1,2].every(l2=>
+      [0.75,1,1.25,1.5].every(l2=>
         internal.l2_grid.includes(l2)&&
         internal.candidate_grid.some(candidate=>candidate.l2===l2))&&
-      internal?.candidate_grid?.length===80&&
-      [4,6,8,24].every(blockCount=>
+      internal?.candidate_grid?.length===144&&
+      internal?.candidate_ordering===
+        'MAXIMIZE_MINIMUM_NORMALIZED_FOLD_DUAL_METRIC_MARGIN_V1'&&
+      [3,4,6,8].every(blockCount=>
         internal.candidate_grid.some(candidate=>candidate.temporal_block_count===blockCount))&&
-      [0.003,0.006,0.01,0.02,0.03].every(rate=>
+      [0.002,0.0025,0.003,0.004,0.005,0.006,0.0065,0.007,0.008].every(rate=>
         internal.candidate_grid.some(candidate=>candidate.learning_rate===rate))&&
       internal.candidate_grid.every(candidate=>
         candidate.parameter_count===candidate.temporal_block_count*29&&
