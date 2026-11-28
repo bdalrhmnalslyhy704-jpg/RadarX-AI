@@ -621,8 +621,8 @@ test('score-conditioned execution heads receive a matched pooled-only outer-vali
   assert.match(trainer,/score_conditioned_external_ablation:executionHeadExternalAblation/);
   assert.match(trainer,/externalLogisticExecutionContextProvider:\(modelTrainingRows,scoringRows\)/,
     'the main trainer must fit a separate Logistic context only after the recurrent pre-head training block is fixed');
-  assert.ok(trainer.includes('foldCount:9,purgeMs:86_400_000')&&
-    trainer.includes('initialTrainingFraction:0.15,validationFraction:0.09'),
+  assert.ok(trainer.includes('foldCount:10,purgeMs:86_400_000')&&
+    trainer.includes('initialTrainingFraction:0.10,validationFraction:0.087'),
     'the execution-context Logistic must reserve later forward folds for OOF residual generation');
   assert.ok(logistic.includes('const tuningFolds=folds.folds.slice(0,3)'),
     'only the first three early folds may select Logistic hyperparameters');

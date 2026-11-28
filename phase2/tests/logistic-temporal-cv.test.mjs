@@ -78,12 +78,12 @@ test('probability metrics calculate Brier, log loss, PR-AUC and ROC-AUC from ali
   assert.ok(Number.isFinite(metrics.log_loss));
 });
 
-test('tuned Logistic selects hyperparameters only on purged train folds then refits on train rows',()=>{
-  const {rows,vectors}=cohort();
+test('tuned Logistic expands purged OOF coverage while keeping early tuning and final calibration folds disjoint',()=>{
+  const {rows,vectors}=cohort(120,10);
   const executionCalls=[];
   const result=fitTunedTemporalLogisticBaseline(rows,vectors,{
-    foldCount:9,purgeMs:86_400_000,initialTrainingFraction:0.15,
-    validationFraction:0.09,minimumTrainingRows:100,
+    foldCount:10,purgeMs:86_400_000,initialTrainingFraction:0.10,
+    validationFraction:0.087,minimumTrainingRows:100,
     minimumValidationRows:50,minimumClassCount:5,
     candidateGrid:[
       {l2:0.001,learningRate:0.01},
@@ -97,17 +97,18 @@ test('tuned Logistic selects hyperparameters only on purged train folds then ref
     }
   });
   assert.equal(result.report.status,'COMPLETE');
-  assert.equal(result.report.fold_count,9);
+  assert.equal(result.report.fold_count,10);
   assert.equal(result.report.hyperparameter_selection_folds,3);
-  assert.equal(result.report.oof_baseline_generation_folds,4);
+  assert.equal(result.report.oof_baseline_generation_folds,5);
   assert.equal(result.report.folds[0].role,'HYPERPARAMETER_SELECTION');
   assert.equal(result.report.folds[2].role,'HYPERPARAMETER_SELECTION');
   assert.equal(result.report.folds[3].role,'OOF_BASELINE_GENERATION');
-  assert.equal(result.report.folds[6].role,'OOF_BASELINE_GENERATION');
-  assert.equal(result.report.folds[7].role,'CALIBRATION_FIT');
-  assert.equal(result.report.folds[8].role,'CALIBRATION_CHECK');
-  assert.equal(result.report.calibration.fit_fold,8);
-  assert.equal(result.report.calibration.check_fold,9);
+  assert.equal(result.report.folds[7].role,'OOF_BASELINE_GENERATION');
+  assert.equal(result.report.folds[8].role,'CALIBRATION_FIT');
+  assert.equal(result.report.folds[8].role,'CALIBRATION_FIT');
+  assert.equal(result.report.folds[9].role,'CALIBRATION_CHECK');
+  assert.equal(result.report.calibration.fit_fold,9);
+  assert.equal(result.report.calibration.check_fold,10);
   assert.equal(result.report.calibration.training_partition_only,true);
   assert.equal(result.report.calibration.outer_validation_used_for_calibrator_fit,false);
   assert.equal(result.report.calibration.outer_validation_used_for_calibrator_selection,false);
@@ -123,7 +124,8 @@ test('tuned Logistic selects hyperparameters only on purged train folds then ref
     'RADARX_PURGED_EXPANDING_TEMPORAL_LOGISTIC_OOF_PREDICTIONS_V1');
   assert.equal(result.oof_prediction_coverage.total_training_rows,rows.length);
   assert.equal(result.oof_prediction_coverage.oof_scored_rows,result.oof_predictions.length);
-  assert.ok(result.oof_predictions.length>=Math.ceil(rows.length*0.5));
+  assert.ok(result.oof_predictions.length>=Math.ceil(rows.length*0.60),
+    'adding one valid OOF fold must raise purged training-score coverage above 60%');
   assert.ok(result.oof_predictions.length<rows.length,
     'warmup/tail rows without a forward purged fold must stay unscored');
   const oofIndices=result.oof_predictions.map(item=>item.index);
@@ -141,7 +143,7 @@ test('tuned Logistic selects hyperparameters only on purged train folds then ref
   assert.equal(result.report.candidate_results.length,2);
   assert.ok(result.report.selected_configuration.l2===0.001||
     result.report.selected_configuration.l2===0.1);
-  assert.equal(executionCalls.length,9);
+  assert.equal(executionCalls.length,10);
   assert.ok(result.report.folds.every(fold=>fold.execution_metrics!==null));
   assert.equal(result.model.standardizer.fit_partition,'CURRENT_TRAINING_FOLD_ONLY');
   assert.equal(result.model.standardizer.fit_rows,rows.length);
