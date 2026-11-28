@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - research/build224-listing-aware-cohort-v3-20261128
+      - research/build224-listing-aware-cohort-v3-audit-fix-20261128
 
 permissions:
   contents: read
