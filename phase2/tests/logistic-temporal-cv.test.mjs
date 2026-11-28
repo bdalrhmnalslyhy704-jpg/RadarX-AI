@@ -104,7 +104,7 @@ test('tuned Logistic expands purged OOF coverage while keeping early tuning and 
   assert.equal(result.report.folds[2].role,'HYPERPARAMETER_SELECTION');
   assert.equal(result.report.folds[3].role,'OOF_BASELINE_GENERATION');
   assert.equal(result.report.folds[7].role,'OOF_BASELINE_GENERATION');
-  assert.equal(result.report.folds[8].role,'CALIBRATION_FIT');
+  assert.equal(result.report.folds[6].role,'OOF_BASELINE_GENERATION');
   assert.equal(result.report.folds[8].role,'CALIBRATION_FIT');
   assert.equal(result.report.folds[9].role,'CALIBRATION_CHECK');
   assert.equal(result.report.calibration.fit_fold,9);
