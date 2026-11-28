@@ -2542,6 +2542,7 @@ async function main(){
     split_id:split.schema,
     objective_id:training.model_internal_diagnostics?.TCN_LSTM_HYBRID?.selection_scoring?.method??null,
     hurdle_v2_artifact:trainingArtifacts.HURDLE_V2??null,
+    outer_validation_pnl_bootstrap_promotion_gate:outerValidationPnlBootstrapPromotionGate,
     feature_schema_ids:Object.fromEntries(Object.entries(benchmark.models).map(([name])=>[
       name,modelArtifactsByModel[name]?.feature_schema_id??
         (name==='COGNITIVE_MLP_V5'||name==='MLP_GBDT_HYBRID'?COGNITIVE_FEATURE_SCHEMA:null)
@@ -2584,8 +2585,11 @@ async function main(){
         evaluation_status:model.status,
         raw_brier:model.validation?.raw_brier_score??null,
         calibrated_brier:model.validation?.calibrated_brier_score??null,
-        execution_status:model.validation?.outer_validation_gate?.passed===true
-          ?'OUTER_EXECUTION_GATES_PASS':'NOT_APPROVED',
+        execution_status:model.validation?.outer_validation_gate?.passed===true&&
+          (name!=='TCN_LSTM_HYBRID'||outerValidationPnlBootstrapPromotionGate.passed===true)
+          ?'OUTER_EXECUTION_AND_PAIRED_PNL_PASS':'NOT_APPROVED',
+        paired_outer_pnl_bootstrap_gate:name==='TCN_LSTM_HYBRID'
+          ?outerValidationPnlBootstrapPromotionGate:null,
         acceptance_status:model.acceptance?.status??'NOT_EVALUATED'
       }
     ])),
@@ -2626,6 +2630,7 @@ async function main(){
     unavailable_models:unavailable,
     benchmark,
     model_comparison:evaluated,
+    outer_validation_pnl_bootstrap_promotion_gate:outerValidationPnlBootstrapPromotionGate,
     policy:{
       market:'BINANCE_SPOT_ONLY',paper_trading:true,
       real_order_execution:false,production_touched:false,
