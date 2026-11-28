@@ -5197,12 +5197,12 @@ export function selectTcnLstmHybridHyperparameters(trainingRows, selectionRows, 
       maxPairsPerTimestamp:rankingPairsPerTimestamp,
       pairStrategy:rankingPairStrategy,
       learningRate:rankingHeadLearningRate,
-       learningRateGrid:rankingHeadLearningRateGrid,
-       pochs:rankingHeadEpochs,
+      learningRateGrid:rankingHeadLearningRateGrid,
+      epochs:rankingHeadEpochs,
       l2:rankingHeadL2,
-       l2Grid:rankingHeadL2Grid??undefined,
-       temporalBlockCounts:rankingHeadTemporalBlockCounts??undefined,
-       atience:10,
+      l2Grid:rankingHeadL2Grid??undefined,
+      temporalBlockCounts:rankingHeadTemporalBlockCounts??undefined,
+      patience:10,
       validationFraction:rankingValidationFraction
     })
     :null;
