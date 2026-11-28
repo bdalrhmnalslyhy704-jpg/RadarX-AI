@@ -466,9 +466,9 @@ async function main(){
       scheduled_events:symbolSchedule.decision_count,
       deferred_events:symbolScheduleResult.deferred_prefix_decision_count??0,
       deferred_reason:(symbolScheduleResult.deferred_prefix_decision_count??0)>0
-        ?'INSUFFICIENT_POST_LISTING_DECISION_HISTORY':null,
+        ?'INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW':null,
       deferred_reasons:(symbolScheduleResult.deferred_prefix_decision_count??0)>0
-        ?{INSUFFICIENT_POST_LISTING_DECISION_HISTORY:
+        ?{INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW:
           symbolScheduleResult.deferred_prefix_decision_count??0}:{},
       first_supported_decision_at:symbolSchedule.first_decision_at,
       last_supported_decision_at:symbolSchedule.last_decision_at,
@@ -683,6 +683,12 @@ async function main(){
       },
       policy:{
         ...NEURAL_CLOSURE_MARKET_DATA_POLICY,
+        ...(args.prospectiveOnly?{
+          candidate_universe_prefilter:
+            'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_WITH_POINT_IN_TIME_HISTORICAL_24H_GATE_V3',
+          current_24h_ticker_used_for_eligibility:false,
+          current_24h_ticker_used_for_ordering:false
+        }:{}),
         paper_trading:true,real_order_execution:false
       },
       training_allowed:false,

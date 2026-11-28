@@ -994,3 +994,58 @@ test('prospective row coverage accounts for listing deferral separately from sch
   assert.equal(audit.deferred_symbols_verified,1);
   assert.equal(audit.deferred_event_accounting_matches_schedule,true);
 });
+
+
+test('listing-aware collector and row audit share one canonical deferred-prefix reason and truthful universe policy',async()=>{
+  const source=await readFile(new URL(
+    '../tools/build-neural-closure-dataset.mjs',import.meta.url
+  ),'utf8');
+  const universe=await readFile(new URL(
+    '../core/neural-closure-universe.mjs',import.meta.url
+  ),'utf8');
+  assert.match(source,/deferred_reason:\(symbolScheduleResult\.deferred_prefix_decision_count\?\?0\)>0\s*\?\s*'INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW'/);
+  assert.match(source,/deferred_reasons:\(symbolScheduleResult\.deferred_prefix_decision_count\?\?0\)>0\s*\?\s*\{INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW:/);
+  assert.doesNotMatch(source,/INSUFFICIENT_POST_LISTING_DECISION_HISTORY/);
+  assert.match(universe,/item\.deferred_reason!=='INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW'/);
+  assert.match(source,/candidate_universe_prefilter:\s*'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_WITH_POINT_IN_TIME_HISTORICAL_24H_GATE_V3'/);
+  assert.match(source,/current_24h_ticker_used_for_eligibility:false/);
+  assert.match(source,/current_24h_ticker_used_for_ordering:false/);
+});
+
+test('prospective cohort row audit accepts only the canonical deferred-prefix reason for included symbols',()=>{
+  const first=Date.UTC(2026,10,18,0,15,0)-1,interval=4*60*60*1000;
+  const schedule={
+    first_decision_at:first,last_decision_at:first+19*interval,
+    decision_interval_ms:interval,decision_count:20,
+    decision_times:Array.from({length:20},(_,index)=>first+index*interval)
+  };
+  const rows=Array.from({length:15},(_,index)=>({
+    symbol:'BTCUSDT',at:first+(index+5)*interval,
+    resolved_at:first+(index+6)*interval
+  }));
+  const base={
+    selectedSymbols:['BTCUSDT'],rows,schedule,
+    counts:{rows:15,included_symbols:1,requested_symbols:1,
+      historically_ineligible_events:0,rejected_events:0}
+  };
+  const validResult={
+    symbol:'BTCUSDT',status:'INCLUDED',expected_events:20,
+    scheduled_events:15,deferred_events:5,
+    deferred_reason:'INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW',
+    deferred_reasons:{INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW:5},
+    valid_events:15,historically_ineligible_events:0,rejected_events:0,
+    historical_ineligibility_reasons:{},rejection_reasons:{}
+  };
+  const verified=verifyProspectiveCohortRowCoverage({
+    ...base,symbolResults:[validResult]
+  });
+  assert.equal(verified.status,'VERIFIED');
+  assert.equal(verified.rows_verified,15);
+  const mismatched={...validResult,
+    deferred_reason:'INSUFFICIENT_POST_LISTING_DECISION_HISTORY',
+    deferred_reasons:{INSUFFICIENT_POST_LISTING_DECISION_HISTORY:5}
+  };
+  assert.throws(()=>verifyProspectiveCohortRowCoverage({
+    ...base,symbolResults:[mismatched]
+  }),/PROSPECTIVE_COHORT_SYMBOL_EVENT_COVERAGE_INVALID/);
+});
