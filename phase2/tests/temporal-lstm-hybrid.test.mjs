@@ -740,7 +740,11 @@ test('TCN-LSTM fits return and downside heads on later purged rows unseen by the
   assert.equal(profile.model.executionHurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED.fitted,false);
   assert.equal(profile.model.executionHurdleReturnHeads.POOLED_ONLY.fitted,false);
   assert.equal(profile.model.executionHurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED.reason,
-    'HURDLE_RETURN_HEAD_CLASS_SUPPORT_TOO_SMALL');
+    'HURDLE_POSITIVE_RETURN_CALIBRATION_SPLIT_UNAVAILABLE');
+  assert.equal(profile.model.executionHurdleReturnHeads.POOLED_ONLY.reason,
+    'HURDLE_POSITIVE_RETURN_CALIBRATION_SPLIT_UNAVAILABLE');
+  assert.equal(profile.model.executionHurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED.probability_calibration,undefined);
+  assert.equal(profile.model.executionHurdleReturnHeads.POOLED_ONLY.probability_calibration,undefined);
   assert.equal(profile.training.execution_regression_heads.logit_context_augmented.feature_count,
     5*TCN_LSTM_HIDDEN+4);
   assert.equal(profile.training.execution_regression_heads.pooled_only_reference.feature_count,
