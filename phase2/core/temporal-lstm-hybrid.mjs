@@ -1591,6 +1591,18 @@ function stableSoftplus(value) {
   const number=Number(value);
   return Math.max(0,number)+Math.log1p(Math.exp(-Math.abs(number)));
 }
+/** Select pairwise checkpoints by the loss actually optimized during training.
+ * Accuracy is only a deterministic tie-breaker because the promotion gate evaluates both.
+ */
+export function shouldSelectTcnLstmPairwiseRankingCheckpoint(current,best) {
+  if(!current||!best||!finite(current.pairwise_log_loss)||!finite(best.pairwise_log_loss)||
+    !finite(current.pairwise_accuracy_pct)||!finite(best.pairwise_accuracy_pct))
+    throw new TypeError('TCN_LSTM_PAIRWISE_CHECKPOINT_METRICS_INVALID');
+  const lossImproved=current.pairwise_log_loss<best.pairwise_log_loss-1e-9;
+  const lossTied=Math.abs(current.pairwise_log_loss-best.pairwise_log_loss)<=1e-9;
+  return lossImproved||(lossTied&&current.pairwise_accuracy_pct>best.pairwise_accuracy_pct+1e-9);
+}
+
 export function tcnLstmPairwiseLogitRankingLoss(highLogit,lowLogit) {
   if(!finite(highLogit)||!finite(lowLogit)||
     Math.abs(highLogit)>LOGIT_LIMIT||Math.abs(lowLogit)>LOGIT_LIMIT)
@@ -3247,9 +3259,10 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
     }else{
       const currentAccuracy=validationMetrics.pairwise_accuracy_pct;
       const currentLoss=validationMetrics.pairwise_log_loss;
-      const accuracyImproved=currentAccuracy>bestAccuracy+1e-9;
-      const accuracyTied=Math.abs(currentAccuracy-bestAccuracy)<=1e-9;
-      if(accuracyImproved||(accuracyTied&&currentLoss<bestLoss-1e-9)){
+      if(shouldSelectTcnLstmPairwiseRankingCheckpoint(
+        {pairwise_log_loss:currentLoss,pairwise_accuracy_pct:currentAccuracy},
+        {pairwise_log_loss:bestLoss,pairwise_accuracy_pct:bestAccuracy}
+      )){
         bestAccuracy=currentAccuracy;bestLoss=currentLoss;
         bestWeights=[...initialWeights];wait=0;bestEpoch=epoch;
       }else wait++;
@@ -3299,8 +3312,8 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
     epoch_selection_mode:epochSelectionMode,
     selection_metric:epochSelectionMode==='FIXED_EPOCHS'
       ?'FIXED_EPOCH_COUNT_NO_VALIDATION_CHECKPOINT'
-      :validationPairs?'NESTED_PURGED_EPOCH_VALIDATION_PAIRWISE_ACCURACY_THEN_LOG_LOSS'
-        :'TRAINING_PAIRWISE_ACCURACY_THEN_LOG_LOSS',
+      :validationPairs?'NESTED_PURGED_EPOCH_VALIDATION_PAIRWISE_LOG_LOSS_THEN_ACCURACY'
+        :'TRAINING_PAIRWISE_LOG_LOSS_THEN_ACCURACY',
     initial_pairwise_log_loss:Number(initialTrainingMetrics.pairwise_log_loss.toFixed(8)),
     initial_pairwise_accuracy_pct:Number(initialTrainingMetrics.pairwise_accuracy_pct.toFixed(4)),
     final_pairwise_log_loss:Number(finalTrainingMetrics.pairwise_log_loss.toFixed(8)),

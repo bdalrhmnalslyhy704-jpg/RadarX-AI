@@ -37,6 +37,7 @@ import {
   summarizeTcnLstmSelectionReturns,
   tcnLstmPairwiseReturnRankingLoss,
   tcnLstmPairwiseLogitRankingLoss,
+  shouldSelectTcnLstmPairwiseRankingCheckpoint,
   buildTcnLstmReturnRankingPairs,
   summarizeTcnLstmPairwiseReturnRanking,
   summarizeTcnLstmPairwiseLogitRanking,
@@ -491,6 +492,29 @@ test('pairwise ranking accuracy counts an exact score tie as half-correct',()=>{
   assert.equal(probabilityMetrics.pairwise_accuracy_pct,50);
   assert.ok(Math.abs(logitMetrics.pairwise_log_loss-Math.log(2))<1e-7);
   assert.ok(Math.abs(probabilityMetrics.pairwise_log_loss-Math.log(2))<1e-7);
+});
+
+test('ordered ranker checkpoint selection minimizes pairwise log loss and uses accuracy only for ties',()=>{
+  assert.equal(shouldSelectTcnLstmPairwiseRankingCheckpoint(
+    {pairwise_log_loss:0.58,pairwise_accuracy_pct:62},
+    {pairwise_log_loss:0.59,pairwise_accuracy_pct:70}
+  ),true,'a lower optimized loss must win even when its accuracy is lower');
+  assert.equal(shouldSelectTcnLstmPairwiseRankingCheckpoint(
+    {pairwise_log_loss:0.60,pairwise_accuracy_pct:80},
+    {pairwise_log_loss:0.59,pairwise_accuracy_pct:70}
+  ),false,'higher accuracy must not override a worse pairwise loss');
+  assert.equal(shouldSelectTcnLstmPairwiseRankingCheckpoint(
+    {pairwise_log_loss:0.59,pairwise_accuracy_pct:71},
+    {pairwise_log_loss:0.59,pairwise_accuracy_pct:70}
+  ),true,'accuracy is the tie-breaker when pairwise loss is equal');
+  assert.equal(shouldSelectTcnLstmPairwiseRankingCheckpoint(
+    {pairwise_log_loss:0.59,pairwise_accuracy_pct:70},
+    {pairwise_log_loss:0.59,pairwise_accuracy_pct:70}
+  ),false,'an unchanged checkpoint must not reset patience');
+  assert.throws(()=>shouldSelectTcnLstmPairwiseRankingCheckpoint(
+    {pairwise_log_loss:NaN,pairwise_accuracy_pct:70},
+    {pairwise_log_loss:0.59,pairwise_accuracy_pct:70}
+  ),/TCN_LSTM_PAIRWISE_CHECKPOINT_METRICS_INVALID/);
 });
 
 test('TCN-LSTM pairwise return ranking loss orders high-return candidates above low-return candidates',()=>{
