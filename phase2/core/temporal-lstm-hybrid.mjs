@@ -3421,8 +3421,15 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
   // the complete, identical outer-fold training rows before scoring.
   const nestedEpochWindows=folds.map(fold=>{
     const windowBuckets=[...new Set(fold.tuningRows.map(bucketAt))].sort((a,b)=>a-b);
-    const fitGroupCount=Math.max(5,Math.floor(windowBuckets.length*0.40));
     const epochValidationGroupCount=Math.max(5,Math.floor(windowBuckets.length*0.20));
+    // Use up to 60% of each early fold's own tuning groups for nested epoch
+    // fitting. This reduces the prior 40% fit / 20% validation / 40% unused
+    // allocation while keeping a separate later validation window and the
+    // exact same four-hour maturity purge.
+    const maximumFitGroups=windowBuckets.length-epochValidationGroupCount;
+    const fitGroupCount=Math.max(5,Math.min(
+      maximumFitGroups,Math.floor(windowBuckets.length*0.60)
+    ));
     const fitGroups=new Set(windowBuckets.slice(0,fitGroupCount));
     const epochTrainingRows=fold.tuningRows.filter(row=>fitGroups.has(bucketAt(row)));
     const epochTrainingMaxAt=Math.max(...epochTrainingRows.map(row=>Number(row.at)));
@@ -3473,6 +3480,10 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
       epochValidationRows,epochValidationPairSupport,
       epoch_training_rows:epochTrainingRows.length,
       epoch_training_pairs:epochTrainingPairSupport.comparison_pairs,
+      epoch_training_group_count:fitGroupCount,
+      epoch_total_decision_groups:windowBuckets.length,
+      epoch_training_group_fraction:Number((fitGroupCount/windowBuckets.length).toFixed(6)),
+      epoch_fit_fraction_target:0.60,
       epoch_validation_rows:epochValidationRows.length,
       epoch_validation_pairs:epochValidationPairSupport.comparison_pairs,
       epoch_purged_rows:epochPurgedRows,
@@ -3704,7 +3715,7 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
       epochSelectionMode:'FIXED_EPOCHS'
     }
   );
-  training.selection_metric='THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7';
+  training.selection_metric='THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V8';
   const foldMetadata=folds.map(({tuningRows,tuningPairSupport,validationRows,
     validationPairSupport,epochTrainingRows,epochTrainingPairSupport,
     epochValidationRows,epochValidationPairSupport,...metadata},index)=>({
@@ -3724,7 +3735,8 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
   training.internal_training_validation={
     schema:'RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6',
     method:'THREE_FOLD_NESTED_EARLY_STOPPING_LOGISTIC_ANCHORED_DUAL_METRIC_VALIDATION_V1',
-    epoch_selection_policy:'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1',
+    epoch_selection_policy:'NESTED_PURGED_EPOCH_WINDOW_60PCT_FIT_MIN_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1',
+    epoch_training_group_fraction_target:0.60,
     logistic_baseline_config:{
       schema:'RADARX_FOLD_LOCAL_RAW_TEMPORAL_LOGISTIC_RANKING_REFERENCE_V1',
       feature_schema_id:TCN_LSTM_ORDERED_RANKING_FEATURE_SCHEMA_ID,

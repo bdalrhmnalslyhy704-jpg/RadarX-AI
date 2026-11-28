@@ -1555,7 +1555,8 @@ test('TCN-LSTM inner selector scores pairwise ranking on its own purged selectio
     return internal?.schema==='RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6'&&
       internal?.method==='THREE_FOLD_NESTED_EARLY_STOPPING_LOGISTIC_ANCHORED_DUAL_METRIC_VALIDATION_V1'&&
       internal?.epoch_selection_policy===
-        'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1'&&
+        'NESTED_PURGED_EPOCH_WINDOW_60PCT_FIT_MIN_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1'&&
+      internal?.epoch_training_group_fraction_target===0.60&&
       internal?.chronology_valid===true&&
       internal?.outer_validation_or_holdout_used===false&&
       internal?.model_selection_partition_used===false&&
@@ -1571,6 +1572,12 @@ test('TCN-LSTM inner selector scores pairwise ranking on its own purged selectio
         fold.logistic_baseline_validation_or_holdout_used===false&&
         fold.epoch_training_rows>=20&&fold.epoch_validation_rows>=20&&
         fold.epoch_training_pairs>=10&&fold.epoch_validation_pairs>=10&&
+        Number.isInteger(fold.epoch_training_group_count)&&
+        Number.isInteger(fold.epoch_total_decision_groups)&&
+        fold.epoch_training_group_count>=5&&
+        fold.epoch_training_group_fraction>=0.50&&
+        fold.epoch_training_group_fraction<=0.60&&
+        fold.epoch_fit_fraction_target===0.60&&
         fold.epoch_training_rows+fold.epoch_validation_rows+
           fold.epoch_purged_rows+fold.epoch_unused_rows===fold.tuning_rows&&
         fold.epoch_purge_gap_ms>=4*60*60*1000&&
@@ -2452,9 +2459,9 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
   assert.equal(internal.selected_validation_pairwise_accuracy_pct,
     expectedSelected.best_validation_pairwise_accuracy_pct);
   assert.equal(ranker.training.selection_metric,
-    'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7');
+    'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V8');
   assert.equal(internal.epoch_selection_policy,
-    'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1');
+    'NESTED_PURGED_EPOCH_WINDOW_60PCT_FIT_MIN_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1');
   assert.ok(ranker.training.internal_training_validation.candidate_grid.some(candidate=>candidate.l2===1.00),
     'ranker search must include the Logistic comparator L2 regularization strength');
   for(let step=0;step<24;step++){

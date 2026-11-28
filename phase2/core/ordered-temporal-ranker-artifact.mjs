@@ -120,7 +120,11 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
     const isLossFirstV7=isThreeFoldV6&&
       trainingConfig?.selection_metric===
         'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7';
-    const compareCandidates=isLossFirstV7
+    const isLossFirstV8=isThreeFoldV6&&
+      trainingConfig?.selection_metric===
+        'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V8';
+    const isLossFirst=isLossFirstV7||isLossFirstV8;
+    const compareCandidates=isLossFirst
       ?compareTuningCandidatesLossFirst:compareTuningCandidates;
     const isLegacyTwoFoldV5=tuning?.schema==='RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V5';
     const validTemporalBlockCounts=[1,2,3,4,6,8,12,24];
@@ -154,6 +158,15 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
         Number.isInteger(fold?.validation_pairs)&&fold.validation_pairs>=10&&
         Number.isInteger(fold?.epoch_training_rows)&&fold.epoch_training_rows>=20&&
         Number.isInteger(fold?.epoch_training_pairs)&&fold.epoch_training_pairs>=10&&
+        (!isLossFirstV8||(
+          Number.isInteger(fold?.epoch_training_group_count)&&fold.epoch_training_group_count>=5&&
+          Number.isInteger(fold?.epoch_total_decision_groups)&&fold.epoch_total_decision_groups>=10&&
+          finite(fold?.epoch_training_group_fraction)&&
+          fold.epoch_training_group_fraction>=0.50&&fold.epoch_training_group_fraction<=0.60&&
+          Math.abs(fold.epoch_training_group_fraction-
+            fold.epoch_training_group_count/fold.epoch_total_decision_groups)<=1e-6&&
+          fold?.epoch_fit_fraction_target===0.60
+        ))&&
         Number.isInteger(fold?.epoch_validation_rows)&&fold.epoch_validation_rows>=20&&
         Number.isInteger(fold?.epoch_validation_pairs)&&fold.epoch_validation_pairs>=10&&
         Number.isInteger(fold?.epoch_purged_rows)&&fold.epoch_purged_rows>=0&&
@@ -323,16 +336,21 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
       trainingConfig.steps_per_block!==temporalStepsPerBlock||
       trainingConfig.epoch_selection_mode!=='FIXED_EPOCHS'||
       trainingConfig.selection_metric!==(isThreeFoldV6
-        ?(isLossFirstV7
-          ?'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7'
-          :'THREE_FOLD_MINIMUM_LOGISTIC_ACCURACY_AND_LOG_LOSS_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V6')
+        ?(isLossFirstV8
+          ?'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V8'
+          :isLossFirstV7
+            ?'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7'
+            :'THREE_FOLD_MINIMUM_LOGISTIC_ACCURACY_AND_LOG_LOSS_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V6')
         :'MIN_FOLD_LOGISTIC_ACCURACY_MARGIN_THEN_PAIR_WEIGHTED_MARGIN_AND_LOG_LOSS_NESTED_PURGED_EXPANDING_WINDOW_V5')||
       !(isThreeFoldV6
         ?tuning?.method==='THREE_FOLD_NESTED_EARLY_STOPPING_LOGISTIC_ANCHORED_DUAL_METRIC_VALIDATION_V1'
         :tuning?.method==='TWO_FOLD_NESTED_EARLY_STOPPING_LOGISTIC_ANCHORED_ACCURACY_GUARDED_VALIDATION_V1')||
-      tuning?.epoch_selection_policy!==(isLossFirstV7
-        ?'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1'
-        :'NESTED_PURGED_EPOCH_WINDOW_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS')||
+      tuning?.epoch_selection_policy!==(isLossFirstV8
+        ?'NESTED_PURGED_EPOCH_WINDOW_60PCT_FIT_MIN_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1'
+        :isLossFirstV7
+          ?'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1'
+          :'NESTED_PURGED_EPOCH_WINDOW_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS')||
+      isLossFirstV8&&tuning?.epoch_training_group_fraction_target!==0.60||
       tuning?.logistic_baseline_config?.schema!=='RADARX_FOLD_LOCAL_RAW_TEMPORAL_LOGISTIC_RANKING_REFERENCE_V1'||
       tuning?.logistic_baseline_config?.feature_schema_id!==TCN_LSTM_ORDERED_RANKING_FEATURE_SCHEMA_ID||
       tuning?.logistic_baseline_config?.feature_count!==TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT||
