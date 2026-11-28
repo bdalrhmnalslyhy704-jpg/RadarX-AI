@@ -1,0 +1,36 @@
+name: Build 224 Listing-Aware Cohort Regression
+
+on:
+  push:
+    branches:
+      - research/build224-listing-aware-cohort-v3-20261128
+
+permissions:
+  contents: read
+
+jobs:
+  cohort-data-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Check changed ES modules
+        run: |
+          node --check phase2/core/neural-closure-data-builder.mjs
+          node --check phase2/core/neural-closure-universe.mjs
+          node --check phase2/tools/build-neural-closure-dataset.mjs
+      - name: Run cohort builder and audit regression tests
+        run: |
+          node --test phase2/tests/neural-closure-data-builder.test.mjs
+          node --test phase2/tests/neural-closure-training-wiring.test.mjs
+          node --test phase2/tests/neural-closure-contracts.test.mjs
