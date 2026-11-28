@@ -2966,7 +2966,11 @@ export function qualifyPairedOuterExecutionPnlBootstrap(bootstrap,{
     !finite(candidateMetrics?.max_drawdown_pct)||candidateMetrics.max_drawdown_pct>maximumDrawdownPct||
     anchorMetrics?.return_data_status!=='COMPLETE'||
     !Number.isInteger(anchorMetrics?.trade_count)||
-    anchorMetrics.trade_count!==candidateMetrics.trade_count)
+    anchorMetrics.trade_count!==candidateMetrics.trade_count||
+    !finite(anchorMetrics?.net_pnl_pct)||
+    candidateMetrics.net_pnl_pct<=anchorMetrics.net_pnl_pct||
+    !finite(anchorMetrics?.max_drawdown_pct)||
+    candidateMetrics.max_drawdown_pct>anchorMetrics.max_drawdown_pct)
     return fail('OUTER_PAIRED_PNL_ABSOLUTE_EXECUTION_GATES_NOT_MET');
 
   const pairName=candidatePolicy+'_MINUS_'+matchedLogisticPolicy;
@@ -3004,7 +3008,13 @@ export function qualifyPairedOuterExecutionPnlBootstrap(bootstrap,{
       minimum_win_rate_pct:minimumWinRatePct,actual_win_rate_pct:candidateMetrics.win_rate_pct,
       minimum_net_pnl_pct_exclusive:0,actual_net_pnl_pct:candidateMetrics.net_pnl_pct,
       maximum_drawdown_pct:maximumDrawdownPct,actual_drawdown_pct:candidateMetrics.max_drawdown_pct,
-      matched_logistic_trade_count:anchorMetrics.trade_count
+      matched_logistic_trade_count:anchorMetrics.trade_count,
+      candidate_net_pnl_exceeds_logistic:true,
+      candidate_minus_logistic_net_pnl_pct:Number(
+        (candidateMetrics.net_pnl_pct-anchorMetrics.net_pnl_pct).toFixed(6)),
+      candidate_drawdown_not_worse_than_logistic:true,
+      candidate_minus_logistic_drawdown_percentage_points:Number(
+        (candidateMetrics.max_drawdown_pct-anchorMetrics.max_drawdown_pct).toFixed(6))
     },
     thresholds_frozen_on_inner_selection:true,
     holdout_rows_or_scores_used:false,
