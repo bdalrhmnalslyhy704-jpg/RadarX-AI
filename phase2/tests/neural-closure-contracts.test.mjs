@@ -1702,6 +1702,16 @@ test('paired outer PnL bootstrap gate requires a strictly positive matched-Logis
     .LOGISTIC_MATCHED_CONTEXT.trade_count=23;
   assert.equal(qualifyPairedOuterExecutionPnlBootstrap(unmatchedTradeCount).passed,false);
 
+  const candidateDoesNotBeatLogisticPnl=makeEvidence();
+  candidateDoesNotBeatLogisticPnl.execution.observed_validation_metrics['1']
+    .LOGIT_CONTEXT_AUGMENTED.net_pnl_pct=1.1;
+  assert.equal(qualifyPairedOuterExecutionPnlBootstrap(candidateDoesNotBeatLogisticPnl).passed,false);
+
+  const candidateDrawdownWorseThanLogistic=makeEvidence();
+  candidateDrawdownWorseThanLogistic.execution.observed_validation_metrics['1']
+    .LOGIT_CONTEXT_AUGMENTED.max_drawdown_pct=5.2;
+  assert.equal(qualifyPairedOuterExecutionPnlBootstrap(candidateDrawdownWorseThanLogistic).passed,false);
+
   const zeroBound=makeEvidence();
   zeroBound.execution.paired_strategy_differences['1']
     .LOGIT_CONTEXT_AUGMENTED_MINUS_LOGISTIC_MATCHED_CONTEXT.net_pnl_pct.lower_95=0;
