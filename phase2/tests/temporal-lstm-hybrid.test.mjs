@@ -80,8 +80,15 @@ test('hurdle return head learns feature-conditional class means without class re
   assert.equal(head.positive_conditional_mean_model.rows,50);
   assert.equal(head.non_positive_conditional_mean_model.rows,150);
   assert.equal(head.validation_or_holdout_used,false);
-  const high=predictHurdleExpectedNetReturn([0.9,1],head);
-  const low=predictHurdleExpectedNetReturn([-0.9,-1],head);
+  assert.throws(()=>predictHurdleExpectedNetReturn([0.9,1],head),
+    /HURDLE_POSITIVE_RETURN_CALIBRATION_REQUIRED/);
+  const high=predictHurdleExpectedNetReturn([0.9,1],head,{
+    allowUncalibratedForCalibration:true
+  });
+  const low=predictHurdleExpectedNetReturn([-0.9,-1],head,{
+    allowUncalibratedForCalibration:true
+  });
+  assert.equal(high.probability_calibration_applied,false);
   assert.ok(high.probability_positive_net_return>low.probability_positive_net_return);
   assert.ok(high.positive_net_return_mean_pct>low.positive_net_return_mean_pct);
   assert.ok(high.non_positive_net_return_mean_pct>low.non_positive_net_return_mean_pct);
@@ -89,7 +96,9 @@ test('hurdle return head learns feature-conditional class means without class re
   assert.ok(high.expected_net_return_pct>0);
   assert.ok(low.expected_net_return_pct<0);
   const restored=JSON.parse(JSON.stringify(head));
-  assert.deepEqual(predictHurdleExpectedNetReturn([0.9,1],restored),high);
+  assert.deepEqual(predictHurdleExpectedNetReturn([0.9,1],restored,{
+    allowUncalibratedForCalibration:true
+  }),high);
 });
 
 test('Hurdle positive-net-return probability calibration is fitted on its separate calibration block and drives expected value',()=>{
@@ -113,7 +122,11 @@ test('Hurdle positive-net-return probability calibration is fitted on its separa
     returns.map((value,index)=>[Math.sin(index*0.13),value>0?1:-1]),returns,
     {learningRate:0.02,epochs:120,l2:0.05,minimumClassRows:50}
   );
-  const rawPrediction=predictHurdleExpectedNetReturn([0.4,1],head);
+  assert.throws(()=>predictHurdleExpectedNetReturn([0.4,1],head),
+    /HURDLE_POSITIVE_RETURN_CALIBRATION_REQUIRED/);
+  const rawPrediction=predictHurdleExpectedNetReturn([0.4,1],head,{
+    allowUncalibratedForCalibration:true
+  });
   head.probability_calibration=calibration;
   const calibratedPrediction=predictHurdleExpectedNetReturn([0.4,1],head);
   assert.equal(calibratedPrediction.probability_calibration_applied,true);
