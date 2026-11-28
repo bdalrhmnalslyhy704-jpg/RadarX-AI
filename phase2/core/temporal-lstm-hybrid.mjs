@@ -80,11 +80,11 @@ const TCN_LSTM_RANKING_BUCKET_MS=15*60*1000;
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 
 /**
- * Controlled research budget for the recurrent challenger. This cap changes
- * only the recent training window; selection, calibration, validation and
- * untouched holdout partitions remain disjoint and unchanged.
+ * Use the full available purged inner-training partition for the recurrent
+ * challenger (11,700 rows in the fixed Build 224 cohort). Selection,
+ * calibration, outer-validation and untouched holdout remain disjoint.
  */
-export const TCN_LSTM_MAX_TRAINING_SAMPLES = 6144;
+export const TCN_LSTM_MAX_TRAINING_SAMPLES = 11700;
 export function effectiveTcnLstmTrainingSampleBudget(
   requested=TCN_LSTM_MAX_TRAINING_SAMPLES,
   available=TCN_LSTM_MAX_TRAINING_SAMPLES

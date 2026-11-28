@@ -2096,14 +2096,38 @@ test('TCN receptive field covers all two-tap causal dilations',()=>{
 });
 
 
-test('recurrent training budget uses up to 6,144 available training rows without touching later partitions',()=>{
-  assert.equal(TCN_LSTM_MAX_TRAINING_SAMPLES,6144);
-  assert.equal(effectiveTcnLstmTrainingSampleBudget(6144,36102),6144);
-  assert.equal(effectiveTcnLstmTrainingSampleBudget(6144,1200),1200);
+test('recurrent training budget uses the full 11,700-row inner training partition without touching later partitions',()=>{
+  assert.equal(TCN_LSTM_MAX_TRAINING_SAMPLES,11700);
+  assert.equal(effectiveTcnLstmTrainingSampleBudget(11700,36102),11700);
+  assert.equal(effectiveTcnLstmTrainingSampleBudget(11700,1200),1200);
   assert.equal(effectiveTcnLstmTrainingSampleBudget(512,36102),512);
-  assert.equal(effectiveTcnLstmTrainingSampleBudget(8192,36102),6144);
-  assert.equal(effectiveTcnLstmTrainingSampleBudget(6144,20),20);
-  assert.equal(effectiveTcnLstmTrainingSampleBudget(undefined,36102),6144);
+  assert.equal(effectiveTcnLstmTrainingSampleBudget(8192,36102),8192);
+  assert.equal(effectiveTcnLstmTrainingSampleBudget(16000,36102),11700);
+  assert.equal(effectiveTcnLstmTrainingSampleBudget(11700,20),20);
+  assert.equal(effectiveTcnLstmTrainingSampleBudget(undefined,36102),11700);
+});
+
+test('full 11,700-row inner window preserves all 390 complete 15m decision groups',()=>{
+  const bucketMs=15*60*1000;
+  const rows=Array.from({length:390},(_,groupIndex)=>{
+    const at=Math.floor((BASE+groupIndex*bucketMs)/bucketMs)*bucketMs;
+    return Array.from({length:30},(_,symbolIndex)=>({
+      id:`full-g${groupIndex}-s${symbolIndex}`,
+      symbol:`S${String(symbolIndex).padStart(2,'0')}`,
+      at
+    }));
+  }).flat();
+  const selected=selectChronologicalTcnLstmTrainingRows(rows,11700);
+  assert.equal(selected.rows.length,11700);
+  assert.equal(selected.diagnostics.effective_budget,11700);
+  assert.equal(selected.diagnostics.available_decision_groups,390);
+  assert.equal(selected.diagnostics.selected_decision_groups,390);
+  assert.equal(selected.diagnostics.complete_decision_groups,true);
+  assert.equal(selected.diagnostics.sampled_across_full_training_chronology,true);
+  assert.deepEqual(
+    [...new Set(selected.rows.map(row=>Math.floor(row.at/bucketMs)*bucketMs))],
+    [...new Set(rows.map(row=>Math.floor(row.at/bucketMs)*bucketMs))]
+  );
 });
 
 test('recurrent fit budget preserves recent regimes and anchors older complete 15m groups',()=>{
