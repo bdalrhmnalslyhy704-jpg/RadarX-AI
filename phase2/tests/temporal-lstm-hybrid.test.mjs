@@ -2459,7 +2459,7 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
   assert.equal(internal.selected_validation_pairwise_accuracy_pct,
     expectedSelected.best_validation_pairwise_accuracy_pct);
   assert.equal(ranker.training.selection_metric,
-    'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7');
+    'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V8');
   assert.equal(internal.epoch_selection_policy,
     'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1');
   assert.ok(ranker.training.internal_training_validation.candidate_grid.some(candidate=>candidate.l2===1.00),
