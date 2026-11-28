@@ -74,20 +74,20 @@ function makeNormalizer(count) {
 }
 
 before(async () => {
-  const rows44 = makeRows(44, 96);
+  const rows44 = makeRows(44, 180);
   const returns = rows44.map((row, index) =>
     index % 3 === 0 ? 1.25 + row[0] * 0.15
       : index % 3 === 1 ? -0.75 + row[1] * 0.08
         : -0.25 + row[2] * 0.05);
   const contextual = fitHurdleReturnHead(rows44, returns, {
-    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 8
+    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 50
   });
   const pooled = fitHurdleReturnHead(rows44.map(row => row.slice(0, 8)), returns, {
     learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 8
   });
   const calibration=fitHurdlePositiveReturnCalibration(
     Array(returns.length).fill(0.65),returns,{
-      minimumSamples:30,minimumPositive:8,minimumNegative:8,
+      minimumSamples:100,minimumPositive:50,minimumNegative:50,
       iterations:800,learningRate:0.03,regularization:0.05
     }
   );
@@ -341,6 +341,20 @@ test('05. Hurdle objective and calibration contract are explicit', () => {
   assert.equal(artifact.pooled_head_parameters.probability_calibration.fitted,true);
   assert.ok(artifact.calibration_id);
 });
+test('05a. artifact verifier rejects Hurdle calibration metadata below 50 examples per class',()=>{
+  const weak=JSON.parse(JSON.stringify(artifact));
+  weak.contextual_head_parameters.probability_calibration.calibration_positive_rows=49;
+  const result=verifyHurdleV2Artifact(resealArtifact(weak));
+  assert.equal(result.valid,false);
+  assert.match(result.reason,/HURDLE_V2_HEAD_INVALID:contextual/);
+
+  const weakTraining=JSON.parse(JSON.stringify(artifact));
+  weakTraining.pooled_head_parameters.probability_calibration.training_non_positive_rows=49;
+  const trainingResult=verifyHurdleV2Artifact(resealArtifact(weakTraining));
+  assert.equal(trainingResult.valid,false);
+  assert.match(trainingResult.reason,/HURDLE_V2_HEAD_INVALID:pooled/);
+});
+
 test('05b. artifact verifier rejects a head without the purged probability calibrator',()=>{
   const invalid=JSON.parse(JSON.stringify(artifact));
   delete invalid.contextual_head_parameters.probability_calibration;
