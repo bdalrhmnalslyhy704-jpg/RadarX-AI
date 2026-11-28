@@ -764,5 +764,8 @@ test('outer report records a strict paired-Logistic PnL bootstrap promotion gate
   assert.match(contracts,/pnl\.lower_95<=0/);
   assert.match(contracts,/pnl\.probability_above_zero<0\.975/);
   assert.match(contracts,/anchorConfig\.match_trade_counts_with!==candidatePolicy/);
+  assert.match(trainer,/name!=='TCN_LSTM_HYBRID'.*outerValidationPnlBootstrapPromotionGate\.passed===true/);
+  assert.match(trainer,/paired_outer_pnl_bootstrap_gate:name==='TCN_LSTM_HYBRID'/);
+  assert.match(trainer,/outer_validation_pnl_bootstrap_promotion_gate:outerValidationPnlBootstrapPromotionGate/);
 });
 
