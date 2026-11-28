@@ -1583,9 +1583,17 @@ test('TCN-LSTM inner selector scores pairwise ranking on its own purged selectio
         internal.folds[index+1].tuning_max_at>=fold.validation_max_at)&&
       internal?.validation_rows>=40&&internal?.purged_rows>=0&&
       internal?.purge_gap_ms>=4*60*60*1000&&
-      internal?.candidate_grid?.length===32&&
-      [1,2,3,4,6,8,12,24].every(blockCount=>
-        internal.candidate_grid.some(candidate=>candidate.temporal_block_count===blockCount))&&
+      Array.isArray(internal?.l2_grid)&&internal.l2_grid.length===7&&
+      internal.l2_grid.includes(1.00)&&
+      Array.isArray(internal?.temporal_block_counts)&&
+      internal.temporal_block_counts.length===8&&
+      internal.candidate_grid?.length===
+        internal.l2_grid.length*internal.temporal_block_counts.length&&
+      internal.temporal_block_counts.every(blockCount=>
+        [1,2,3,4,6,8,12,24].includes(blockCount))&&
+      internal.temporal_block_counts.every(blockCount=>
+        internal.l2_grid.every(l2=>internal.candidate_grid.some(candidate=>
+          candidate.temporal_block_count===blockCount&&candidate.l2===l2)))&&
       internal.candidate_grid.every(candidate=>
         candidate.parameter_count===candidate.temporal_block_count*29&&
         candidate.steps_per_block===24/candidate.temporal_block_count&&
@@ -2420,6 +2428,10 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
   assert.equal(ranker.training.internal_training_validation.selected_temporal_block_count,
     chosenBlocks);
   assert.ok(ranker.training.internal_training_validation.candidate_grid.length>=8);
+  assert.deepEqual(ranker.training.internal_training_validation.l2_grid,
+    [0.001,0.01,0.05,0.10,0.25,0.50,1.00]);
+  assert.ok(ranker.training.internal_training_validation.candidate_grid.some(candidate=>candidate.l2===1.00),
+    'ranker search must include the Logistic comparator L2 regularization strength');
   for(let step=0;step<24;step++){
     const firstStep=Math.floor(step/chosenStepsPerBlock)*chosenStepsPerBlock;
     for(let channel=0;channel<29;channel++){
