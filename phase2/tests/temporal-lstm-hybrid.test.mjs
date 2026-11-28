@@ -2420,6 +2420,10 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
   assert.equal(ranker.training.internal_training_validation.selected_temporal_block_count,
     chosenBlocks);
   assert.ok(ranker.training.internal_training_validation.candidate_grid.length>=8);
+  assert.deepEqual(ranker.training.internal_training_validation.l2_grid,
+    [0.001,0.01,0.05,0.10,0.25,0.50,1.00]);
+  assert.ok(ranker.training.internal_training_validation.candidate_grid.some(candidate=>candidate.l2===1.00),
+    'ranker search must include the Logistic comparator L2 regularization strength');
   for(let step=0;step<24;step++){
     const firstStep=Math.floor(step/chosenStepsPerBlock)*chosenStepsPerBlock;
     for(let channel=0;channel<29;channel++){
