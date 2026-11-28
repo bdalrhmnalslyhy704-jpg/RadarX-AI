@@ -95,7 +95,7 @@ before(async () => {
     ...calibration,
     training_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_TRAINING_BLOCK',
     calibration_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK',
-    training_rows:1800,training_positive_rows:500,training_non_positive_rows:1300,
+    training_rows:180,training_positive_rows:60,training_non_positive_rows:120,
     training_max_at:1000,training_max_resolved_at:14_401_000,
     calibration_rows:returns.length,
     calibration_positive_rows:returns.filter(value=>value>0).length,
@@ -369,6 +369,20 @@ test('05a2. artifact verifier rejects a Hurdle head trained with fewer than 50 e
   const negativeResult=verifyHurdleV2Artifact(resealArtifact(weakNegative));
   assert.equal(negativeResult.valid,false);
   assert.match(negativeResult.reason,/HURDLE_V2_HEAD_INVALID:pooled/);
+});
+
+test('05a3. artifact verifier rejects Hurdle support metadata that disagrees with fitted heads',()=>{
+  const trainingMismatch=JSON.parse(JSON.stringify(artifact));
+  trainingMismatch.contextual_head_parameters.probability_calibration.training_positive_rows=59;
+  const trainingResult=verifyHurdleV2Artifact(resealArtifact(trainingMismatch));
+  assert.equal(trainingResult.valid,false);
+  assert.match(trainingResult.reason,/HURDLE_V2_HEAD_INVALID:contextual/);
+
+  const calibrationMismatch=JSON.parse(JSON.stringify(artifact));
+  calibrationMismatch.pooled_head_parameters.probability_calibration.calibration_non_positive_rows=119;
+  const calibrationResult=verifyHurdleV2Artifact(resealArtifact(calibrationMismatch));
+  assert.equal(calibrationResult.valid,false);
+  assert.match(calibrationResult.reason,/HURDLE_V2_HEAD_INVALID:pooled/);
 });
 
 test('05b. artifact verifier rejects a head without the purged probability calibrator',()=>{
