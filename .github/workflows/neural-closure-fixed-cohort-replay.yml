@@ -19,6 +19,7 @@ on:
       - research/build224-execution-head-no-exposure-ablation-20261121
       - research/build224-multiscale-independent-return-ranker-20261121
       - research/build224-logistic-residual-nested-window-20261128
+      - research/build224-listing-aware-cohort-v3-20261128
     paths:
       - 'phase2/core/temporal-lstm-hybrid.mjs'
       - 'phase2/core/hurdle-return-head.mjs'
