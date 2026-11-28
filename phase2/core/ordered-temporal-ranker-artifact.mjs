@@ -37,6 +37,16 @@ function compareTuningCandidates(a,b){
  a.best_validation_pairwise_log_loss-b.best_validation_pairwise_log_loss||
  a.parameter_count-b.parameter_count||b.l2-a.l2||a.best_epoch-b.best_epoch;
 }
+function compareTuningCandidatesLossFirst(a,b){
+ return b.minimum_fold_pairwise_log_loss_improvement-a.minimum_fold_pairwise_log_loss_improvement||
+ b.minimum_fold_pairwise_accuracy_improvement_pct-a.minimum_fold_pairwise_accuracy_improvement_pct||
+ b.best_validation_pairwise_log_loss_improvement-a.best_validation_pairwise_log_loss_improvement||
+ b.best_validation_pairwise_accuracy_improvement_pct-a.best_validation_pairwise_accuracy_improvement_pct||
+ a.best_validation_pairwise_log_loss-b.best_validation_pairwise_log_loss||
+ b.minimum_fold_pairwise_accuracy_pct-a.minimum_fold_pairwise_accuracy_pct||
+ b.best_validation_pairwise_accuracy_pct-a.best_validation_pairwise_accuracy_pct||
+ a.parameter_count-b.parameter_count||b.l2-a.l2||a.best_epoch-b.best_epoch;
+}
 function manifestFrom(core,contentHash){
   return {
     schema:'RADARX_TCN_LSTM_ORDERED_TEMPORAL_RANKER_MANIFEST_V1',
@@ -107,6 +117,11 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
     const tuningFolds=tuning?.folds;
     const foldCount=tuning?.fold_count;
     const isThreeFoldV6=tuning?.schema==='RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6';
+    const isLossFirstV7=isThreeFoldV6&&
+      trainingConfig?.selection_metric===
+        'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7';
+    const compareCandidates=isLossFirstV7
+      ?compareTuningCandidatesLossFirst:compareTuningCandidates;
     const isLegacyTwoFoldV5=tuning?.schema==='RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V5';
     const validTemporalBlockCounts=[1,2,3,4,6,8,12,24];
     const temporalBlockCount=trainingConfig?.temporal_block_count;
@@ -286,9 +301,9 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
     const robustTuningCandidates=isThreeFoldV6&&candidateGridValid?[...tuningGrid].filter(item=>
       item.minimum_fold_pairwise_accuracy_improvement_pct>0&&
       item.minimum_fold_pairwise_log_loss_improvement>0
-    ).sort(compareTuningCandidates):[];
+    ).sort(compareCandidates):[];
     const bestTuningCandidate=robustTuningCandidates[0]??
-      (candidateGridValid?[...tuningGrid].sort(compareTuningCandidates)[0]:null);
+      (candidateGridValid?[...tuningGrid].sort(compareCandidates)[0]:null);
     if(training?.fit_partition!=='TRAINING_PARTITION_ONLY'||
       training?.source_partition!=='PRE_EXECUTION_MODEL_TRAINING_PARTITION'||
       training?.feature_scoring_partition!=='PURGED_INNER_TRAINING_EXECUTION_HEAD_BLOCK'||
@@ -308,12 +323,16 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
       trainingConfig.steps_per_block!==temporalStepsPerBlock||
       trainingConfig.epoch_selection_mode!=='FIXED_EPOCHS'||
       trainingConfig.selection_metric!==(isThreeFoldV6
-        ?'THREE_FOLD_MINIMUM_LOGISTIC_ACCURACY_AND_LOG_LOSS_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V6'
+        ?(isLossFirstV7
+          ?'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7'
+          :'THREE_FOLD_MINIMUM_LOGISTIC_ACCURACY_AND_LOG_LOSS_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V6')
         :'MIN_FOLD_LOGISTIC_ACCURACY_MARGIN_THEN_PAIR_WEIGHTED_MARGIN_AND_LOG_LOSS_NESTED_PURGED_EXPANDING_WINDOW_V5')||
       !(isThreeFoldV6
         ?tuning?.method==='THREE_FOLD_NESTED_EARLY_STOPPING_LOGISTIC_ANCHORED_DUAL_METRIC_VALIDATION_V1'
         :tuning?.method==='TWO_FOLD_NESTED_EARLY_STOPPING_LOGISTIC_ANCHORED_ACCURACY_GUARDED_VALIDATION_V1')||
-      tuning?.epoch_selection_policy!=='NESTED_PURGED_EPOCH_WINDOW_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS'||
+      tuning?.epoch_selection_policy!==(isLossFirstV7
+        ?'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1'
+        :'NESTED_PURGED_EPOCH_WINDOW_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS')||
       tuning?.logistic_baseline_config?.schema!=='RADARX_FOLD_LOCAL_RAW_TEMPORAL_LOGISTIC_RANKING_REFERENCE_V1'||
       tuning?.logistic_baseline_config?.feature_schema_id!==TCN_LSTM_ORDERED_RANKING_FEATURE_SCHEMA_ID||
       tuning?.logistic_baseline_config?.feature_count!==TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT||
