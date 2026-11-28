@@ -749,3 +749,20 @@ test('pre-fitted tied ordered ranker preserves effective parameter count separat
   assert.doesNotMatch(branch,/parameter_count\s*:/,
     'do not overwrite tied free parameters with the expanded 696-feature inference width');
 });
+
+test('outer report records a strict paired-Logistic PnL bootstrap promotion gate without refitting policies',async()=>{
+  const [trainer,contracts]=await Promise.all([
+    readFile(trainerUrl,'utf8'),
+    readFile(new URL('../core/neural-closure-contracts.mjs',import.meta.url),'utf8')
+  ]);
+  assert.match(trainer,/qualifyPairedOuterExecutionPnlBootstrap/);
+  assert.match(trainer,/outer_validation_pnl_bootstrap_promotion_gate/);
+  assert.match(trainer,/candidatePolicy:'LOGIT_CONTEXT_AUGMENTED'/);
+  assert.match(trainer,/matchedLogisticPolicy:'LOGISTIC_MATCHED_CONTEXT'/);
+  assert.match(trainer,/minimumRepetitions:250/);
+  assert.match(contracts,/export function qualifyPairedOuterExecutionPnlBootstrap/);
+  assert.match(contracts,/pnl\.lower_95<=0/);
+  assert.match(contracts,/pnl\.probability_above_zero<0\.975/);
+  assert.match(contracts,/anchorConfig\.match_trade_counts_with!==candidatePolicy/);
+});
+
