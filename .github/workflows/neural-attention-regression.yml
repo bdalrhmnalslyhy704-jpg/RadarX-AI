@@ -7,6 +7,7 @@ on:
       - research/neural-closure-streaming-writer-20261114
       - research/build224-tcn-lstm-inner-logistic-parity-20261121
       - research/build224-execution-head-no-exposure-ablation-20261121
+      - ops/build224-capture-locked-cohort-20261126
     paths:
       - 'phase2/core/temporal-neural-brain.mjs'
       - 'phase2/core/temporal-lstm-hybrid.mjs'
