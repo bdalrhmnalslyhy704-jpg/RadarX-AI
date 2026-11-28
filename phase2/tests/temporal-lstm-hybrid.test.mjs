@@ -61,24 +61,24 @@ const BASE=1_780_000_000_000;
 test('hurdle return head learns feature-conditional class means without class reweighting',()=>{
   const features=[],returns=[];
   for(let index=0;index<200;index++){
-    const profitable=index%10<2;
+    const profitable=index%4===0;
     const x=(index%20)/10-1;
     features.push([x,profitable?1:-1]);
     returns.push(profitable?1.5+0.6*x:-0.8+0.25*x);
   }
   const head=fitHurdleReturnHead(features,returns,{
-    learningRate:0.02,epochs:200,l2:0.05,minimumClassRows:10
+    learningRate:0.02,epochs:200,l2:0.05,minimumClassRows:50
   });
   assert.equal(head.schema,'RADARX_TCN_LSTM_HURDLE_RETURN_HEAD_V2');
   assert.equal(head.fitted,true);
-  assert.equal(head.positive_rows,40);
-  assert.equal(head.non_positive_rows,160);
+  assert.equal(head.positive_rows,50);
+  assert.equal(head.non_positive_rows,150);
   assert.equal(head.class_reweighting_used,false);
   assert.equal(head.positive_probability_class_weight,1);
   assert.equal(head.negative_probability_class_weight,1);
   assert.equal(head.conditional_mean_type,'FEATURE_CONDITIONAL_HUBER_REGRESSION_V1');
-  assert.equal(head.positive_conditional_mean_model.rows,40);
-  assert.equal(head.non_positive_conditional_mean_model.rows,160);
+  assert.equal(head.positive_conditional_mean_model.rows,50);
+  assert.equal(head.non_positive_conditional_mean_model.rows,150);
   assert.equal(head.validation_or_holdout_used,false);
   const high=predictHurdleExpectedNetReturn([0.9,1],head);
   const low=predictHurdleExpectedNetReturn([-0.9,-1],head);
@@ -93,25 +93,25 @@ test('hurdle return head learns feature-conditional class means without class re
 });
 
 test('Hurdle positive-net-return probability calibration is fitted on its separate calibration block and drives expected value',()=>{
-  const returns=Array.from({length:200},(_,index)=>
+  const returns=Array.from({length:300},(_,index)=>
     index%5===0?1.1+(index%7)*0.03:-0.65-(index%9)*0.02
   );
   const raw=Array(returns.length).fill(0.70);
   const calibration=fitHurdlePositiveReturnCalibration(raw,returns,{
-    minimumSamples:30,minimumPositive:8,minimumNegative:8,
+    minimumSamples:100,minimumPositive:50,minimumNegative:50,
     iterations:800,learningRate:0.03,regularization:0.05
   });
   assert.equal(calibration.fitted,true);
   assert.equal(calibration.schema,'RADARX_HURDLE_POSITIVE_NET_RETURN_PLATT_CALIBRATOR_V1');
   assert.equal(calibration.fit_boundary,
     'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY');
-  assert.equal(calibration.positive_rows,40);
-  assert.equal(calibration.negative_rows,160);
+  assert.equal(calibration.positive_rows,60);
+  assert.equal(calibration.negative_rows,240);
   assert.ok(calibration.slope>=0.05&&calibration.slope<=8);
   assert.ok(Number.isFinite(calibration.intercept));
   const head=fitHurdleReturnHead(
     returns.map((value,index)=>[Math.sin(index*0.13),value>0?1:-1]),returns,
-    {learningRate:0.02,epochs:120,l2:0.05,minimumClassRows:8}
+    {learningRate:0.02,epochs:120,l2:0.05,minimumClassRows:50}
   );
   const rawPrediction=predictHurdleExpectedNetReturn([0.4,1],head);
   head.probability_calibration=calibration;
@@ -131,13 +131,27 @@ test('Hurdle positive-net-return probability calibration is fitted on its separa
   assert.deepEqual(predictHurdleExpectedNetReturn([0.4,1],restored),calibratedPrediction);
 });
 
+test('Hurdle Platt calibration abstains when either class has fewer than 50 independent examples',()=>{
+  const returns=Array.from({length:200},(_,index)=>index<49?1.0:-0.5);
+  const result=fitHurdlePositiveReturnCalibration(
+    Array(returns.length).fill(0.65),returns
+  );
+  assert.equal(result.fitted,false);
+  assert.equal(result.reason,'HURDLE_POSITIVE_RETURN_CALIBRATION_CLASS_SUPPORT_BELOW_MINIMUM');
+  assert.equal(result.minimum_samples,100);
+  assert.equal(result.minimum_positive,50);
+  assert.equal(result.minimum_negative,50);
+  assert.equal(result.positive_rows,49);
+  assert.equal(result.negative_rows,151);
+});
+
 test('Hurdle probability calibration split keeps an earlier training block, four-hour maturity purge, and later calibration block',()=>{
   const bucketMs=15*60*1000,horizonMs=4*60*60*1000;
   const rows=[],netReturns=[];
   for(let group=0;group<50;group++){
     const at=BASE+group*bucketMs;
-    for(let symbolIndex=0;symbolIndex<4;symbolIndex++){
-      const index=group*4+symbolIndex;
+    for(let symbolIndex=0;symbolIndex<30;symbolIndex++){
+      const index=group*30+symbolIndex;
       rows.push({
         id:'hurdle-cal-'+index,symbol:'PAIR'+symbolIndex,
         at,resolved_at:at+((index%16)+1)*bucketMs
@@ -147,15 +161,19 @@ test('Hurdle probability calibration split keeps an earlier training block, four
   }
   const split=splitTcnLstmHurdleProbabilityCalibrationRows(rows,netReturns,{
     horizonMs,bucketMs,calibrationGroupFraction:0.2,
-    minimumTrainingGroups:20,minimumCalibrationGroups:8,minimumClassRows:8
+    minimumTrainingGroups:20,minimumCalibrationGroups:8,minimumClassRows:50
   });
   assert.equal(split.status,'READY');
   assert.equal(split.diagnostics.training_groups,25);
   assert.equal(split.diagnostics.purged_groups,15);
   assert.equal(split.diagnostics.calibration_groups,10);
-  assert.equal(split.diagnostics.training_rows,100);
-  assert.equal(split.diagnostics.purged_rows,60);
-  assert.equal(split.diagnostics.calibration_rows,40);
+  assert.equal(split.diagnostics.training_rows,750);
+  assert.equal(split.diagnostics.purged_rows,450);
+  assert.equal(split.diagnostics.calibration_rows,300);
+  assert.deepEqual(split.diagnostics.training_net_return_support,
+    {rows:750,positive:150,non_positive:600});
+  assert.deepEqual(split.diagnostics.calibration_net_return_support,
+    {rows:300,positive:60,non_positive:240});
   assert.equal(split.diagnostics.chronology_valid,true);
   assert.equal(split.diagnostics.forward_label_horizon_valid,true);
   assert.equal(split.diagnostics.complete_decision_groups,true);
