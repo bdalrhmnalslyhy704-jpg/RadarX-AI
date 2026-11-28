@@ -3562,6 +3562,16 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
  * residual subset: it consumes no Logistic predictions or classifier logits.
  * The returned state is frozen and can be shared across classifier candidates.
  */
+export function tcnLstmDualMetricMarginScore(candidate){
+  const accuracy=Number(candidate?.minimum_fold_pairwise_accuracy_improvement_pct);
+  const logLoss=Number(candidate?.minimum_fold_pairwise_log_loss_improvement);
+  if(!finite(accuracy)||!finite(logLoss))
+    throw new TypeError('TCN_LSTM_DUAL_METRIC_MARGIN_CANDIDATE_INVALID');
+  // Normalize a 1 percentage-point accuracy margin and a 0.01 log-loss margin
+  // to the same unit, then maximize the weaker fold-stable margin.
+  return Math.min(accuracy,logLoss/0.01);
+}
+
 export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
   roundTripCostBps=30,minimumReturnGapPct=0.50,maxPairsPerTimestamp=16,
   pairStrategy='PROFITABILITY_BOUNDARY_V1',
@@ -3989,16 +3999,6 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
         fold_results:foldResults
       });
     }
-export function tcnLstmDualMetricMarginScore(candidate){
-  const accuracy=Number(candidate?.minimum_fold_pairwise_accuracy_improvement_pct);
-  const logLoss=Number(candidate?.minimum_fold_pairwise_log_loss_improvement);
-  if(!finite(accuracy)||!finite(logLoss))
-    throw new TypeError('TCN_LSTM_DUAL_METRIC_MARGIN_CANDIDATE_INVALID');
-  // Normalize a 1 percentage-point accuracy margin and a 0.01 log-loss margin
-  // to the same unit, then maximize the weaker fold-stable margin.
-  return Math.min(accuracy,logLoss/0.01);
-}
-
   const candidateOrder=(a,b)=>
     tcnLstmDualMetricMarginScore(b)-tcnLstmDualMetricMarginScore(a)||
     b.minimum_fold_pairwise_log_loss_improvement-a.minimum_fold_pairwise_log_loss_improvement||
