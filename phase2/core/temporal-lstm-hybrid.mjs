@@ -5117,6 +5117,8 @@ export function selectTcnLstmHybridHyperparameters(trainingRows, selectionRows, 
   rankingPairStrategy='RETURN_EXTREMES_V1',
   rankingRepresentation='LATENT_MULTI_SCALE_V2',
   rankingHeadLearningRate=0.03,rankingHeadEpochs=40,rankingHeadL2=0.001,
+  // Optional explicit grids are reserved for bounded deterministic test fixtures.
+  rankingHeadLearningRateGrid=null,rankingHeadL2Grid=null,rankingHeadTemporalBlockCounts=null,
   rankingValidationFraction=0.08,
   externalLogisticExecutionContextProvider=null,
   requireExternalLogisticSelectionBaseline=false
@@ -5195,9 +5197,12 @@ export function selectTcnLstmHybridHyperparameters(trainingRows, selectionRows, 
       maxPairsPerTimestamp:rankingPairsPerTimestamp,
       pairStrategy:rankingPairStrategy,
       learningRate:rankingHeadLearningRate,
-      epochs:rankingHeadEpochs,
+       learningRateGrid:rankingHeadLearningRateGrid,
+       pochs:rankingHeadEpochs,
       l2:rankingHeadL2,
-      patience:10,
+       l2Grid:rankingHeadL2Grid??undefined,
+       temporalBlockCounts:rankingHeadTemporalBlockCounts??undefined,
+       atience:10,
       validationFraction:rankingValidationFraction
     })
     :null;
