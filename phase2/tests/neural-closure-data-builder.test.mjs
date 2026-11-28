@@ -13,7 +13,8 @@ import {
   NEURAL_CLOSURE_DATASET_SCHEMA,parseBinanceSpotKline,
   createNeuralClosureDecisionSchedule,buildNeuralClosureFeatureSnapshot,
   buildNeuralClosureHistoricalLiquiditySnapshot,
-  buildNeuralClosureEventRow,verifyNeuralClosureRawCoverage
+  buildNeuralClosureEventRow,verifyNeuralClosureRawCoverage,
+  createNeuralClosureSymbolDecisionSchedule
 } from '../core/neural-closure-data-builder.mjs';
 import {validateFourHourRows,NEURAL_CLOSURE_HORIZON_MS} from '../core/neural-closure-contracts.mjs';
 
@@ -851,4 +852,145 @@ test('prospective cohort workflow is manual, locked, data-only and training-free
   assert.doesNotMatch(workflow,/--hurdleInnerOnly/);
   assert.doesNotMatch(workflow,/--openHoldout/);
   assert.doesNotMatch(workflow,/real_order_execution:\s*true/);
+});
+
+
+test('listing-aware schedule starts after a new pair completes 24h and 5m/15m history windows',()=>{
+  const interval=4*60*60*1000;
+  const first=Date.UTC(2026,10,18,0,15)-1;
+  const decisionTimes=Array.from({length:20},(_,index)=>first+index*interval);
+  const schedule={first_decision_at:first,last_decision_at:decisionTimes.at(-1),
+    decision_interval_ms:interval,decision_count:decisionTimes.length,decision_times:decisionTimes};
+  const firstSupported=decisionTimes[5],lastSupported=decisionTimes.at(-1);
+  const fifteen=[];
+  for(let at=firstSupported-96*FIFTEEN+1;at<=lastSupported-FIFTEEN+1;at+=FIFTEEN)
+    fifteen.push(makeCandle(at,FIFTEEN));
+  const five=[];
+  for(let at=firstSupported-24*FIVE+1;at<=lastSupported-FIVE+1;at+=FIVE)
+    five.push(makeCandle(at,FIVE));
+  const benchmark=[];
+  for(let at=firstSupported-24*FIFTEEN+1;at<=lastSupported-FIFTEEN+1;at+=FIFTEEN)
+    benchmark.push(makeCandle(at,FIFTEEN));
+  const result=createNeuralClosureSymbolDecisionSchedule({
+    schedule,symbolCandles:fifteen,fiveMinuteCandles:five,
+    benchmarkCandles:benchmark,minimumDecisionCount:12
+  });
+  assert.equal(result.status,'READY');
+  assert.equal(result.schedule.first_decision_at,firstSupported);
+  assert.equal(result.schedule.last_decision_at,lastSupported);
+  assert.equal(result.supported_decision_count,15);
+  assert.equal(result.deferred_prefix_decision_count,5);
+  assert.equal(result.schedule.fifteen_minute_start_open_at,firstSupported-96*FIFTEEN+1);
+  assert.equal(result.schedule.five_minute_start_open_at,firstSupported-24*FIVE+1);
+});
+
+test('listing-aware schedule explicitly defers a newly listed pair with fewer than 12 mature decisions',()=>{
+  const interval=4*60*60*1000,first=Date.UTC(2026,10,18,0,15)-1;
+  const decisionTimes=Array.from({length:20},(_,index)=>first+index*interval);
+  const schedule={first_decision_at:first,last_decision_at:decisionTimes.at(-1),
+    decision_interval_ms:interval,decision_count:20,decision_times:decisionTimes};
+  const firstSupported=decisionTimes[15],lastSupported=decisionTimes.at(-1);
+  const fifteen=[];
+  for(let at=firstSupported-96*FIFTEEN+1;at<=lastSupported-FIFTEEN+1;at+=FIFTEEN)
+    fifteen.push(makeCandle(at,FIFTEEN));
+  const five=[];
+  for(let at=firstSupported-24*FIVE+1;at<=lastSupported-FIVE+1;at+=FIVE)
+    five.push(makeCandle(at,FIVE));
+  const benchmark=[];
+  for(let at=firstSupported-24*FIFTEEN+1;at<=lastSupported-FIFTEEN+1;at+=FIFTEEN)
+    benchmark.push(makeCandle(at,FIFTEEN));
+  const result=createNeuralClosureSymbolDecisionSchedule({
+    schedule,symbolCandles:fifteen,fiveMinuteCandles:five,
+    benchmarkCandles:benchmark,minimumDecisionCount:12
+  });
+  assert.equal(result.status,'DEFERRED');
+  assert.equal(result.reason,'INSUFFICIENT_POST_LISTING_DECISION_HISTORY');
+  assert.equal(result.supported_decision_count,5);
+});
+
+test('listing-aware schedule rejects an internal gap after valid listing history begins',()=>{
+  const interval=4*60*60*1000,first=Date.UTC(2026,10,18,0,15)-1;
+  const decisionTimes=Array.from({length:20},(_,index)=>first+index*interval);
+  const schedule={first_decision_at:first,last_decision_at:decisionTimes.at(-1),
+    decision_interval_ms:interval,decision_count:20,decision_times:decisionTimes};
+  const firstSupported=decisionTimes[2],lastSupported=decisionTimes.at(-1);
+  const fifteen=[];
+  for(let at=firstSupported-96*FIFTEEN+1;at<=lastSupported-FIFTEEN+1;at+=FIFTEEN)
+    if(at!==decisionTimes[8]-2*FIFTEEN+1)fifteen.push(makeCandle(at,FIFTEEN));
+  const five=[];
+  for(let at=firstSupported-24*FIVE+1;at<=lastSupported-FIVE+1;at+=FIVE)
+    five.push(makeCandle(at,FIVE));
+  const benchmark=[];
+  for(let at=firstSupported-24*FIFTEEN+1;at<=lastSupported-FIFTEEN+1;at+=FIFTEEN)
+    benchmark.push(makeCandle(at,FIFTEEN));
+  const result=createNeuralClosureSymbolDecisionSchedule({
+    schedule,symbolCandles:fifteen,fiveMinuteCandles:five,
+    benchmarkCandles:benchmark,minimumDecisionCount:12
+  });
+  assert.equal(result.status,'REJECTED');
+  assert.equal(result.reason,'INTERNAL_DECISION_WINDOW_GAP_AFTER_LISTING');
+});
+
+test('prospective universe capture distinguishes transparent deferrals from rejected candidates',()=>{
+  const eligible=['BTCUSDT','ETHUSDT','NEWUSDT'];
+  const result=verifyProspectiveUniverseCapture({
+    eligible,selected:eligible,
+    symbolResults:[
+      {symbol:'BTCUSDT',status:'INCLUDED'},
+      {symbol:'ETHUSDT',status:'INCLUDED'},
+      {symbol:'NEWUSDT',status:'DEFERRED',deferred_reason:'INSUFFICIENT_POST_LISTING_DECISION_HISTORY',
+        deferred_events:18}
+    ]
+  });
+  assert.equal(result.status,'COMPLETE');
+  assert.equal(result.all_eligible_symbols_accounted,true);
+  assert.equal(result.all_eligible_symbols_have_rows,false);
+  assert.equal(result.included_symbol_count,2);
+  assert.equal(result.deferred_symbol_count,1);
+  assert.throws(()=>verifyProspectiveUniverseCapture({
+    eligible,selected:eligible,
+    symbolResults:[
+      {symbol:'BTCUSDT',status:'INCLUDED'},
+      {symbol:'ETHUSDT',status:'INCLUDED'},
+      {symbol:'NEWUSDT',status:'REJECTED_INCOMPLETE_RAW_ARCHIVE'}
+    ]
+  }),/PROSPECTIVE_UNIVERSE_COVERAGE_INCOMPLETE/);
+});
+
+test('prospective row coverage accounts for listing deferral separately from scheduled valid and ineligible events',()=>{
+  const interval=4*60*60*1000,first=Date.UTC(2026,10,18,0,15)-1;
+  const times=Array.from({length:20},(_,index)=>first+index*interval);
+  const schedule={first_decision_at:first,last_decision_at:times.at(-1),
+    decision_interval_ms:interval,decision_count:20,decision_times:times};
+  const rows=[
+    {symbol:'BTCUSDT',at:times[0],resolved_at:times[0]+interval},
+    {symbol:'BTCUSDT',at:times[1],resolved_at:times[1]+interval},
+    {symbol:'ETHUSDT',at:times[5],resolved_at:times[5]+interval}
+  ];
+  const symbolResults=[
+    {symbol:'BTCUSDT',status:'INCLUDED',expected_events:20,scheduled_events:20,
+      deferred_events:0,valid_events:2,historically_ineligible_events:18,
+      rejected_events:0,deferred_reasons:{},historical_ineligibility_reasons:{
+        HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM:18},rejection_reasons:{}},
+    {symbol:'ETHUSDT',status:'INCLUDED',expected_events:20,scheduled_events:15,
+      deferred_events:5,deferred_reason:'INSUFFICIENT_POST_LISTING_DECISION_HISTORY',
+      deferred_reasons:{INSUFFICIENT_POST_LISTING_DECISION_HISTORY:5},
+      valid_events:1,historically_ineligible_events:14,rejected_events:0,
+      historical_ineligibility_reasons:{HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM:14},
+      rejection_reasons:{}},
+    {symbol:'NEWUSDT',status:'DEFERRED',expected_events:20,scheduled_events:0,
+      deferred_events:20,deferred_reason:'INSUFFICIENT_POST_LISTING_DECISION_HISTORY',
+      deferred_reasons:{INSUFFICIENT_POST_LISTING_DECISION_HISTORY:20},
+      valid_events:0,historically_ineligible_events:0,rejected_events:0,
+      historical_ineligibility_reasons:{},rejection_reasons:{}}
+  ];
+  const audit=verifyProspectiveCohortRowCoverage({
+    selectedSymbols:['BTCUSDT','ETHUSDT','NEWUSDT'],symbolResults,rows,schedule,
+    counts:{rows:3,included_symbols:2,requested_symbols:3,
+      historically_ineligible_events:32,rejected_events:0,
+      deferred_events:25,deferred_symbols:1}
+  });
+  assert.equal(audit.schema,'PROSPECTIVE_COHORT_ROW_COVERAGE_AUDIT_V5');
+  assert.equal(audit.deferred_symbols_verified,1);
+  assert.equal(audit.deferred_event_accounting_matches_schedule,true);
 });

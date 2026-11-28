@@ -63,13 +63,11 @@ export function selectBinanceSpotUsdtUniverse(exchangeInfo,tickers,{
  * Candidate selection alone is not enough: incomplete history or event coverage
  * must not silently turn a nominally full universe into a partial cohort.
  */
-export function verifyProspectiveUniverseCapture({eligible,selected,symbolResults}={}){
+export function verifyProspectiveUniverseCapture({eligible,selected,symbolResults}={}) {
   if(!Array.isArray(eligible)||!Array.isArray(selected)||!Array.isArray(symbolResults))
     throw new TypeError('PROSPECTIVE_UNIVERSE_CAPTURE_AUDIT_ARGUMENTS_INVALID');
   const symbols=(items,label)=>{
-    const values=items.map(item=>String(
-      typeof item==='string'?item:item?.symbol??''
-    ));
+    const values=items.map(item=>String(typeof item==='string'?item:item?.symbol??''));
     if(values.some(value=>!value))
       throw new Error('PROSPECTIVE_UNIVERSE_CAPTURE_SYMBOL_INVALID:'+label);
     if(new Set(values).size!==values.length)
@@ -79,46 +77,53 @@ export function verifyProspectiveUniverseCapture({eligible,selected,symbolResult
   const eligibleSymbols=symbols(eligible,'ELIGIBLE');
   const selectedSymbols=symbols(selected,'SELECTED');
   const resultSymbols=symbols(symbolResults,'RESULTS');
-  const includedSymbols=symbolResults
-    .filter(item=>item?.status==='INCLUDED')
+  const includedSymbols=symbolResults.filter(item=>item?.status==='INCLUDED')
     .map(item=>String(item.symbol)).sort();
-  const rejectedSymbols=symbolResults
-    .filter(item=>item?.status!=='INCLUDED')
+  const deferredSymbols=symbolResults.filter(item=>item?.status==='DEFERRED')
     .map(item=>({
-      symbol:String(item?.symbol??''),
+      symbol:String(item.symbol),reason:String(item.deferred_reason??''),
+      deferred_events:Number(item.deferred_events??0)
+    })).sort((a,b)=>a.symbol.localeCompare(b.symbol));
+  const rejectedSymbols=symbolResults.filter(item=>
+    item?.status!=='INCLUDED'&&item?.status!=='DEFERRED')
+    .map(item=>({symbol:String(item?.symbol??''),
       status:String(item?.status??'MISSING_STATUS'),
-      rejection_reasons:item?.rejection_reasons??item?.coverage??null
-    }));
+      rejection_reasons:item?.rejection_reasons??item?.coverage??null}));
+  const accountedSymbols=[...includedSymbols,...deferredSymbols.map(item=>item.symbol)].sort();
   const sameSet=(left,right)=>left.length===right.length&&
     left.every((value,index)=>value===right[index]);
   const missingResults=selectedSymbols.filter(symbol=>!resultSymbols.includes(symbol));
   const unexpectedResults=resultSymbols.filter(symbol=>!eligibleSymbols.includes(symbol));
   if(!sameSet(eligibleSymbols,selectedSymbols)||
-    !sameSet(eligibleSymbols,includedSymbols)||
+    !sameSet(eligibleSymbols,accountedSymbols)||
     resultSymbols.length!==selectedSymbols.length||
-    missingResults.length>0||unexpectedResults.length>0||rejectedSymbols.length>0){
+    missingResults.length>0||unexpectedResults.length>0||rejectedSymbols.length>0||
+    deferredSymbols.some(item=>!item.reason||!Number.isSafeInteger(item.deferred_events)||
+      item.deferred_events<1)){
     throw new Error('PROSPECTIVE_UNIVERSE_COVERAGE_INCOMPLETE:'+JSON.stringify({
       eligible_candidate_count:eligibleSymbols.length,
       selected_candidate_count:selectedSymbols.length,
       result_count:resultSymbols.length,
       included_symbol_count:includedSymbols.length,
-      missing_results:missingResults,
-      unexpected_results:unexpectedResults,
-      rejected_symbols:rejectedSymbols
+      deferred_symbol_count:deferredSymbols.length,
+      missing_results:missingResults,unexpected_results:unexpectedResults,
+      rejected_symbols:rejectedSymbols,deferred_symbols:deferredSymbols
     }));
   }
   return {
-    schema:'PROSPECTIVE_UNIVERSE_CAPTURE_AUDIT_V1',
+    schema:'PROSPECTIVE_UNIVERSE_CAPTURE_AUDIT_V2',
     status:'COMPLETE',
     eligible_candidate_count:eligibleSymbols.length,
     selected_candidate_count:selectedSymbols.length,
     included_symbol_count:includedSymbols.length,
+    deferred_symbol_count:deferredSymbols.length,
     rejected_symbol_count:0,
-    all_eligible_symbols_have_rows:true,
-    included_symbols:includedSymbols
+    all_eligible_symbols_accounted:true,
+    all_eligible_symbols_have_rows:deferredSymbols.length===0,
+    included_symbols:includedSymbols,
+    deferred_symbols:deferredSymbols
   };
 }
-
 
 /**
  * Independently cross-check the persisted per-symbol row counts against the
@@ -126,7 +131,7 @@ export function verifyProspectiveUniverseCapture({eligible,selected,symbolResult
  */
 export function verifyProspectiveCohortRowCoverage({
   selectedSymbols,symbolResults,rows,counts,schedule
-}={}){
+}={}) {
   if(!Array.isArray(selectedSymbols)||!Array.isArray(symbolResults)||
     !Array.isArray(rows)||!counts||typeof counts!=='object'||
     !schedule||typeof schedule!=='object')
@@ -142,58 +147,75 @@ export function verifyProspectiveCohortRowCoverage({
     decisionIntervalMs>0
     ?Math.floor((lastDecisionAt-firstDecisionAt)/decisionIntervalMs)+1:0;
   const validSchedule=Number.isSafeInteger(firstDecisionAt)&&
-    Number.isSafeInteger(lastDecisionAt)&&
-    Number.isSafeInteger(decisionIntervalMs)&&
-    decisionIntervalMs===4*60*60*1000&&
-    lastDecisionAt>=firstDecisionAt&&
+    Number.isSafeInteger(lastDecisionAt)&&Number.isSafeInteger(decisionIntervalMs)&&
+    decisionIntervalMs===4*60*60*1000&&lastDecisionAt>=firstDecisionAt&&
     (lastDecisionAt-firstDecisionAt)%decisionIntervalMs===0&&
     Number.isSafeInteger(decisionCount)&&decisionCount===expectedDecisionCount&&
     decisionTimes.length===decisionCount&&
     decisionTimes.every((at,index)=>Number.isSafeInteger(at)&&
       at===firstDecisionAt+index*decisionIntervalMs);
-  if(!validSchedule)
-    throw new Error('PROSPECTIVE_COHORT_DECISION_SCHEDULE_INVALID');
+  if(!validSchedule)throw new Error('PROSPECTIVE_COHORT_DECISION_SCHEDULE_INVALID');
   const selected=selectedSymbols.map(value=>String(value??'').trim().toUpperCase()).sort();
   if(selected.some(value=>!value)||new Set(selected).size!==selected.length)
     throw new Error('PROSPECTIVE_COHORT_SELECTED_SYMBOLS_INVALID');
   const parseReasonMap=value=>value&&typeof value==='object'&&!Array.isArray(value)
     ?Object.entries(value):null;
+  const reasonEntriesValid=entries=>Array.isArray(entries)&&entries.every(([reason,count])=>
+    typeof reason==='string'&&reason.trim().length>0&&
+    Number.isSafeInteger(Number(count))&&Number(count)>0);
+  const reasonCount=entries=>Array.isArray(entries)
+    ?entries.reduce((sum,[,count])=>sum+Number(count),0):NaN;
   const results=symbolResults.map(item=>{
     const rejectionEntries=parseReasonMap(item?.rejection_reasons);
     const ineligibleEntries=parseReasonMap(item?.historical_ineligibility_reasons);
-    const reasonEntriesValid=entries=>Array.isArray(entries)&&entries.every(([reason,count])=>
-      typeof reason==='string'&&reason.trim().length>0&&
-      Number.isSafeInteger(Number(count))&&Number(count)>0);
-    const reasonCount=entries=>Array.isArray(entries)
-      ?entries.reduce((sum,[,count])=>sum+Number(count),0):NaN;
+    const deferredEntries=parseReasonMap(item?.deferred_reasons??{});
+    const expected=Number(item?.expected_events);
+    const deferred=Number(item?.deferred_events??0);
+    const scheduled=Number(item?.scheduled_events??(expected-deferred));
     return {
       symbol:String(item?.symbol??'').trim().toUpperCase(),
       status:item?.status,
       valid_events:Number(item?.valid_events),
       historically_ineligible_events:Number(item?.historically_ineligible_events),
       rejected_events:Number(item?.rejected_events),
-      expected_events:Number(item?.expected_events),
+      expected_events:expected,scheduled_events:scheduled,deferred_events:deferred,
       rejection_reasons_valid:reasonEntriesValid(rejectionEntries),
       rejection_reason_count:reasonCount(rejectionEntries),
       historical_ineligibility_reasons_valid:reasonEntriesValid(ineligibleEntries),
-      historical_ineligibility_reason_count:reasonCount(ineligibleEntries)
+      historical_ineligibility_reason_count:reasonCount(ineligibleEntries),
+      deferred_reasons_valid:reasonEntriesValid(deferredEntries),
+      deferred_reason_count:deferredEntries.length===0?0:reasonCount(deferredEntries),
+      deferred_reason:String(item?.deferred_reason??'')
     };
   });
   const resultNames=results.map(item=>item.symbol).sort();
   const same=(a,b)=>a.length===b.length&&a.every((value,index)=>value===b[index]);
   if(results.some(item=>!item.symbol)||new Set(resultNames).size!==resultNames.length||
-    !same(selected,resultNames)||results.some(item=>item.status!=='INCLUDED'||
+    !same(selected,resultNames)||results.some(item=>
+      !['INCLUDED','DEFERRED'].includes(item.status)||
       !Number.isSafeInteger(item.valid_events)||item.valid_events<0||
       !Number.isSafeInteger(item.historically_ineligible_events)||
         item.historically_ineligible_events<0||
       !Number.isSafeInteger(item.rejected_events)||item.rejected_events<0||
       !Number.isSafeInteger(item.expected_events)||item.expected_events!==decisionCount||
+      !Number.isSafeInteger(item.deferred_events)||item.deferred_events<0||
+      !Number.isSafeInteger(item.scheduled_events)||item.scheduled_events<0||
+      item.scheduled_events+item.deferred_events!==item.expected_events||
       item.valid_events+item.historically_ineligible_events+
-        item.rejected_events!==item.expected_events||
+        item.rejected_events!==item.scheduled_events||
       item.rejection_reasons_valid!==true||
       item.rejection_reason_count!==item.rejected_events||
       item.historical_ineligibility_reasons_valid!==true||
       item.historical_ineligibility_reason_count!==item.historically_ineligible_events||
+      item.deferred_reasons_valid!==true||
+      item.deferred_reason_count!==item.deferred_events||
+      (item.status==='DEFERRED'&&
+        (item.scheduled_events!==0||item.valid_events!==0||
+          item.historically_ineligible_events!==0||item.rejected_events!==0||
+          !item.deferred_reason))||
+      (item.status==='INCLUDED'&&
+        (item.scheduled_events<12||
+          item.deferred_events>0&&item.deferred_reason!=='INSUFFICIENT_POST_LISTING_DECISION_HISTORY'))||
       (item.historically_ineligible_events>0&&
         Object.keys(symbolResults.find(result=>
           String(result?.symbol??'').trim().toUpperCase()===item.symbol
@@ -206,8 +228,7 @@ export function verifyProspectiveCohortRowCoverage({
     const symbol=String(row?.symbol??'').trim().toUpperCase();
     if(!rowCounts.has(symbol))
       throw new Error('PROSPECTIVE_COHORT_ROW_SYMBOL_UNEXPECTED:'+symbol);
-    const at=Number(row?.at);
-    const resolvedAt=Number(row?.resolved_at);
+    const at=Number(row?.at),resolvedAt=Number(row?.resolved_at);
     if(!Number.isSafeInteger(at)||at<firstDecisionAt||at>lastDecisionAt||
       (at-firstDecisionAt)%decisionIntervalMs!==0||
       !Number.isSafeInteger(resolvedAt)||resolvedAt!==at+decisionIntervalMs)
@@ -215,36 +236,32 @@ export function verifyProspectiveCohortRowCoverage({
     const identity=symbol+':'+at;
     if(rowIdentities.has(identity))
       throw new Error('PROSPECTIVE_COHORT_DUPLICATE_SYMBOL_DECISION:'+identity);
-    rowIdentities.add(identity);
-    rowCounts.set(symbol,rowCounts.get(symbol)+1);
+    rowIdentities.add(identity);rowCounts.set(symbol,rowCounts.get(symbol)+1);
   }
-  for(const result of results){
-    if(rowCounts.get(result.symbol)!==result.valid_events)
-      throw new Error('PROSPECTIVE_COHORT_SYMBOL_ROW_COUNT_MISMATCH:'+
-        result.symbol+':'+result.valid_events+':'+rowCounts.get(result.symbol));
-  }
+  for(const result of results)if(rowCounts.get(result.symbol)!==result.valid_events)
+    throw new Error('PROSPECTIVE_COHORT_SYMBOL_ROW_COUNT_MISMATCH:'+
+      result.symbol+':'+result.valid_events+':'+rowCounts.get(result.symbol));
   if(Number(counts.rows)!==rows.length||
-    Number(counts.included_symbols)!==selected.length||
+    Number(counts.included_symbols)!==results.filter(item=>item.status==='INCLUDED').length||
     Number(counts.requested_symbols)!==selected.length||
     Number(counts.historically_ineligible_events)!==
       results.reduce((sum,item)=>sum+item.historically_ineligible_events,0)||
-    Number(counts.rejected_events)!==results.reduce((sum,item)=>sum+item.rejected_events,0))
+    Number(counts.rejected_events)!==results.reduce((sum,item)=>sum+item.rejected_events,0)||
+    Number(counts.deferred_events??0)!==results.reduce((sum,item)=>sum+item.deferred_events,0)||
+    Number(counts.deferred_symbols??0)!==results.filter(item=>item.status==='DEFERRED').length)
     throw new Error('PROSPECTIVE_COHORT_AGGREGATE_COUNTS_MISMATCH');
   return {
-    schema:'PROSPECTIVE_COHORT_ROW_COVERAGE_AUDIT_V4',
-    status:'VERIFIED',
-    symbols_verified:selected.length,
-    rows_verified:rows.length,
-    first_decision_at:firstDecisionAt,
-    last_decision_at:lastDecisionAt,
-    decision_interval_ms:decisionIntervalMs,
-    decision_count:decisionCount,
-    no_unexpected_symbols:true,
-    per_symbol_row_counts_match:true,
+    schema:'PROSPECTIVE_COHORT_ROW_COVERAGE_AUDIT_V5',status:'VERIFIED',
+    symbols_verified:selected.length,rows_verified:rows.length,
+    included_symbols_verified:results.filter(item=>item.status==='INCLUDED').length,
+    deferred_symbols_verified:results.filter(item=>item.status==='DEFERRED').length,
+    first_decision_at:firstDecisionAt,last_decision_at:lastDecisionAt,
+    decision_interval_ms:decisionIntervalMs,decision_count:decisionCount,
+    no_unexpected_symbols:true,per_symbol_row_counts_match:true,
     per_symbol_event_accounting_matches_schedule:true,
     historical_ineligible_event_accounting_matches_schedule:true,
     rejection_reason_accounting_matches_schedule:true,
-    all_event_outcomes_accounted:true,
-    all_rows_on_declared_decision_grid:true
+    deferred_event_accounting_matches_schedule:true,
+    all_event_outcomes_accounted:true,all_rows_on_declared_decision_grid:true
   };
 }

@@ -120,7 +120,7 @@ jobs:
           if(cohort.cohort_contract?.legacy_cohort?.last_decision_at!==legacyLast||
              cohort.cohort_contract?.legacy_cohort?.last_label_resolved_at!==legacyLastLabelResolved)
             failures.push('LEGACY_CUTOFF_OR_LABEL_MATURITY_MISMATCH');
-          if(cohort.universe?.all_eligible_candidates_included!==true||
+          if(cohort.universe?.all_eligible_candidates_accounted!==true||
              cohort.universe?.eligible_candidate_count!==cohort.universe?.selected_candidate_count||
              cohort.universe?.symbols?.length!==cohort.universe?.eligible_candidate_count||
              cohort.universe?.hard_cap_failure_mode!=='FAIL_CLOSED_NO_TOP_N_TRUNCATION')
@@ -139,21 +139,21 @@ jobs:
           const symbolResults=cohort.universe?.symbol_results??[];
           if(captureAudit?.schema!=='PROSPECTIVE_UNIVERSE_CAPTURE_AUDIT_V1'||
              captureAudit?.status!=='COMPLETE'||
-             captureAudit?.all_eligible_symbols_have_rows!==true||
+             captureAudit?.all_eligible_symbols_accounted!==true||
              captureAudit?.eligible_candidate_count!==cohort.universe?.eligible_candidate_count||
              captureAudit?.selected_candidate_count!==cohort.universe?.selected_candidate_count||
-             captureAudit?.included_symbol_count!==cohort.universe?.eligible_candidate_count||
+             captureAudit?.included_symbol_count+captureAudit?.deferred_symbol_count!==cohort.universe?.eligible_candidate_count||
              captureAudit?.rejected_symbol_count!==0||
-             JSON.stringify(selectedSymbols)!==JSON.stringify(includedSymbols)||
+             JSON.stringify(selectedSymbols)!==JSON.stringify([...includedSymbols,...(captureAudit?.deferred_symbols??[]).map(item=>item.symbol)].sort())||
              symbolResults.length!==cohort.universe?.eligible_candidate_count||
-             symbolResults.some(item=>item.status!=='INCLUDED'))
+             symbolResults.some(item=>!['INCLUDED','DEFERRED'].includes(item.status)))
             failures.push('PROSPECTIVE_CANDIDATE_CAPTURE_INCOMPLETE');
           try{
             const rowCoverageAudit=verifyProspectiveCohortRowCoverage({
               selectedSymbols,symbolResults,rows,counts:cohort.counts,
               schedule:cohort.schedule
             });
-            if(rowCoverageAudit.schema!=='PROSPECTIVE_COHORT_ROW_COVERAGE_AUDIT_V4'||
+            if(rowCoverageAudit.schema!=='PROSPECTIVE_COHORT_ROW_COVERAGE_AUDIT_V5'||
                rowCoverageAudit.status!=='VERIFIED'||
                rowCoverageAudit.symbols_verified!==cohort.universe?.eligible_candidate_count||
                rowCoverageAudit.rows_verified!==rows.length||
@@ -161,6 +161,7 @@ jobs:
                rowCoverageAudit.per_symbol_event_accounting_matches_schedule!==true||
                rowCoverageAudit.historical_ineligible_event_accounting_matches_schedule!==true||
                rowCoverageAudit.rejection_reason_accounting_matches_schedule!==true||
+               rowCoverageAudit.deferred_event_accounting_matches_schedule!==true||
                rowCoverageAudit.all_event_outcomes_accounted!==true)
               failures.push('PROSPECTIVE_ROW_COVERAGE_AUDIT_INVALID');
           }catch(error){

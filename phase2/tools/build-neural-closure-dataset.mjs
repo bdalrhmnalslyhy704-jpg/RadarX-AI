@@ -9,7 +9,7 @@ import {binanceServerRetryDelayMs} from '../core/binance-server-retry-policy.mjs
 import {selectBinanceSpotUsdtUniverse,verifyProspectiveUniverseCapture} from '../core/neural-closure-universe.mjs';
 import {
   NEURAL_CLOSURE_DATASET_SCHEMA,NEURAL_CLOSURE_DATASET_INTERVALS,
-  NEURAL_CLOSURE_MARKET_DATA_POLICY,createNeuralClosureDecisionSchedule,
+  NEURAL_CLOSURE_MARKET_DATA_POLICY,createNeuralClosureDecisionSchedule,createNeuralClosureSymbolDecisionSchedule,
   parseBinanceSpotKline,verifyNeuralClosureRawCoverage,buildNeuralClosureEventRow
 } from '../core/neural-closure-data-builder.mjs';
 import {
@@ -344,11 +344,47 @@ async function main(){
       });
       fifteen.rawRows=null;
     }
+    const symbolScheduleResult=args.prospectiveOnly
+      ?createNeuralClosureSymbolDecisionSchedule({
+        schedule,symbolCandles:fifteen.candles,
+        fiveMinuteCandles:five.candles,
+        benchmarkCandles:btcFifteenMinute,
+        minimumDecisionCount:12
+      })
+      :{
+        status:'READY',supported_decision_count:schedule.decision_count,
+        deferred_prefix_decision_count:0,schedule
+      };
+    if(symbolScheduleResult.status==='DEFERRED'){
+      const deferredEvents=schedule.decision_count;
+      const deferred={
+        symbol,status:'DEFERRED',
+        collection_time_quote_volume_24h_usdt:asset.quote_volume_24h,
+        valid_events:0,historically_ineligible_events:0,rejected_events:0,
+        expected_events:schedule.decision_count,scheduled_events:0,
+        deferred_events:deferredEvents,
+        deferred_reason:symbolScheduleResult.reason,
+        deferred_reasons:{[symbolScheduleResult.reason]:deferredEvents},
+        historical_ineligibility_reasons:{},rejection_reasons:{},
+        supported_decision_count:symbolScheduleResult.supported_decision_count??0,
+        first_supported_decision_at:symbolScheduleResult.first_supported_decision_at??null,
+        last_supported_decision_at:symbolScheduleResult.last_supported_decision_at??null
+      };
+      symbolSummaries.push(deferred);
+      console.log(JSON.stringify({
+        event:'NEURAL_CLOSURE_SYMBOL_PROGRESS',included:false,...deferred
+      }));
+      continue;
+    }
+    if(symbolScheduleResult.status!=='READY')
+      throw new Error('SYMBOL_LISTING_AWARE_SCHEDULE_REJECTED:'+symbol+':'+
+        String(symbolScheduleResult.reason));
+    const symbolSchedule=symbolScheduleResult.schedule;
     const coverage=verifyNeuralClosureRawCoverage({
       minuteCandles:minute.candles,fiveMinuteCandles:five.candles,
       fifteenMinuteCandles:fifteen.candles,
       benchmarkFifteenMinuteCandles:btcFifteenMinute,
-      schedule
+      schedule:symbolSchedule
     });
     if(!coverage.valid){
       const rejection={
@@ -368,14 +404,14 @@ async function main(){
     let historicallyIneligibleEvents=0;
     const symbolRejectedReasons={};
     const historicalIneligibilityReasons={};
-    for(const decisionAt of schedule.decision_times){
+    for(const decisionAt of symbolSchedule.decision_times){
       const built=buildNeuralClosureEventRow({
         symbol,decisionAt,
         minuteCandles:minute.candles,
         fiveMinuteCandles:five.candles,
         fifteenMinuteCandles:fifteen.candles,
         benchmarkFifteenMinuteCandles:btcFifteenMinute,
-        firstMinuteOpenAt:schedule.one_minute_start_open_at,
+        firstMinuteOpenAt:symbolSchedule.one_minute_start_open_at,
         sourceReceivedAt:receivedAt,
         minimumQuoteVolume24hUsdt:args.minQuoteVolumeUsdt
       });
@@ -427,6 +463,15 @@ async function main(){
       historically_ineligible_events:historicallyIneligibleEvents,
       rejected_events:symbolRejected,
       expected_events:schedule.decision_count,
+      scheduled_events:symbolSchedule.decision_count,
+      deferred_events:symbolScheduleResult.deferred_prefix_decision_count??0,
+      deferred_reason:(symbolScheduleResult.deferred_prefix_decision_count??0)>0
+        ?'INSUFFICIENT_POST_LISTING_DECISION_HISTORY':null,
+      deferred_reasons:(symbolScheduleResult.deferred_prefix_decision_count??0)>0
+        ?{INSUFFICIENT_POST_LISTING_DECISION_HISTORY:
+          symbolScheduleResult.deferred_prefix_decision_count??0}:{},
+      first_supported_decision_at:symbolSchedule.first_decision_at,
+      last_supported_decision_at:symbolSchedule.last_decision_at,
       historical_ineligibility_reasons:historicalIneligibilityReasons,
       rejection_reasons:symbolRejectedReasons,
       coverage:coverage.checks
@@ -519,6 +564,8 @@ async function main(){
       historically_ineligible_events:included.reduce((sum,item)=>
         sum+item.historically_ineligible_events,0),
       rejected_events:included.reduce((sum,item)=>sum+item.rejected_events,0),
+      deferred_symbols:symbolSummaries.filter(item=>item.status==='DEFERRED').length,
+      deferred_events:symbolSummaries.reduce((sum,item)=>sum+(item.deferred_events??0),0),
       first_decision_at:Math.min(...validated.map(row=>Number(row.at))),
       last_decision_at:Math.max(...validated.map(row=>Number(row.at))),
       maximum_label_resolved_at:Math.max(...validated.map(row=>Number(row.resolved_at)))
@@ -579,7 +626,9 @@ async function main(){
           maximum_symbols:args.maxSymbols,
           eligible_candidate_count:universe.eligible.length,
           selected_candidate_count:universe.selected.length,
-          all_eligible_candidates_included:universe.selected.length===universe.eligible.length,
+          all_eligible_candidates_included:prospectiveCaptureAudit.deferred_symbol_count===0,
+          all_eligible_candidates_accounted:true,
+          deferred_symbol_count:prospectiveCaptureAudit.deferred_symbol_count,
           hard_cap_failure_mode:'FAIL_CLOSED_NO_TOP_N_TRUNCATION',
           scope:'CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_ONLY'
         },
@@ -595,7 +644,9 @@ async function main(){
         maximum_symbols:args.maxSymbols,
         eligible_candidate_count:universe.eligible.length,
         selected_candidate_count:universe.selected.length,
-        all_eligible_candidates_included:universe.selected.length===universe.eligible.length,
+        all_eligible_candidates_included:prospectiveCaptureAudit.deferred_symbol_count===0,
+        all_eligible_candidates_accounted:true,
+        deferred_symbol_count:prospectiveCaptureAudit.deferred_symbol_count,
         capture_audit:prospectiveCaptureAudit,
         hard_cap_failure_mode:'FAIL_CLOSED_NO_TOP_N_TRUNCATION',
         survivorship_bias_warning:true,
