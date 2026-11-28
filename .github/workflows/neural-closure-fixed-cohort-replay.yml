@@ -310,6 +310,8 @@ jobs:
               pairedPnlGate?.changes_model_or_policy===false
           };
           const executionHeadPassed=Object.values(contextualExecutionHeadGates).every(value=>value===true);
+          if(!executionHeadPassed)
+            failures.push('TCN_LSTM_EXECUTION_HEAD_OUTER_VALIDATION_GATE_NOT_PASSED');
           const executionHeadDecision={
             schema:'RADARX_TCN_LSTM_EXECUTION_HEAD_OUTER_VALIDATION_GATE_V1',
             status:executionHeadPassed
