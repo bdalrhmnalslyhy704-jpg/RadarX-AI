@@ -834,7 +834,7 @@ test('prospective cohort workflow is manual, locked, data-only and training-free
   assert.match(workflow,/2026-11-17T20:14:59\.999Z/);
   assert.match(workflow,/--prospectiveOnly true/);
   assert.match(workflow,/PROSPECTIVE_CANDIDATE_CAPTURE_INCOMPLETE/);
-  assert.match(workflow,/all_eligible_symbols_have_rows/);
+  assert.match(workflow,/all_eligible_symbols_accounted/);
   assert.ok(workflow.includes('if: success()'));
   assert.ok(!workflow.includes('if: always()'));
   assert.match(workflow,/--startAt "\$PROSPECTIVE_START_AT"/);
