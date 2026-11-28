@@ -1,6 +1,14 @@
 name: Build 224 — Capture Locked Out-of-Time Backfill Cohort
 
 on:
+  push:
+    branches:
+      - research/build224-listing-aware-cohort-v3-20261128
+    paths:
+      - '.github/workflows/neural-closure-prospective-cohort.yml'
+      - 'phase2/core/neural-closure-data-builder.mjs'
+      - 'phase2/core/neural-closure-universe.mjs'
+      - 'phase2/tools/build-neural-closure-dataset.mjs'
   workflow_dispatch:
     inputs:
       max_symbols:
@@ -66,7 +74,7 @@ jobs:
 
       - name: Capture real Binance Spot candles after the legacy cohort boundary
         env:
-          MAX_SYMBOLS: ${{ inputs.max_symbols }}
+          MAX_SYMBOLS: ${{ inputs.max_symbols || '500' }}
         run: |
           set -euo pipefail
           test "$(date -u -d "$PROSPECTIVE_START_AT" +%s)" -gt "$(date -u -d "$LEGACY_LAST_LABEL_RESOLVED_AT" +%s)"
