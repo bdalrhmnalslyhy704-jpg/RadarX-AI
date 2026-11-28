@@ -146,7 +146,7 @@ function lastClosedWindow(candles,decisionAt,count,intervalMs) {
  * window plus the closed feature windows; no pre-listing data is synthesized.
  *
  * Symbols with fewer than minimumDecisionCount mature decisions are explicitly
- * deferred. Internal gaps after the first supported decision fail closed.
+ * deferred; available history alone does not prove an exchange listing date. Internal gaps after the first supported decision fail closed.
  */
 export function createNeuralClosureSymbolDecisionSchedule({
   schedule,symbolCandles,fiveMinuteCandles,benchmarkCandles,
@@ -172,7 +172,7 @@ export function createNeuralClosureSymbolDecisionSchedule({
     lastClosedWindow(benchmarkCandles,at,24,FIFTEEN_MINUTES_MS)!==null
   );
   if(supported.length<minimumDecisionCount)
-    return unavailable('DEFERRED','INSUFFICIENT_POST_LISTING_DECISION_HISTORY',{
+    return unavailable('DEFERRED','INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW',{
       supported_decision_count:supported.length,
       first_supported_decision_at:supported[0]??null,
       last_supported_decision_at:supported.at(-1)??null,
@@ -210,7 +210,7 @@ export function createNeuralClosureSymbolDecisionSchedule({
     symbol_last_decision_at:lastAt,
     cohort_first_decision_at:decisionTimes[0],
     cohort_last_decision_at:decisionTimes.at(-1),
-    symbol_schedule_mode:'LISTING_AWARE_FIRST_COMPLETE_24H_FEATURE_WINDOW_V1',
+    symbol_schedule_mode:'FIRST_COMPLETE_POINT_IN_TIME_WINDOW_V1',
     labels_matured_at_collection:true
   };
   return {

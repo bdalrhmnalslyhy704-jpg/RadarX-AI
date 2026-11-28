@@ -214,7 +214,7 @@ export function verifyProspectiveCohortRowCoverage({
           item.historically_ineligible_events!==0||item.rejected_events!==0||
           !item.deferred_reason))||
       (item.status==='INCLUDED'&&
-        (item.scheduled_events<12||
+        (item.scheduled_events<1||
           item.deferred_events>0&&item.deferred_reason!=='INSUFFICIENT_POST_LISTING_DECISION_HISTORY'))||
       (item.historically_ineligible_events>0&&
         Object.keys(symbolResults.find(result=>

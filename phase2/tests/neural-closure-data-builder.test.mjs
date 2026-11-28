@@ -904,7 +904,7 @@ test('listing-aware schedule explicitly defers a newly listed pair with fewer th
     benchmarkCandles:benchmark,minimumDecisionCount:12
   });
   assert.equal(result.status,'DEFERRED');
-  assert.equal(result.reason,'INSUFFICIENT_POST_LISTING_DECISION_HISTORY');
+  assert.equal(result.reason,'INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW');
   assert.equal(result.supported_decision_count,5);
 });
 
@@ -938,7 +938,7 @@ test('prospective universe capture distinguishes transparent deferrals from reje
     symbolResults:[
       {symbol:'BTCUSDT',status:'INCLUDED'},
       {symbol:'ETHUSDT',status:'INCLUDED'},
-      {symbol:'NEWUSDT',status:'DEFERRED',deferred_reason:'INSUFFICIENT_POST_LISTING_DECISION_HISTORY',
+      {symbol:'NEWUSDT',status:'DEFERRED',deferred_reason:'INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW',
         deferred_events:18}
     ]
   });
@@ -973,14 +973,14 @@ test('prospective row coverage accounts for listing deferral separately from sch
       rejected_events:0,deferred_reasons:{},historical_ineligibility_reasons:{
         HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM:18},rejection_reasons:{}},
     {symbol:'ETHUSDT',status:'INCLUDED',expected_events:20,scheduled_events:15,
-      deferred_events:5,deferred_reason:'INSUFFICIENT_POST_LISTING_DECISION_HISTORY',
-      deferred_reasons:{INSUFFICIENT_POST_LISTING_DECISION_HISTORY:5},
+      deferred_events:5,deferred_reason:'INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW',
+      deferred_reasons:{INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW:5},
       valid_events:1,historically_ineligible_events:14,rejected_events:0,
       historical_ineligibility_reasons:{HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM:14},
       rejection_reasons:{}},
     {symbol:'NEWUSDT',status:'DEFERRED',expected_events:20,scheduled_events:0,
-      deferred_events:20,deferred_reason:'INSUFFICIENT_POST_LISTING_DECISION_HISTORY',
-      deferred_reasons:{INSUFFICIENT_POST_LISTING_DECISION_HISTORY:20},
+      deferred_events:20,deferred_reason:'INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW',
+      deferred_reasons:{INSUFFICIENT_INITIAL_HISTORY_FOR_24H_FEATURE_WINDOW:20},
       valid_events:0,historically_ineligible_events:0,rejected_events:0,
       historical_ineligibility_reasons:{},rejection_reasons:{}}
   ];

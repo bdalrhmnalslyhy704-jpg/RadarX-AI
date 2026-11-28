@@ -137,7 +137,7 @@ jobs:
           const selectedSymbols=(cohort.universe?.symbols??[]).map(item=>item.symbol).sort();
           const includedSymbols=(captureAudit?.included_symbols??[]).slice().sort();
           const symbolResults=cohort.universe?.symbol_results??[];
-          if(captureAudit?.schema!=='PROSPECTIVE_UNIVERSE_CAPTURE_AUDIT_V1'||
+          if(captureAudit?.schema!=='PROSPECTIVE_UNIVERSE_CAPTURE_AUDIT_V2'||
              captureAudit?.status!=='COMPLETE'||
              captureAudit?.all_eligible_symbols_accounted!==true||
              captureAudit?.eligible_candidate_count!==cohort.universe?.eligible_candidate_count||
