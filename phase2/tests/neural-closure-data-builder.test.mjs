@@ -1026,7 +1026,8 @@ test('prospective cohort row audit accepts only the canonical deferred-prefix re
   const base={
     selectedSymbols:['BTCUSDT'],rows,schedule,
     counts:{rows:15,included_symbols:1,requested_symbols:1,
-      historically_ineligible_events:0,rejected_events:0}
+      historically_ineligible_events:0,rejected_events:0,
+      deferred_events:5,deferred_symbols:0}
   };
   const validResult={
     symbol:'BTCUSDT',status:'INCLUDED',expected_events:20,
