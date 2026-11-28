@@ -735,8 +735,11 @@ test('TCN-LSTM fits return and downside heads on later purged rows unseen by the
     false);
   assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.fitted,
     false);
-  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.positive_rows,20);
-  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.non_positive_rows,20);
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.positive_rows,0,
+    'unpartitioned samples must not be represented as Hurdle fit rows');
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.non_positive_rows,0);
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.available_execution_positive_rows,20);
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.available_execution_non_positive_rows,20);
   assert.equal(profile.model.executionHurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED.fitted,false);
   assert.equal(profile.model.executionHurdleReturnHeads.POOLED_ONLY.fitted,false);
   assert.equal(profile.model.executionHurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED.reason,
