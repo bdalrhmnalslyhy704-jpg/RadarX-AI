@@ -11,6 +11,7 @@ import {
   TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT,
   fitTcnLstmOrderedRankerForTrainingPartition,
   isTcnLstmDualMetricCheckpointBetter,
+  tcnLstmDualMetricMarginScore,
   buildTcnLstmAnchorFeatures,
   fitTcnLstmLogisticAnchor,
   inspectTcnLstmForward,
@@ -407,6 +408,29 @@ test('focal-asymmetric TCN-LSTM fits class weights on the training rows only',()
   assert.equal(profile.training.history[0].loss_objective,'FOCAL_ASYMMETRIC_BRIER');
   assert.equal(profile.probability_ready,false);
   assert.equal(profile.real_order_execution,false);
+});
+
+test('ranker candidates are ordered by their weakest normalized fold margin, not accuracy alone',()=>{
+  const accuracyHeavy={
+    minimum_fold_pairwise_accuracy_improvement_pct:1.3063,
+    minimum_fold_pairwise_log_loss_improvement:-0.01082193
+  };
+  const nearBalanced={
+    minimum_fold_pairwise_accuracy_improvement_pct:1.016,
+    minimum_fold_pairwise_log_loss_improvement:-0.00154617
+  };
+  const lossPositiveAccuracyTied={
+    minimum_fold_pairwise_accuracy_improvement_pct:0,
+    minimum_fold_pairwise_log_loss_improvement:0.00080698
+  };
+  assert.ok(tcnLstmDualMetricMarginScore(lossPositiveAccuracyTied)>
+    tcnLstmDualMetricMarginScore(nearBalanced));
+  assert.ok(tcnLstmDualMetricMarginScore(nearBalanced)>
+    tcnLstmDualMetricMarginScore(accuracyHeavy));
+  assert.throws(()=>tcnLstmDualMetricMarginScore({
+    minimum_fold_pairwise_accuracy_improvement_pct:NaN,
+    minimum_fold_pairwise_log_loss_improvement:0.01
+  }),/TCN_LSTM_DUAL_METRIC_MARGIN_CANDIDATE_INVALID/);
 });
 
 test('pairwise ranking accuracy counts an exact score tie as half-correct',()=>{
@@ -2540,14 +2564,17 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
   assert.equal(ranker.training.internal_training_validation.selected_temporal_block_count,
     chosenBlocks);
   const rankerGrid=ranker.training.internal_training_validation;
-  const expectedL2Grid=[0.25,0.5,1,2];
+  const expectedL2Grid=[0.75,1,1.25,1.5];
+  const expectedLearningRateGrid=[0.002,0.0025,0.003,0.004,0.005,0.006,0.0065,0.007,0.008];
   assert.deepEqual(rankerGrid.l2_grid,expectedL2Grid);
-  assert.equal(rankerGrid.candidate_grid.length,80);
-  for(const l2 of expectedL2Grid) for(const blockCount of [4,6,8,24])
+  assert.equal(rankerGrid.candidate_grid.length,144);
+  assert.equal(rankerGrid.candidate_ordering,
+    'MAXIMIZE_MINIMUM_NORMALIZED_FOLD_DUAL_METRIC_MARGIN_V1');
+  for(const l2 of expectedL2Grid) for(const blockCount of [3,4,6,8])
     assert.ok(rankerGrid.candidate_grid.some(candidate=>
       candidate.l2===l2&&candidate.temporal_block_count===blockCount),
       'every selected L2 value must cover each focused temporal block count');
-  for(const learningRate of [0.003,0.006,0.01,0.02,0.03])
+  for(const learningRate of expectedLearningRateGrid)
     assert.ok(rankerGrid.candidate_grid.some(candidate=>candidate.learning_rate===learningRate),
       'the conservative Logistic-residual learning-rate grid must be fully evaluated');
   for(let step=0;step<24;step++){
