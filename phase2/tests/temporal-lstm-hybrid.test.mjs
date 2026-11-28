@@ -1555,7 +1555,7 @@ test('TCN-LSTM inner selector scores pairwise ranking on its own purged selectio
     return internal?.schema==='RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6'&&
       internal?.method==='THREE_FOLD_NESTED_EARLY_STOPPING_LOGISTIC_ANCHORED_DUAL_METRIC_VALIDATION_V1'&&
       internal?.epoch_selection_policy===
-        'NESTED_PURGED_EPOCH_WINDOW_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS'&&
+        'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1'&&
       internal?.chronology_valid===true&&
       internal?.outer_validation_or_holdout_used===false&&
       internal?.model_selection_partition_used===false&&
