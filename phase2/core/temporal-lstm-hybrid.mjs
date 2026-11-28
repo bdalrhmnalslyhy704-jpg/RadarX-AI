@@ -2230,6 +2230,8 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
         calibration_split_reason:hurdleCalibrationSplit.reason??null,
         positive_rows:hurdleCalibrationSplit.diagnostics?.training_net_return_support?.positive??0,
         non_positive_rows:hurdleCalibrationSplit.diagnostics?.training_net_return_support?.non_positive??0,
+        available_execution_positive_rows:vectors.filter(item=>item.net>0).length,
+        available_execution_non_positive_rows:vectors.filter(item=>item.net<=0).length,
         calibration_positive_rows:hurdleCalibrationSplit.diagnostics?.calibration_net_return_support?.positive??0,
         calibration_non_positive_rows:hurdleCalibrationSplit.diagnostics?.calibration_net_return_support?.non_positive??0,
         calibration_split_diagnostics:hurdleCalibrationSplit.diagnostics??null,
