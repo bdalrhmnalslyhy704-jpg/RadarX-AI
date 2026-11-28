@@ -263,7 +263,7 @@ export function splitTcnLstmHurdleProbabilityCalibrationRows(rows, netReturns, {
   calibrationGroupFraction = 0.20,
   minimumTrainingGroups = 20,
   minimumCalibrationGroups = 8,
-  minimumClassRows = 8
+  minimumClassRows = 50
 } = {}) {
   if (!Array.isArray(rows) || !Array.isArray(netReturns) ||
       rows.length !== netReturns.length || !finite(horizonMs) || horizonMs <= 0 ||
@@ -2129,7 +2129,10 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
     return {pooled,contextual,net,downside};
   });
   const hurdleCalibrationSplit=splitTcnLstmHurdleProbabilityCalibrationRows(
-    rows,vectors.map(item=>item.net),{horizonMs:4*60*60*1000}
+    rows,vectors.map(item=>item.net),{
+      horizonMs:4*60*60*1000,
+      minimumClassRows:50
+    }
   );
   const fitHead=(targetKey,featureKey,featureCount)=>{
     const rawFeatures=vectors.map(item=>item[featureKey]);
@@ -2224,7 +2227,7 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
     const fitReturns=fitIndexes.map(index=>Number(vectors[index].net));
     const positiveCount=fitReturns.filter(value=>value>0).length;
     const nonPositiveCount=fitReturns.length-positiveCount;
-    if(positiveCount<8||nonPositiveCount<8)return {
+    if(positiveCount<50||nonPositiveCount<50)return {
       schema:'RADARX_TCN_LSTM_HURDLE_RETURN_HEAD_V2',fitted:false,
       reason:'HURDLE_RETURN_HEAD_CLASS_SUPPORT_TOO_SMALL',
       positive_rows:positiveCount,non_positive_rows:nonPositiveCount,
@@ -2233,7 +2236,7 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
     };
     const head=fitHurdleReturnHead(
       fitIndexes.map(index=>vectors[index][featureKey]),fitReturns,
-      {learningRate:0.02,epochs:200,l2:0.05,minimumClassRows:8}
+      {learningRate:0.02,epochs:200,l2:0.05,minimumClassRows:50}
     );
     if(hurdleCalibrationSplit.status==='READY'){
       const calibrationIndexes=hurdleCalibrationSplit.calibration_indexes;
@@ -2244,7 +2247,7 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
       );
       const calibrator=fitHurdlePositiveReturnCalibration(
         rawProbabilities,calibrationReturns,{
-          minimumSamples:30,minimumPositive:8,minimumNegative:8,
+          minimumSamples:100,minimumPositive:50,minimumNegative:50,
           iterations:800,learningRate:0.03,regularization:0.05
         }
       );
