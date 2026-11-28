@@ -2257,8 +2257,9 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
     const calibrationIndexes=hurdleCalibrationSplit.calibration_indexes;
     const calibrationReturns=calibrationIndexes.map(index=>Number(vectors[index].net));
     const rawProbabilities=calibrationIndexes.map(index=>
-      predictHurdleExpectedNetReturn(vectors[index][featureKey],head)
-        .raw_probability_positive_net_return
+      predictHurdleExpectedNetReturn(vectors[index][featureKey],head,{
+        allowUncalibratedForCalibration:true
+      }).raw_probability_positive_net_return
     );
     const calibrator=fitHurdlePositiveReturnCalibration(
       rawProbabilities,calibrationReturns,{
