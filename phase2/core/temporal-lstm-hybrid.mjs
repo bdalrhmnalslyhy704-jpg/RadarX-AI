@@ -1591,6 +1591,18 @@ function stableSoftplus(value) {
   const number=Number(value);
   return Math.max(0,number)+Math.log1p(Math.exp(-Math.abs(number)));
 }
+/** Select pairwise checkpoints by the loss actually optimized during training.
+ * Accuracy is only a deterministic tie-breaker because the promotion gate evaluates both.
+ */
+export function shouldSelectTcnLstmPairwiseRankingCheckpoint(current,best) {
+  if(!current||!best||!finite(current.pairwise_log_loss)||!finite(best.pairwise_log_loss)||
+    !finite(current.pairwise_accuracy_pct)||!finite(best.pairwise_accuracy_pct))
+    throw new TypeError('TCN_LSTM_PAIRWISE_CHECKPOINT_METRICS_INVALID');
+  const lossImproved=current.pairwise_log_loss<best.pairwise_log_loss-1e-9;
+  const lossTied=Math.abs(current.pairwise_log_loss-best.pairwise_log_loss)<=1e-9;
+  return lossImproved||(lossTied&&current.pairwise_accuracy_pct>best.pairwise_accuracy_pct+1e-9);
+}
+
 export function tcnLstmPairwiseLogitRankingLoss(highLogit,lowLogit) {
   if(!finite(highLogit)||!finite(lowLogit)||
     Math.abs(highLogit)>LOGIT_LIMIT||Math.abs(lowLogit)>LOGIT_LIMIT)
@@ -3247,11 +3259,10 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
     }else{
       const currentAccuracy=validationMetrics.pairwise_accuracy_pct;
       const currentLoss=validationMetrics.pairwise_log_loss;
-      // Early stopping must follow the optimized pairwise cross-entropy objective.
-      // Accuracy is the deterministic tie-breaker, not the primary checkpoint metric.
-      const lossImproved=currentLoss<bestLoss-1e-9;
-      const lossTied=Math.abs(currentLoss-bestLoss)<=1e-9;
-      if(lossImproved||(lossTied&&currentAccuracy>bestAccuracy+1e-9)){
+      if(shouldSelectTcnLstmPairwiseRankingCheckpoint(
+        {pairwise_log_loss:currentLoss,pairwise_accuracy_pct:currentAccuracy},
+        {pairwise_log_loss:bestLoss,pairwise_accuracy_pct:bestAccuracy}
+      )){
         bestAccuracy=currentAccuracy;bestLoss=currentLoss;
         bestWeights=[...initialWeights];wait=0;bestEpoch=epoch;
       }else wait++;
