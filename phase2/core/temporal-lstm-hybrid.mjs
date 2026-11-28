@@ -3715,7 +3715,7 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
       epochSelectionMode:'FIXED_EPOCHS'
     }
   );
-  training.selection_metric='THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7';
+  training.selection_metric='THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V8';
   const foldMetadata=folds.map(({tuningRows,tuningPairSupport,validationRows,
     validationPairSupport,epochTrainingRows,epochTrainingPairSupport,
     epochValidationRows,epochValidationPairSupport,...metadata},index)=>({
