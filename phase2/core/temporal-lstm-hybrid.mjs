@@ -2357,6 +2357,8 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
         fitted:hurdleReturnHeads.POOLED_ONLY?.fitted===true,
         positive_rows:hurdleReturnHeads.POOLED_ONLY?.positive_rows??0,
         non_positive_rows:hurdleReturnHeads.POOLED_ONLY?.non_positive_rows??0,
+        available_execution_positive_rows:vectors.filter(item=>item.net>0).length,
+        available_execution_non_positive_rows:vectors.filter(item=>item.net<=0).length,
         empirical_positive_rate:hurdleReturnHeads.POOLED_ONLY?.empirical_positive_rate??null,
         class_reweighting_used:hurdleReturnHeads.POOLED_ONLY?.class_reweighting_used??false
       },
@@ -2364,6 +2366,8 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
         fitted:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.fitted===true,
         positive_rows:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.positive_rows??0,
         non_positive_rows:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.non_positive_rows??0,
+        available_execution_positive_rows:vectors.filter(item=>item.net>0).length,
+        available_execution_non_positive_rows:vectors.filter(item=>item.net<=0).length,
         empirical_positive_rate:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.empirical_positive_rate??null,
         class_reweighting_used:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.class_reweighting_used??false
       },
