@@ -184,6 +184,42 @@ test('Hurdle probability calibration split keeps an earlier training block, four
   assert.equal(split.diagnostics.validation_or_holdout_used,false);
 });
 
+test('Hurdle 40 percent calibration allocation reaches 50 per class at a low positive-return base rate',()=>{
+  const bucketMs=15*60*1000,horizonMs=4*60*60*1000;
+  const rows=[],netReturns=[];
+  for(let group=0;group<150;group++){
+    const at=BASE+group*bucketMs;
+    for(let symbolIndex=0;symbolIndex<30;symbolIndex++){
+      const index=group*30+symbolIndex;
+      rows.push({
+        id:'hurdle-cal-40pct-'+index,symbol:'PAIR'+symbolIndex,
+        at,resolved_at:at+((index%16)+1)*bucketMs
+      });
+      netReturns.push(symbolIndex===0?1.0:-0.7);
+    }
+  }
+  const split=splitTcnLstmHurdleProbabilityCalibrationRows(rows,netReturns,{
+    horizonMs,bucketMs,calibrationGroupFraction:0.40,
+    minimumTrainingGroups:20,minimumCalibrationGroups:8,minimumClassRows:50
+  });
+  assert.equal(split.status,'READY');
+  assert.equal(split.diagnostics.training_groups,74);
+  assert.equal(split.diagnostics.purged_groups,16);
+  assert.equal(split.diagnostics.calibration_groups,60);
+  assert.equal(split.diagnostics.training_rows,2220);
+  assert.equal(split.diagnostics.purged_rows,480);
+  assert.equal(split.diagnostics.calibration_rows,1800);
+  assert.deepEqual(split.diagnostics.training_net_return_support,
+    {rows:2220,positive:74,non_positive:2146});
+  assert.deepEqual(split.diagnostics.calibration_net_return_support,
+    {rows:1800,positive:60,non_positive:1740});
+  assert.equal(split.diagnostics.chronology_valid,true);
+  assert.equal(split.diagnostics.forward_label_horizon_valid,true);
+  assert.equal(split.diagnostics.complete_decision_groups,true);
+  assert.equal(split.diagnostics.disjoint_sample_identities,true);
+  assert.equal(split.diagnostics.validation_or_holdout_used,false);
+});
+
 test('auxiliary raw ranking logits drive deterministic Top-K per 15m bucket',()=>{
   const bucketMs=15*60*1000;
   const bucket=Math.floor(BASE/bucketMs)*bucketMs;
