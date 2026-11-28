@@ -493,7 +493,11 @@ export function fitHurdleReturnHead(featureRows, netReturns, {
   };
 }
 
-export function predictHurdleExpectedNetReturn(features, model) {
+export function predictHurdleExpectedNetReturn(features, model, {
+  allowUncalibratedForCalibration = false
+} = {}) {
+  if (typeof allowUncalibratedForCalibration !== 'boolean')
+    throw new TypeError('HURDLE_INFERENCE_PURPOSE_INVALID');
   const featureCount = features?.length;
   const positiveMeanModel = model?.positive_conditional_mean_model;
   const nonPositiveMeanModel = model?.non_positive_conditional_mean_model;
@@ -526,6 +530,8 @@ export function predictHurdleExpectedNetReturn(features, model) {
     (sum, value, index) => sum + value * Number(model.weights[index]), 0
   ));
   const calibration = model.probability_calibration ?? null;
+  if (!calibration && allowUncalibratedForCalibration !== true)
+    throw new TypeError('HURDLE_POSITIVE_RETURN_CALIBRATION_REQUIRED');
   const probability = calibration
     ? applyHurdleProbabilityCalibration(rawProbability, calibration)
     : rawProbability;
