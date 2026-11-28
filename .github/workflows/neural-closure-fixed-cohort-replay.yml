@@ -204,6 +204,32 @@ jobs:
           const contextualRisk=tcnDiagnostics.external_validation_execution_risk_top_k??null;
           const pooledOnlyRisk=tcnDiagnostics.pooled_only_external_validation_execution_risk_top_k??null;
           const bootstrap=report.training?.outer_validation_uncertainty_bootstrap??null;
+          const pairedPnlGate=report.training?.outer_validation_pnl_bootstrap_promotion_gate??
+            report.outer_validation_pnl_bootstrap_promotion_gate??null;
+          const manifestPairedPnlGate=manifest?.outer_validation_pnl_bootstrap_promotion_gate??null;
+          const tcnManifest=manifest?.models?.TCN_LSTM_HYBRID??null;
+          const pairedGateSignature=gate=>gate?JSON.stringify({
+            schema:gate.schema,status:gate.status,passed:gate.passed,
+            candidate_policy:gate.candidate_policy,
+            matched_logistic_policy:gate.matched_logistic_policy,
+            top_k_per_timestamp:gate.top_k_per_timestamp,
+            round_trip_cost_bps:gate.round_trip_cost_bps,
+            requested_repetitions:gate.requested_repetitions,
+            valid_repetitions:gate.valid_repetitions,
+            lower_95:gate.candidate_minus_logistic_net_pnl_pct?.lower_95,
+            probability_above_zero:gate.candidate_minus_logistic_net_pnl_pct?.probability_above_zero,
+            holdout_rows_or_scores_used:gate.holdout_rows_or_scores_used,
+            changes_model_or_policy:gate.changes_model_or_policy
+          }):null;
+          if(pairedPnlGate?.schema!=='RADARX_PAIRED_OUTER_EXECUTION_PNL_BOOTSTRAP_PROMOTION_GATE_V1'||
+             pairedPnlGate?.status!=='PASSED'||pairedPnlGate?.passed!==true)
+            failures.push('PAIRED_OUTER_PNL_BOOTSTRAP_PROMOTION_GATE_NOT_PASSED');
+          if(manifestPairedPnlGate?.passed!==true||
+             pairedGateSignature(manifestPairedPnlGate)!==pairedGateSignature(pairedPnlGate)||
+             tcnManifest?.execution_status!=='OUTER_EXECUTION_AND_PAIRED_PNL_PASS'||
+             tcnManifest?.paired_outer_pnl_bootstrap_gate?.passed!==true||
+             pairedGateSignature(tcnManifest?.paired_outer_pnl_bootstrap_gate)!==pairedGateSignature(pairedPnlGate))
+            failures.push('PAIRED_OUTER_PNL_MANIFEST_LINEAGE_OR_APPROVAL_MISMATCH');
 
           // Top-K=1 is the predeclared primary policy (one ranked opportunity
           // per simultaneous closed 15m bucket). K=2 and K=3 remain diagnostics:
@@ -277,7 +303,11 @@ jobs:
             paired_95pct_net_pnl_superiority_vs_previous_head:Number.isFinite(contextVsPooledLower95)&&
               contextVsPooledLower95>0,
             paired_95pct_net_pnl_superiority_vs_matched_logistic:Number.isFinite(contextVsLogisticLower95)&&
-              contextVsLogisticLower95>0
+              contextVsLogisticLower95>0,
+            dedicated_paired_pnl_promotion_gate:pairedPnlGate?.passed===true&&
+              pairedPnlGate?.status==='PASSED'&&
+              pairedPnlGate?.holdout_rows_or_scores_used===false&&
+              pairedPnlGate?.changes_model_or_policy===false
           };
           const executionHeadPassed=Object.values(contextualExecutionHeadGates).every(value=>value===true);
           const executionHeadDecision={
@@ -353,6 +383,7 @@ jobs:
             execution_head_decision:executionHeadDecision,
             score_conditioned_vs_pooled_only_ablation:ablation,
             uncertainty_bootstrap:bootstrap,
+            paired_outer_pnl_bootstrap_promotion_gate:pairedPnlGate,
             holdout:{
               status:'LOCKED',
               opened:false,
