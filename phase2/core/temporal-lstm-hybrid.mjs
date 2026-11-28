@@ -2228,6 +2228,10 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
         schema:'RADARX_TCN_LSTM_HURDLE_RETURN_HEAD_V2',fitted:false,
         reason:'HURDLE_POSITIVE_RETURN_CALIBRATION_SPLIT_UNAVAILABLE',
         calibration_split_reason:hurdleCalibrationSplit.reason??null,
+        positive_rows:hurdleCalibrationSplit.diagnostics?.training_net_return_support?.positive??0,
+        non_positive_rows:hurdleCalibrationSplit.diagnostics?.training_net_return_support?.non_positive??0,
+        calibration_positive_rows:hurdleCalibrationSplit.diagnostics?.calibration_net_return_support?.positive??0,
+        calibration_non_positive_rows:hurdleCalibrationSplit.diagnostics?.calibration_net_return_support?.non_positive??0,
         calibration_split_diagnostics:hurdleCalibrationSplit.diagnostics??null,
         fit_boundary:'PURGED_INNER_TRAINING_EXECUTION_HEAD_BLOCK_ONLY',
         validation_or_holdout_used:false
