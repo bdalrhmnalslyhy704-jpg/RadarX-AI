@@ -3565,11 +3565,14 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
 export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
   roundTripCostBps=30,minimumReturnGapPct=0.50,maxPairsPerTimestamp=16,
   pairStrategy='PROFITABILITY_BOUNDARY_V1',
-  learningRate=0.03,learningRateGrid=null,epochs=40,l2=0.001,patience=10,
-  l2Grid=[0.25,0.5,1,2],
-  // Focus compute on resolutions with the strongest previous purged-fold evidence.
-  // Lower learning rates test conservative residual updates around the Logistic anchor.
-  temporalBlockCounts=[4,6,8,24],
+  learningRate=0.03,
+  // Focus the next search around the inner-only near-pass region: low residual
+  // update rates, moderate anchor regularization and temporal block resolutions
+  // that retained the strongest prior fold margins. Qualification gates remain unchanged.
+  learningRateGrid=[0.002,0.0025,0.003,0.004,0.005,0.006,0.0065,0.007,0.008],
+  epochs=40,l2=0.001,patience=10,
+  l2Grid=[0.75,1,1.25,1.5],
+  temporalBlockCounts=[3,4,6,8],
   validationFraction=0.08,purgeHorizonMs=4*60*60*1000
 }={}){
   const validTemporalBlockCounts=[1,2,3,4,6,8,12,24];
@@ -3987,8 +3990,9 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
       });
     }
   const candidateOrder=(a,b)=>
-    b.minimum_fold_pairwise_accuracy_improvement_pct-a.minimum_fold_pairwise_accuracy_improvement_pct||
+    tcnLstmDualMetricMarginScore(b)-tcnLstmDualMetricMarginScore(a)||
     b.minimum_fold_pairwise_log_loss_improvement-a.minimum_fold_pairwise_log_loss_improvement||
+    b.minimum_fold_pairwise_accuracy_improvement_pct-a.minimum_fold_pairwise_accuracy_improvement_pct||
     b.best_validation_pairwise_accuracy_improvement_pct-a.best_validation_pairwise_accuracy_improvement_pct||
     b.best_validation_pairwise_log_loss_improvement-a.best_validation_pairwise_log_loss_improvement||
     b.minimum_fold_pairwise_accuracy_pct-a.minimum_fold_pairwise_accuracy_pct||
@@ -4088,6 +4092,8 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
     l2_grid:[...l2Grid],
     candidate_grid:tuningCandidates,
     selection_rule:'REQUIRE_STRICT_POSITIVE_LOGISTIC_MARGINS_FOR_PAIRWISE_ACCURACY_AND_LOG_LOSS_IN_EVERY_PURGED_TRAINING_FOLD',
+    candidate_ordering:'MAXIMIZE_MINIMUM_NORMALIZED_FOLD_DUAL_METRIC_MARGIN_V1',
+    candidate_ordering_scales:{accuracy_percentage_points:1,pairwise_log_loss:0.01},
     fold_stable_dual_metric_candidate_count:foldStableDualMetricCandidates.length,
     fold_stable_dual_metric_superiority: selectedCandidateQualified,
     robustness_status:selectedCandidateQualified?'FOLD_STABLE_DUAL_LOGISTIC_SUPERIORITY':'ABSTAIN_NO_FOLD_STABLE_DUAL_SUPERIORITY',
