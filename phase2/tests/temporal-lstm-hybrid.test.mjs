@@ -144,7 +144,7 @@ test('Hurdle positive-net-return probability calibration is fitted on its separa
   assert.deepEqual(predictHurdleExpectedNetReturn([0.4,1],restored),calibratedPrediction);
 });
 
-test('Hurdle Platt calibration abstains when either class has fewer than 50 independent examples',()=>{
+test('Hurdle Platt calibration abstains when either class has fewer than 50 observations',()=>{
   const returns=Array.from({length:200},(_,index)=>index<49?1.0:-0.5);
   const result=fitHurdlePositiveReturnCalibration(
     Array(returns.length).fill(0.65),returns
