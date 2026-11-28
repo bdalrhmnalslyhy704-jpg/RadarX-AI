@@ -660,9 +660,16 @@ test('ordered ranker threads Top-K pair policy through every purged inner fold',
   assert.equal(fitted.training.internal_training_validation.fold_count,3);
   assert.equal(fitted.training.internal_training_validation.validation_fraction,0.15);
   assert.equal(fitted.training.internal_training_validation.validation_group_count,15);
+  assert.equal(fitted.training.internal_training_validation.epoch_training_group_fraction_target,0.60);
   assert.ok(fitted.training.internal_training_validation.folds.every(fold=>
     fold.validation_decision_group_count===15
   ),'each purged fold must use exactly 15 chronological validation groups');
+  assert.ok(fitted.training.internal_training_validation.folds.every(fold=>
+    fold.epoch_fit_fraction_target===0.60&&
+    fold.epoch_training_group_count<=fold.epoch_total_decision_groups&&
+    fold.epoch_training_group_fraction===
+      Number((fold.epoch_training_group_count/fold.epoch_total_decision_groups).toFixed(6))
+  ),'each fold must record the actual nested fit-group fraction under the unchanged purge');
   const tuningGrid=fitted.training.internal_training_validation.candidate_grid;
   assert.equal(tuningGrid.length,4);
   assert.deepEqual([...new Set(tuningGrid.map(item=>item.learning_rate))].sort((a,b)=>a-b),
