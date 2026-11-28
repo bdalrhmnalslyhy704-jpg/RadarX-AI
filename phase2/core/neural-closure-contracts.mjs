@@ -2692,7 +2692,18 @@ export function bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
   const blockStarts=days.slice(0,days.length-blockLengthDays+1);
   const dayRows=days.map(day=>dayMap.get(day));
   let completed=0;
+  let observedValidationMetrics={};
   try{
+    observedValidationMetrics=Object.fromEntries(topKGrid.map(topK=>[
+      String(topK),
+      Object.fromEntries(policyNames.map(policyName=>[
+        policyName,
+        simulateFirstTouchPaperPortfolio(rows,selectedMasks[policyName+'|'+topK],{
+          threshold:0.5,roundTripCostBps:Number(roundTripCostBps),
+          maxConcurrentPositions,initialEquity:100
+        })
+      ]))
+    ]));
     for(let repetition=0;repetition<repetitions;repetition++){
       const sampledDayIndices=[];
       while(sampledDayIndices.length<days.length){
@@ -2860,6 +2871,7 @@ export function bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
       matched_comparator_trade_counts_by_decision_bucket:true,
       round_trip_cost_bps:Number(roundTripCostBps),
       max_concurrent_positions:maxConcurrentPositions,
+      observed_validation_metrics:observedValidationMetrics,
       strategy_confidence_intervals:executionPolicies,
       paired_strategy_differences:pairedExecution
     },
@@ -2887,7 +2899,10 @@ export function qualifyPairedOuterExecutionPnlBootstrap(bootstrap,{
   topK=1,
   roundTripCostBps=30,
   minimumRepetitions=250,
-  minimumValidFraction=0.95
+  minimumValidFraction=0.95,
+  minimumTrades=20,
+  minimumWinRatePct=55,
+  maximumDrawdownPct=8
 }={}){
   const fail=reason=>({
     schema:'RADARX_PAIRED_OUTER_EXECUTION_PNL_BOOTSTRAP_PROMOTION_GATE_V1',
@@ -2906,7 +2921,10 @@ export function qualifyPairedOuterExecutionPnlBootstrap(bootstrap,{
     !Number.isInteger(topK)||topK<1||
     !finite(roundTripCostBps)||roundTripCostBps!==30||
     !Number.isInteger(minimumRepetitions)||minimumRepetitions<250||
-    !finite(minimumValidFraction)||minimumValidFraction<0.95||minimumValidFraction>1)
+    !finite(minimumValidFraction)||minimumValidFraction<0.95||minimumValidFraction>1||
+    !Number.isInteger(minimumTrades)||minimumTrades<20||
+    !finite(minimumWinRatePct)||minimumWinRatePct<55||minimumWinRatePct>100||
+    !finite(maximumDrawdownPct)||maximumDrawdownPct<=0||maximumDrawdownPct>8)
     return fail('OUTER_PAIRED_PNL_BOOTSTRAP_SOURCE_OR_CONFIGURATION_INVALID');
 
   const sampling=bootstrap.sampling;
@@ -2936,6 +2954,20 @@ export function qualifyPairedOuterExecutionPnlBootstrap(bootstrap,{
     !finite(candidateConfig.minimum_score)||!anchorConfig||
     anchorConfig.match_trade_counts_with!==candidatePolicy)
     return fail('OUTER_PAIRED_PNL_BOOTSTRAP_POLICIES_NOT_MATCHED');
+
+  const observed=execution.observed_validation_metrics?.[String(topK)];
+  const candidateMetrics=observed?.[candidatePolicy];
+  const anchorMetrics=observed?.[matchedLogisticPolicy];
+  if(candidateMetrics?.return_data_status!=='COMPLETE'||
+    !Number.isInteger(candidateMetrics?.trade_count)||
+    candidateMetrics.trade_count<minimumTrades||
+    !finite(candidateMetrics?.win_rate_pct)||candidateMetrics.win_rate_pct<minimumWinRatePct||
+    !finite(candidateMetrics?.net_pnl_pct)||candidateMetrics.net_pnl_pct<=0||
+    !finite(candidateMetrics?.max_drawdown_pct)||candidateMetrics.max_drawdown_pct>maximumDrawdownPct||
+    anchorMetrics?.return_data_status!=='COMPLETE'||
+    !Number.isInteger(anchorMetrics?.trade_count)||
+    anchorMetrics.trade_count!==candidateMetrics.trade_count)
+    return fail('OUTER_PAIRED_PNL_ABSOLUTE_EXECUTION_GATES_NOT_MET');
 
   const pairName=candidatePolicy+'_MINUS_'+matchedLogisticPolicy;
   const pnl=execution.paired_strategy_differences?.[String(topK)]?.[pairName]?.net_pnl_pct;
@@ -2967,6 +2999,13 @@ export function qualifyPairedOuterExecutionPnlBootstrap(bootstrap,{
     },
     strict_positive_lower_95_bound:true,
     matched_trade_counts_by_decision_bucket:true,
+    outer_validation_absolute_gates:{
+      minimum_trades:minimumTrades,actual_trades:candidateMetrics.trade_count,
+      minimum_win_rate_pct:minimumWinRatePct,actual_win_rate_pct:candidateMetrics.win_rate_pct,
+      minimum_net_pnl_pct_exclusive:0,actual_net_pnl_pct:candidateMetrics.net_pnl_pct,
+      maximum_drawdown_pct:maximumDrawdownPct,actual_drawdown_pct:candidateMetrics.max_drawdown_pct,
+      matched_logistic_trade_count:anchorMetrics.trade_count
+    },
     thresholds_frozen_on_inner_selection:true,
     holdout_rows_or_scores_used:false,
     changes_model_or_policy:false
