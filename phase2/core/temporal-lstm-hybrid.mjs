@@ -3247,9 +3247,11 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
     }else{
       const currentAccuracy=validationMetrics.pairwise_accuracy_pct;
       const currentLoss=validationMetrics.pairwise_log_loss;
-      const accuracyImproved=currentAccuracy>bestAccuracy+1e-9;
-      const accuracyTied=Math.abs(currentAccuracy-bestAccuracy)<=1e-9;
-      if(accuracyImproved||(accuracyTied&&currentLoss<bestLoss-1e-9)){
+      // Optimize pairwise log loss first; accuracy is only the tie-breaker.
+      // The external promotion gate still requires strict improvement in both metrics.
+      const lossImproved=currentLoss<bestLoss-1e-9;
+      const lossTied=Math.abs(currentLoss-bestLoss)<=1e-9;
+      if(lossImproved||(lossTied&&currentAccuracy>bestAccuracy+1e-9)){
         bestAccuracy=currentAccuracy;bestLoss=currentLoss;
         bestWeights=[...initialWeights];wait=0;bestEpoch=epoch;
       }else wait++;
@@ -3668,14 +3670,17 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
         fold_results:foldResults
       });
     }
+  // Rank diagnostic candidates by worst-fold pairwise log-loss margin first,
+  // then worst-fold accuracy margin. Qualification still requires both margins > 0
+  // in every fold; this ordering never turns a diagnostic fallback into a pass.
   const candidateOrder=(a,b)=>
-    b.minimum_fold_pairwise_accuracy_improvement_pct-a.minimum_fold_pairwise_accuracy_improvement_pct||
     b.minimum_fold_pairwise_log_loss_improvement-a.minimum_fold_pairwise_log_loss_improvement||
-    b.best_validation_pairwise_accuracy_improvement_pct-a.best_validation_pairwise_accuracy_improvement_pct||
+    b.minimum_fold_pairwise_accuracy_improvement_pct-a.minimum_fold_pairwise_accuracy_improvement_pct||
     b.best_validation_pairwise_log_loss_improvement-a.best_validation_pairwise_log_loss_improvement||
+    b.best_validation_pairwise_accuracy_improvement_pct-a.best_validation_pairwise_accuracy_improvement_pct||
+    a.best_validation_pairwise_log_loss-b.best_validation_pairwise_log_loss||
     b.minimum_fold_pairwise_accuracy_pct-a.minimum_fold_pairwise_accuracy_pct||
     b.best_validation_pairwise_accuracy_pct-a.best_validation_pairwise_accuracy_pct||
-    a.best_validation_pairwise_log_loss-b.best_validation_pairwise_log_loss||
     a.parameter_count-b.parameter_count||b.l2-a.l2||a.best_epoch-b.best_epoch;
   const foldStableDualMetricCandidates=tuningCandidates.filter(item=>
     item.minimum_fold_pairwise_accuracy_improvement_pct>0&&
@@ -3699,7 +3704,7 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
       epochSelectionMode:'FIXED_EPOCHS'
     }
   );
-  training.selection_metric='THREE_FOLD_MINIMUM_LOGISTIC_ACCURACY_AND_LOG_LOSS_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V6';
+  training.selection_metric='THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7';
   const foldMetadata=folds.map(({tuningRows,tuningPairSupport,validationRows,
     validationPairSupport,epochTrainingRows,epochTrainingPairSupport,
     epochValidationRows,epochValidationPairSupport,...metadata},index)=>({
@@ -3719,7 +3724,7 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
   training.internal_training_validation={
     schema:'RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6',
     method:'THREE_FOLD_NESTED_EARLY_STOPPING_LOGISTIC_ANCHORED_DUAL_METRIC_VALIDATION_V1',
-    epoch_selection_policy:'NESTED_PURGED_EPOCH_WINDOW_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS',
+    epoch_selection_policy:'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1',
     logistic_baseline_config:{
       schema:'RADARX_FOLD_LOCAL_RAW_TEMPORAL_LOGISTIC_RANKING_REFERENCE_V1',
       feature_schema_id:TCN_LSTM_ORDERED_RANKING_FEATURE_SCHEMA_ID,
