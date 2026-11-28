@@ -2425,11 +2425,36 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
   assert.equal(ranker.training.steps_per_block,chosenStepsPerBlock);
   assert.equal(ranker.training.parameterization_id,
     'TEMPORAL_BLOCK_TIED_'+chosenBlocks+'X29_V1');
-  assert.equal(ranker.training.internal_training_validation.selected_temporal_block_count,
-    chosenBlocks);
-  assert.ok(ranker.training.internal_training_validation.candidate_grid.length>=8);
-  assert.deepEqual(ranker.training.internal_training_validation.l2_grid,
-    [0.001,0.01,0.05,0.10,0.25,0.50,1.00]);
+  const internal=ranker.training.internal_training_validation;
+  assert.equal(internal.selected_temporal_block_count,chosenBlocks);
+  assert.ok(internal.candidate_grid.length>=8);
+  assert.deepEqual(internal.l2_grid,[0.001,0.01,0.05,0.10,0.25,0.50,1.00]);
+  const compareRankerCandidates=(a,b)=>
+    b.minimum_fold_pairwise_log_loss_improvement-a.minimum_fold_pairwise_log_loss_improvement||
+    b.minimum_fold_pairwise_accuracy_improvement_pct-a.minimum_fold_pairwise_accuracy_improvement_pct||
+    b.best_validation_pairwise_log_loss_improvement-a.best_validation_pairwise_log_loss_improvement||
+    b.best_validation_pairwise_accuracy_improvement_pct-a.best_validation_pairwise_accuracy_improvement_pct||
+    a.best_validation_pairwise_log_loss-b.best_validation_pairwise_log_loss||
+    b.minimum_fold_pairwise_accuracy_pct-a.minimum_fold_pairwise_accuracy_pct||
+    b.best_validation_pairwise_accuracy_pct-a.best_validation_pairwise_accuracy_pct||
+    a.parameter_count-b.parameter_count||b.l2-a.l2||a.best_epoch-b.best_epoch;
+  const qualifiedCandidates=internal.candidate_grid.filter(candidate=>
+    candidate.minimum_fold_pairwise_accuracy_improvement_pct>0&&
+    candidate.minimum_fold_pairwise_log_loss_improvement>0
+  ).sort(compareRankerCandidates);
+  const diagnosticCandidates=[...internal.candidate_grid].sort(compareRankerCandidates);
+  const expectedSelected=qualifiedCandidates[0]??diagnosticCandidates[0];
+  assert.equal(internal.selected_candidate_qualified,qualifiedCandidates.length>0);
+  assert.equal(internal.selected_l2,expectedSelected.l2);
+  assert.equal(internal.selected_temporal_block_count,expectedSelected.temporal_block_count);
+  assert.equal(internal.selected_validation_pairwise_log_loss,
+    expectedSelected.best_validation_pairwise_log_loss);
+  assert.equal(internal.selected_validation_pairwise_accuracy_pct,
+    expectedSelected.best_validation_pairwise_accuracy_pct);
+  assert.equal(ranker.training.selection_metric,
+    'THREE_FOLD_MINIMUM_LOGISTIC_LOG_LOSS_AND_ACCURACY_MARGIN_NESTED_PURGED_EXPANDING_WINDOW_V7');
+  assert.equal(internal.epoch_selection_policy,
+    'NESTED_PURGED_EPOCH_WINDOW_MINIMUM_PAIRWISE_LOGLOSS_THEN_ACCURACY_TIEBREAK_V1');
   assert.ok(ranker.training.internal_training_validation.candidate_grid.some(candidate=>candidate.l2===1.00),
     'ranker search must include the Logistic comparator L2 regularization strength');
   for(let step=0;step<24;step++){
