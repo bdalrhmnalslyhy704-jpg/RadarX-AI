@@ -150,7 +150,12 @@ function validateHead(head, names, name) {
       !head.feature_mean.every(finite) || !Array.isArray(head.feature_std) ||
       head.feature_std.length !== count ||
       !head.feature_std.every(value => finite(value) && value > 0) ||
-      !finite(head.bias) || head.conditional_mean_type !== 'FEATURE_CONDITIONAL_HUBER_REGRESSION_V1' ||
+      !finite(head.bias) ||
+      !Number.isInteger(head.positive_rows) || head.positive_rows < 50 ||
+      !Number.isInteger(head.non_positive_rows) || head.non_positive_rows < 50 ||
+      head.positive_conditional_mean_model?.rows !== head.positive_rows ||
+      head.non_positive_conditional_mean_model?.rows !== head.non_positive_rows ||
+      head.conditional_mean_type !== 'FEATURE_CONDITIONAL_HUBER_REGRESSION_V1' ||
       head.validation_or_holdout_used !== false ||
       head.fit_boundary !== 'PURGED_INNER_TRAINING_EXECUTION_HEAD_BLOCK_ONLY' ||
       !head.positive_conditional_mean_model?.fitted ||
