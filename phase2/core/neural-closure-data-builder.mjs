@@ -139,6 +139,88 @@ function lastClosedWindow(candles,decisionAt,count,intervalMs) {
       return null;
   return selected;
 }
+
+/**
+ * Derive the first valid decision for a symbol whose Binance listing began
+ * after the cohort-wide start. We require a full 24h point-in-time liquidity
+ * window plus the closed feature windows; no pre-listing data is synthesized.
+ *
+ * Symbols with fewer than minimumDecisionCount mature decisions are explicitly
+ * deferred. Internal gaps after the first supported decision fail closed.
+ */
+export function createNeuralClosureSymbolDecisionSchedule({
+  schedule,symbolCandles,fiveMinuteCandles,benchmarkCandles,
+  minimumDecisionCount=12
+}={}) {
+  const unavailable=(status,reason,extra={})=>({
+    status,reason,minimum_decision_count:minimumDecisionCount,...extra
+  });
+  if(!schedule||!Array.isArray(schedule.decision_times)||
+    !Array.isArray(symbolCandles)||!Array.isArray(fiveMinuteCandles)||
+    !Array.isArray(benchmarkCandles)||
+    !Number.isInteger(minimumDecisionCount)||minimumDecisionCount<1)
+    return unavailable('REJECTED','SYMBOL_DECISION_SCHEDULE_ARGUMENTS_INVALID');
+  const decisionTimes=schedule.decision_times.map(Number);
+  const interval=Number(schedule.decision_interval_ms);
+  if(interval!==FOUR_HOURS_MS||!decisionTimes.length||
+    decisionTimes.some((at,index)=>!Number.isSafeInteger(at)||
+      (index>0&&at-decisionTimes[index-1]!==interval)))
+    return unavailable('REJECTED','SYMBOL_BASE_DECISION_GRID_INVALID');
+  const supported=decisionTimes.filter(at=>
+    lastClosedWindow(symbolCandles,at,96,FIFTEEN_MINUTES_MS)!==null&&
+    lastClosedWindow(fiveMinuteCandles,at,24,FIVE_MINUTES_MS)!==null&&
+    lastClosedWindow(benchmarkCandles,at,24,FIFTEEN_MINUTES_MS)!==null
+  );
+  if(supported.length<minimumDecisionCount)
+    return unavailable('DEFERRED','INSUFFICIENT_POST_LISTING_DECISION_HISTORY',{
+      supported_decision_count:supported.length,
+      first_supported_decision_at:supported[0]??null,
+      last_supported_decision_at:supported.at(-1)??null,
+      cohort_first_decision_at:decisionTimes[0],
+      cohort_last_decision_at:decisionTimes.at(-1)
+    });
+  const firstAt=supported[0],lastAt=supported.at(-1);
+  const expectedCount=Math.floor((lastAt-firstAt)/interval)+1;
+  if(supported.length!==expectedCount)
+    return unavailable('REJECTED','INTERNAL_DECISION_WINDOW_GAP_AFTER_LISTING',{
+      supported_decision_count:supported.length,
+      expected_contiguous_decision_count:expectedCount,
+      missing_decision_count:expectedCount-supported.length,
+      first_supported_decision_at:firstAt,
+      last_supported_decision_at:lastAt
+    });
+  const decisionCount=supported.length;
+  const uniqueUtcDays=new Set(supported.map(at=>Math.floor(at/DAY_MS)*DAY_MS)).size;
+  const symbolSchedule={
+    ...schedule,
+    days:Number((decisionCount/(DAY_MS/FOUR_HOURS_MS)).toFixed(4)),
+    decision_count:decisionCount,
+    first_decision_at:firstAt,
+    last_decision_at:lastAt,
+    decision_times:supported,
+    one_minute_start_open_at:firstAt+1,
+    one_minute_end_open_at:lastAt+FOUR_HOURS_MS-MINUTE_MS+1,
+    five_minute_start_open_at:firstAt-24*FIVE_MINUTES_MS+1,
+    five_minute_end_open_at:lastAt-FIVE_MINUTES_MS+1,
+    fifteen_minute_start_open_at:firstAt-96*FIFTEEN_MINUTES_MS+1,
+    fifteen_minute_end_open_at:lastAt-FIFTEEN_MINUTES_MS+1,
+    required_unique_utc_days:uniqueUtcDays,
+    symbol_history_start_at:firstAt-96*FIFTEEN_MINUTES_MS+1,
+    symbol_first_decision_at:firstAt,
+    symbol_last_decision_at:lastAt,
+    cohort_first_decision_at:decisionTimes[0],
+    cohort_last_decision_at:decisionTimes.at(-1),
+    symbol_schedule_mode:'LISTING_AWARE_FIRST_COMPLETE_24H_FEATURE_WINDOW_V1',
+    labels_matured_at_collection:true
+  };
+  return {
+    status:'READY',reason:null,
+    minimum_decision_count:minimumDecisionCount,
+    supported_decision_count:decisionCount,
+    deferred_prefix_decision_count:decisionTimes.findIndex(at=>at===firstAt),
+    schedule:symbolSchedule
+  };
+}
 /**
  * Calculate point-in-time 24h USDT quote volume from the 96 completed
  * Binance Spot 15m candles ending exactly at the decision close. No current
@@ -485,7 +567,10 @@ export function verifyNeuralClosureRawCoverage({
 }={}) {
   const check=(rows,start,end,interval,name)=>{
     if(!Array.isArray(rows)||!rows.length)return {valid:false,reason:name+'_EMPTY'};
-    const sorted=[...rows].sort((a,b)=>candleOpenTime(a)-candleOpenTime(b));
+    const sorted=rows.filter(row=>candleOpenTime(row)>=start&&
+      candleOpenTime(row)<=end)
+      .sort((a,b)=>candleOpenTime(a)-candleOpenTime(b));
+    if(!sorted.length)return {valid:false,reason:name+'_EMPTY_IN_SYMBOL_WINDOW'};
     if(candleOpenTime(sorted[0])!==start||candleOpenTime(sorted.at(-1))!==end)
       return {valid:false,reason:name+'_BOUNDARY_MISMATCH'};
     for(let index=0;index<sorted.length;index++){
