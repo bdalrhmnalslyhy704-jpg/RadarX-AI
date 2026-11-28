@@ -74,20 +74,20 @@ function makeNormalizer(count) {
 }
 
 before(async () => {
-  const rows44 = makeRows(44, 96);
+  const rows44 = makeRows(44, 180);
   const returns = rows44.map((row, index) =>
     index % 3 === 0 ? 1.25 + row[0] * 0.15
       : index % 3 === 1 ? -0.75 + row[1] * 0.08
         : -0.25 + row[2] * 0.05);
   const contextual = fitHurdleReturnHead(rows44, returns, {
-    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 8
+    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 50
   });
   const pooled = fitHurdleReturnHead(rows44.map(row => row.slice(0, 8)), returns, {
-    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 8
+    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 50
   });
   const calibration=fitHurdlePositiveReturnCalibration(
     Array(returns.length).fill(0.65),returns,{
-      minimumSamples:30,minimumPositive:8,minimumNegative:8,
+      minimumSamples:100,minimumPositive:50,minimumNegative:50,
       iterations:800,learningRate:0.03,regularization:0.05
     }
   );
@@ -95,7 +95,7 @@ before(async () => {
     ...calibration,
     training_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_TRAINING_BLOCK',
     calibration_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK',
-    training_rows:1800,training_positive_rows:500,training_non_positive_rows:1300,
+    training_rows:180,training_positive_rows:60,training_non_positive_rows:120,
     training_max_at:1000,training_max_resolved_at:14_401_000,
     calibration_rows:returns.length,
     calibration_positive_rows:returns.filter(value=>value>0).length,
@@ -341,6 +341,50 @@ test('05. Hurdle objective and calibration contract are explicit', () => {
   assert.equal(artifact.pooled_head_parameters.probability_calibration.fitted,true);
   assert.ok(artifact.calibration_id);
 });
+test('05a. artifact verifier rejects Hurdle calibration metadata below 50 examples per class',()=>{
+  const weak=JSON.parse(JSON.stringify(artifact));
+  weak.contextual_head_parameters.probability_calibration.calibration_positive_rows=49;
+  const result=verifyHurdleV2Artifact(resealArtifact(weak));
+  assert.equal(result.valid,false);
+  assert.match(result.reason,/HURDLE_V2_HEAD_INVALID:contextual/);
+
+  const weakTraining=JSON.parse(JSON.stringify(artifact));
+  weakTraining.pooled_head_parameters.probability_calibration.training_non_positive_rows=49;
+  const trainingResult=verifyHurdleV2Artifact(resealArtifact(weakTraining));
+  assert.equal(trainingResult.valid,false);
+  assert.match(trainingResult.reason,/HURDLE_V2_HEAD_INVALID:pooled/);
+});
+
+test('05a2. artifact verifier rejects a Hurdle head trained with fewer than 50 examples in either class',()=>{
+  const weakPositive=JSON.parse(JSON.stringify(artifact));
+  weakPositive.contextual_head_parameters.positive_rows=49;
+  weakPositive.contextual_head_parameters.positive_conditional_mean_model.rows=49;
+  const positiveResult=verifyHurdleV2Artifact(resealArtifact(weakPositive));
+  assert.equal(positiveResult.valid,false);
+  assert.match(positiveResult.reason,/HURDLE_V2_HEAD_INVALID:contextual/);
+
+  const weakNegative=JSON.parse(JSON.stringify(artifact));
+  weakNegative.pooled_head_parameters.non_positive_rows=49;
+  weakNegative.pooled_head_parameters.non_positive_conditional_mean_model.rows=49;
+  const negativeResult=verifyHurdleV2Artifact(resealArtifact(weakNegative));
+  assert.equal(negativeResult.valid,false);
+  assert.match(negativeResult.reason,/HURDLE_V2_HEAD_INVALID:pooled/);
+});
+
+test('05a3. artifact verifier rejects Hurdle support metadata that disagrees with fitted heads',()=>{
+  const trainingMismatch=JSON.parse(JSON.stringify(artifact));
+  trainingMismatch.contextual_head_parameters.probability_calibration.training_positive_rows=59;
+  const trainingResult=verifyHurdleV2Artifact(resealArtifact(trainingMismatch));
+  assert.equal(trainingResult.valid,false);
+  assert.match(trainingResult.reason,/HURDLE_V2_HEAD_INVALID:contextual/);
+
+  const calibrationMismatch=JSON.parse(JSON.stringify(artifact));
+  calibrationMismatch.pooled_head_parameters.probability_calibration.calibration_non_positive_rows=119;
+  const calibrationResult=verifyHurdleV2Artifact(resealArtifact(calibrationMismatch));
+  assert.equal(calibrationResult.valid,false);
+  assert.match(calibrationResult.reason,/HURDLE_V2_HEAD_INVALID:pooled/);
+});
+
 test('05b. artifact verifier rejects a head without the purged probability calibrator',()=>{
   const invalid=JSON.parse(JSON.stringify(artifact));
   delete invalid.contextual_head_parameters.probability_calibration;

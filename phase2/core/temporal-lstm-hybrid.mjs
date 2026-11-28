@@ -263,7 +263,7 @@ export function splitTcnLstmHurdleProbabilityCalibrationRows(rows, netReturns, {
   calibrationGroupFraction = 0.20,
   minimumTrainingGroups = 20,
   minimumCalibrationGroups = 8,
-  minimumClassRows = 8
+  minimumClassRows = 50
 } = {}) {
   if (!Array.isArray(rows) || !Array.isArray(netReturns) ||
       rows.length !== netReturns.length || !finite(horizonMs) || horizonMs <= 0 ||
@@ -2129,7 +2129,11 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
     return {pooled,contextual,net,downside};
   });
   const hurdleCalibrationSplit=splitTcnLstmHurdleProbabilityCalibrationRows(
-    rows,vectors.map(item=>item.net),{horizonMs:4*60*60*1000}
+    rows,vectors.map(item=>item.net),{
+      horizonMs:4*60*60*1000,
+      calibrationGroupFraction:0.40,
+      minimumClassRows:50
+    }
   );
   const fitHead=(targetKey,featureKey,featureCount)=>{
     const rawFeatures=vectors.map(item=>item[featureKey]);
@@ -2219,12 +2223,27 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
   model.executionRiskHeadPooledOnlyBias=pooledOnly.downside_risk.bias;
   model.executionHeadInputFeatureSchema=TCN_LSTM_EXECUTION_HEAD_INPUT_FEATURE_SCHEMA;
   const fitHurdleVariant=featureKey=>{
-    const fitIndexes=hurdleCalibrationSplit.status==='READY'
-      ?hurdleCalibrationSplit.training_indexes:vectors.map((_,index)=>index);
+    if(hurdleCalibrationSplit.status!=='READY'){
+      return {
+        schema:'RADARX_TCN_LSTM_HURDLE_RETURN_HEAD_V2',fitted:false,
+        reason:'HURDLE_POSITIVE_RETURN_CALIBRATION_SPLIT_UNAVAILABLE',
+        calibration_split_reason:hurdleCalibrationSplit.reason??null,
+        positive_rows:hurdleCalibrationSplit.diagnostics?.training_net_return_support?.positive??0,
+        non_positive_rows:hurdleCalibrationSplit.diagnostics?.training_net_return_support?.non_positive??0,
+        available_execution_positive_rows:vectors.filter(item=>item.net>0).length,
+        available_execution_non_positive_rows:vectors.filter(item=>item.net<=0).length,
+        calibration_positive_rows:hurdleCalibrationSplit.diagnostics?.calibration_net_return_support?.positive??0,
+        calibration_non_positive_rows:hurdleCalibrationSplit.diagnostics?.calibration_net_return_support?.non_positive??0,
+        calibration_split_diagnostics:hurdleCalibrationSplit.diagnostics??null,
+        fit_boundary:'PURGED_INNER_TRAINING_EXECUTION_HEAD_BLOCK_ONLY',
+        validation_or_holdout_used:false
+      };
+    }
+    const fitIndexes=hurdleCalibrationSplit.training_indexes;
     const fitReturns=fitIndexes.map(index=>Number(vectors[index].net));
     const positiveCount=fitReturns.filter(value=>value>0).length;
     const nonPositiveCount=fitReturns.length-positiveCount;
-    if(positiveCount<8||nonPositiveCount<8)return {
+    if(positiveCount<50||nonPositiveCount<50)return {
       schema:'RADARX_TCN_LSTM_HURDLE_RETURN_HEAD_V2',fitted:false,
       reason:'HURDLE_RETURN_HEAD_CLASS_SUPPORT_TOO_SMALL',
       positive_rows:positiveCount,non_positive_rows:nonPositiveCount,
@@ -2233,49 +2252,61 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
     };
     const head=fitHurdleReturnHead(
       fitIndexes.map(index=>vectors[index][featureKey]),fitReturns,
-      {learningRate:0.02,epochs:200,l2:0.05,minimumClassRows:8}
+      {learningRate:0.02,epochs:200,l2:0.05,minimumClassRows:50}
     );
-    if(hurdleCalibrationSplit.status==='READY'){
-      const calibrationIndexes=hurdleCalibrationSplit.calibration_indexes;
-      const calibrationReturns=calibrationIndexes.map(index=>Number(vectors[index].net));
-      const rawProbabilities=calibrationIndexes.map(index=>
-        predictHurdleExpectedNetReturn(vectors[index][featureKey],head)
-          .raw_probability_positive_net_return
-      );
-      const calibrator=fitHurdlePositiveReturnCalibration(
-        rawProbabilities,calibrationReturns,{
-          minimumSamples:30,minimumPositive:8,minimumNegative:8,
-          iterations:800,learningRate:0.03,regularization:0.05
-        }
-      );
-      if(calibrator.fitted===true){
-        const split=hurdleCalibrationSplit.diagnostics;
-        head.probability_calibration={
-          ...calibrator,
-          training_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_TRAINING_BLOCK',
-          calibration_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK',
-          training_rows:split.training_rows,
-          training_positive_rows:split.training_net_return_support.positive,
-          training_non_positive_rows:split.training_net_return_support.non_positive,
-          training_max_at:split.training_max_at,
-          training_max_resolved_at:split.training_max_resolved_at,
-          calibration_rows:split.calibration_rows,
-          calibration_positive_rows:split.calibration_net_return_support.positive,
-          calibration_non_positive_rows:split.calibration_net_return_support.non_positive,
-          calibration_min_at:split.calibration_min_at,
-          purged_rows:split.purged_rows,
-          purged_groups:split.purged_groups,
-          horizon_ms:split.horizon_ms,
-          resolved_label_gap_ms:split.resolved_label_gap_ms,
-          training_decision_time_gap_ms:split.training_decision_time_gap_ms,
-          chronology_valid:split.chronology_valid,
-          complete_decision_groups:split.complete_decision_groups,
-          disjoint_sample_identities:split.disjoint_sample_identities,
-          source_partition:split.source_partition,
-          validation_or_holdout_used:false
-        };
+    const calibrationIndexes=hurdleCalibrationSplit.calibration_indexes;
+    const calibrationReturns=calibrationIndexes.map(index=>Number(vectors[index].net));
+    const rawProbabilities=calibrationIndexes.map(index=>
+      predictHurdleExpectedNetReturn(vectors[index][featureKey],head,{
+        allowUncalibratedForCalibration:true
+      }).raw_probability_positive_net_return
+    );
+    const calibrator=fitHurdlePositiveReturnCalibration(
+      rawProbabilities,calibrationReturns,{
+        minimumSamples:100,minimumPositive:50,minimumNegative:50,
+        iterations:800,learningRate:0.03,regularization:0.05
       }
+    );
+    if(calibrator.fitted!==true){
+      return {
+        ...head,fitted:false,
+        reason:calibrator.reason??'HURDLE_POSITIVE_RETURN_CALIBRATION_NOT_FITTED',
+        calibration_support:{
+          rows:calibrator.samples??calibrationReturns.length,
+          positive:calibrator.positive_rows??calibrationReturns.filter(value=>value>0).length,
+          non_positive:calibrator.negative_rows??calibrationReturns.filter(value=>value<=0).length,
+          minimum_samples:calibrator.minimum_samples??100,
+          minimum_positive:calibrator.minimum_positive??50,
+          minimum_negative:calibrator.minimum_negative??50
+        },
+        validation_or_holdout_used:false
+      };
     }
+    const split=hurdleCalibrationSplit.diagnostics;
+    head.probability_calibration={
+      ...calibrator,
+      training_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_TRAINING_BLOCK',
+      calibration_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK',
+      training_rows:split.training_rows,
+      training_positive_rows:split.training_net_return_support.positive,
+      training_non_positive_rows:split.training_net_return_support.non_positive,
+      training_max_at:split.training_max_at,
+      training_max_resolved_at:split.training_max_resolved_at,
+      calibration_rows:split.calibration_rows,
+      calibration_positive_rows:split.calibration_net_return_support.positive,
+      calibration_non_positive_rows:split.calibration_net_return_support.non_positive,
+      calibration_min_at:split.calibration_min_at,
+      purged_rows:split.purged_rows,
+      purged_groups:split.purged_groups,
+      horizon_ms:split.horizon_ms,
+      resolved_label_gap_ms:split.resolved_label_gap_ms,
+      training_decision_time_gap_ms:split.training_decision_time_gap_ms,
+      chronology_valid:split.chronology_valid,
+      complete_decision_groups:split.complete_decision_groups,
+      disjoint_sample_identities:split.disjoint_sample_identities,
+      source_partition:split.source_partition,
+      validation_or_holdout_used:false
+    };
     return head;
   };
   const hurdleReturnHeads={
@@ -2327,6 +2358,8 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
         fitted:hurdleReturnHeads.POOLED_ONLY?.fitted===true,
         positive_rows:hurdleReturnHeads.POOLED_ONLY?.positive_rows??0,
         non_positive_rows:hurdleReturnHeads.POOLED_ONLY?.non_positive_rows??0,
+        available_execution_positive_rows:vectors.filter(item=>item.net>0).length,
+        available_execution_non_positive_rows:vectors.filter(item=>item.net<=0).length,
         empirical_positive_rate:hurdleReturnHeads.POOLED_ONLY?.empirical_positive_rate??null,
         class_reweighting_used:hurdleReturnHeads.POOLED_ONLY?.class_reweighting_used??false
       },
@@ -2334,6 +2367,8 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
         fitted:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.fitted===true,
         positive_rows:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.positive_rows??0,
         non_positive_rows:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.non_positive_rows??0,
+        available_execution_positive_rows:vectors.filter(item=>item.net>0).length,
+        available_execution_non_positive_rows:vectors.filter(item=>item.net<=0).length,
         empirical_positive_rate:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.empirical_positive_rate??null,
         class_reweighting_used:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.class_reweighting_used??false
       },

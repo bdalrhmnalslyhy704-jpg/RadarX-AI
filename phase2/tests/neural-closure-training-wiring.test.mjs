@@ -25,8 +25,12 @@ test('fixed-cohort replay workflow downloads the exact validated dataset and ver
     'a newer push to the same branch must supersede an older full-cohort replay');
   assert.ok(workflow.includes('build224-neural-closure-fixed-cohort-replay-${{ github.head_ref || github.ref_name }}'),
     'the replay concurrency key must be normalized by branch name');
-  assert.doesNotMatch(workflow,/^  pull_request:/m,
-    'expensive full-cohort replay must not run on pull requests');
+  assert.match(workflow,/^  pull_request:/m,
+    'pull requests should trigger only the lightweight contract gate');
+  assert.match(workflow,/^  contracts:\n/m,
+    'pull requests must run syntax and unit-contract validation');
+  assert.match(workflow,/^  replay:\n\s+if:\s+github\.event_name == 'push'/m,
+    'the expensive full-cohort replay must remain push-only');
   assert.ok(workflow.includes('research/build224-tcn-lstm-return-head-normalization-20261121'),
     'the normalized execution-return-head challenger must trigger its exact fixed-cohort replay');
   assert.ok(workflow.includes('research/build224-temporal-logistic-cv-20261120'),
@@ -80,7 +84,8 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(collector,/historicallyIneligibleEvents\+\+;/,
     'the prospective collector must account for historical liquidity exclusions separately');
   const prospectiveWorkflow=await readFile(new URL('../../.github/workflows/neural-closure-prospective-cohort.yml',import.meta.url),'utf8');
-  assert.ok(prospectiveWorkflow.includes('default: "500"'));
+  assert.match(prospectiveWorkflow,/default:\s*["']1000["']/,
+    'the all-eligible prospective capture is configured with a 1000-symbol hard cap');
   assert.match(prospectiveWorkflow,/all_eligible_candidates_included!==true/);
   assert.match(trainer,/expectedUniverseSelection/);
   assert.match(trainer,/maximumCandidateSymbols>=10&&maximumCandidateSymbols<=100/);

@@ -126,12 +126,18 @@ function validateHead(head, names, name) {
       'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY'&&
     calibration.training_partition==='PURGED_INNER_TRAINING_EXECUTION_HEAD_TRAINING_BLOCK'&&
     calibration.calibration_partition==='PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK'&&
-    Number.isInteger(calibration.training_rows)&&calibration.training_rows>=20&&
-    Number.isInteger(calibration.training_positive_rows)&&calibration.training_positive_rows>=8&&
-    Number.isInteger(calibration.training_non_positive_rows)&&calibration.training_non_positive_rows>=8&&
-    Number.isInteger(calibration.calibration_rows)&&calibration.calibration_rows>=30&&
-    Number.isInteger(calibration.calibration_positive_rows)&&calibration.calibration_positive_rows>=8&&
-    Number.isInteger(calibration.calibration_non_positive_rows)&&calibration.calibration_non_positive_rows>=8&&
+    Number.isInteger(calibration.training_rows)&&calibration.training_rows>=100&&
+    Number.isInteger(calibration.training_positive_rows)&&calibration.training_positive_rows>=50&&
+    Number.isInteger(calibration.training_non_positive_rows)&&calibration.training_non_positive_rows>=50&&
+    Number.isInteger(calibration.calibration_rows)&&calibration.calibration_rows>=100&&
+    Number.isInteger(calibration.calibration_positive_rows)&&calibration.calibration_positive_rows>=50&&
+    Number.isInteger(calibration.calibration_non_positive_rows)&&calibration.calibration_non_positive_rows>=50&&
+    calibration.training_rows===head?.positive_rows+head?.non_positive_rows&&
+    calibration.training_positive_rows===head?.positive_rows&&
+    calibration.training_non_positive_rows===head?.non_positive_rows&&
+    calibration.calibration_rows===calibration.samples&&
+    calibration.calibration_positive_rows===calibration.positive_rows&&
+    calibration.calibration_non_positive_rows===calibration.negative_rows&&
     Number.isInteger(calibration.purged_rows)&&calibration.purged_rows>0&&
     Number.isInteger(calibration.horizon_ms)&&calibration.horizon_ms===14_400_000&&
     finite(calibration.training_max_at)&&finite(calibration.training_max_resolved_at)&&
@@ -150,7 +156,12 @@ function validateHead(head, names, name) {
       !head.feature_mean.every(finite) || !Array.isArray(head.feature_std) ||
       head.feature_std.length !== count ||
       !head.feature_std.every(value => finite(value) && value > 0) ||
-      !finite(head.bias) || head.conditional_mean_type !== 'FEATURE_CONDITIONAL_HUBER_REGRESSION_V1' ||
+      !finite(head.bias) ||
+      !Number.isInteger(head.positive_rows) || head.positive_rows < 50 ||
+      !Number.isInteger(head.non_positive_rows) || head.non_positive_rows < 50 ||
+      head.positive_conditional_mean_model?.rows !== head.positive_rows ||
+      head.non_positive_conditional_mean_model?.rows !== head.non_positive_rows ||
+      head.conditional_mean_type !== 'FEATURE_CONDITIONAL_HUBER_REGRESSION_V1' ||
       head.validation_or_holdout_used !== false ||
       head.fit_boundary !== 'PURGED_INNER_TRAINING_EXECUTION_HEAD_BLOCK_ONLY' ||
       !head.positive_conditional_mean_model?.fitted ||

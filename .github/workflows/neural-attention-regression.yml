@@ -7,6 +7,7 @@ on:
       - research/neural-closure-streaming-writer-20261114
       - research/build224-tcn-lstm-inner-logistic-parity-20261121
       - research/build224-execution-head-no-exposure-ablation-20261121
+      - ops/build224-capture-locked-cohort-20261126
     paths:
       - 'phase2/core/temporal-neural-brain.mjs'
       - 'phase2/core/temporal-lstm-hybrid.mjs'
@@ -120,7 +121,7 @@ jobs:
 
   hurdle-v2-inner-training:
     name: Train Hurdle V2 and qualify on inner data only
-    if: github.event_name == 'pull_request' && vars.RADARX_ENABLE_HURDLE_INNER_QUALIFICATION == 'true' && (github.head_ref == 'research/build224-hurdle-v2-artifact-export-20261122' || github.head_ref == 'research/build224-purged-execution-block-ranker-20261124' || github.head_ref == 'research/build224-ordered-ranker-persistence-20261124' || github.head_ref == 'research/build224-ranker-full-training-partition-20261124' || github.head_ref == 'research/build224-temporal-tied-ranker-20261125')
+    if: github.event_name == 'pull_request' && vars.RADARX_ENABLE_HURDLE_INNER_QUALIFICATION == 'true' && (github.head_ref == 'research/build224-hurdle-v2-artifact-export-20261122' || github.head_ref == 'research/build224-purged-execution-block-ranker-20261124' || github.head_ref == 'research/build224-ordered-ranker-persistence-20261124' || github.head_ref == 'research/build224-ranker-full-training-partition-20261124' || github.head_ref == 'research/build224-temporal-tied-ranker-20261125' || github.head_ref == 'fix/build224-neural-replay-ci-wiring-20261128')
     needs: tcn-v11-regression
     runs-on: ubuntu-latest
     timeout-minutes: 120

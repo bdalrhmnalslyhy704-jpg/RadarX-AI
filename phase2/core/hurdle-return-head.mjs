@@ -12,9 +12,9 @@ const clamp = (value, minimum, maximum) =>
  * purged calibration block that is disjoint from the Hurdle head fit block.
  */
 export function fitHurdlePositiveReturnCalibration(rawProbabilities, netReturns, {
-  minimumSamples = 30,
-  minimumPositive = 8,
-  minimumNegative = 8,
+  minimumSamples = 100,
+  minimumPositive = 50,
+  minimumNegative = 50,
   iterations = 800,
   learningRate = 0.03,
   regularization = 0.05
@@ -327,7 +327,7 @@ export function fitHurdleReturnHead(featureRows, netReturns, {
   learningRate = 0.02,
   epochs = 200,
   l2 = 0.05,
-  minimumClassRows = 10
+  minimumClassRows = 50
 } = {}) {
   if (!Array.isArray(featureRows) || !Array.isArray(netReturns) ||
       featureRows.length !== netReturns.length || featureRows.length < 20 ||
@@ -493,7 +493,11 @@ export function fitHurdleReturnHead(featureRows, netReturns, {
   };
 }
 
-export function predictHurdleExpectedNetReturn(features, model) {
+export function predictHurdleExpectedNetReturn(features, model, {
+  allowUncalibratedForCalibration = false
+} = {}) {
+  if (typeof allowUncalibratedForCalibration !== 'boolean')
+    throw new TypeError('HURDLE_INFERENCE_PURPOSE_INVALID');
   const featureCount = features?.length;
   const positiveMeanModel = model?.positive_conditional_mean_model;
   const nonPositiveMeanModel = model?.non_positive_conditional_mean_model;
@@ -526,6 +530,8 @@ export function predictHurdleExpectedNetReturn(features, model) {
     (sum, value, index) => sum + value * Number(model.weights[index]), 0
   ));
   const calibration = model.probability_calibration ?? null;
+  if (!calibration && allowUncalibratedForCalibration !== true)
+    throw new TypeError('HURDLE_POSITIVE_RETURN_CALIBRATION_REQUIRED');
   const probability = calibration
     ? applyHurdleProbabilityCalibration(rawProbability, calibration)
     : rawProbability;
