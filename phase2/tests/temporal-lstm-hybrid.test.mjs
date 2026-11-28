@@ -410,7 +410,7 @@ test('focal-asymmetric TCN-LSTM fits class weights on the training rows only',()
   assert.equal(profile.real_order_execution,false);
 });
 
-// [RUN-HURDLE-INNER-ONLY] Re-run syntax, regression and inner-only qualification on the corrected selector SHA.
+// [RUN-HURDLE-INNER-ONLY] Re-run all contracts and inner-only Hurdle qualification after grid-fixture repair.
 test('ranker candidates are ordered by their weakest normalized fold margin, not accuracy alone',()=>{
   const accuracyHeavy={
     minimum_fold_pairwise_accuracy_improvement_pct:1.3063,
