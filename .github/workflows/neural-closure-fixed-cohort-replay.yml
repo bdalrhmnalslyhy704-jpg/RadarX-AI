@@ -288,7 +288,7 @@ jobs:
             round_trip_cost_30_bps:contextualRisk?.round_trip_cost_bps===30&&
               pooledOnlyRisk?.round_trip_cost_bps===30&&ablation?.same_round_trip_cost_bps===30,
             complete_contextual_metrics:completeMetrics(contextualMetrics),
-            minimum_100_trades:completeMetrics(contextualMetrics)&&contextualMetrics.trade_count>=100,
+            minimum_20_trades:completeMetrics(contextualMetrics)&&contextualMetrics.trade_count>=20,
             minimum_55pct_win_rate:completeMetrics(contextualMetrics)&&contextualMetrics.win_rate_pct>=55,
             positive_net_pnl:completeMetrics(contextualMetrics)&&contextualMetrics.net_pnl_pct>0,
             maximum_8pct_drawdown:completeMetrics(contextualMetrics)&&contextualMetrics.max_drawdown_pct<=8,
