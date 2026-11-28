@@ -164,14 +164,14 @@ test('Hurdle probability calibration split keeps an earlier training block, four
     minimumTrainingGroups:20,minimumCalibrationGroups:8,minimumClassRows:50
   });
   assert.equal(split.status,'READY');
-  assert.equal(split.diagnostics.training_groups,25);
-  assert.equal(split.diagnostics.purged_groups,15);
+  assert.equal(split.diagnostics.training_groups,24);
+  assert.equal(split.diagnostics.purged_groups,16);
   assert.equal(split.diagnostics.calibration_groups,10);
-  assert.equal(split.diagnostics.training_rows,750);
-  assert.equal(split.diagnostics.purged_rows,450);
+  assert.equal(split.diagnostics.training_rows,720);
+  assert.equal(split.diagnostics.purged_rows,480);
   assert.equal(split.diagnostics.calibration_rows,300);
   assert.deepEqual(split.diagnostics.training_net_return_support,
-    {rows:750,positive:150,non_positive:600});
+    {rows:720,positive:144,non_positive:576});
   assert.deepEqual(split.diagnostics.calibration_net_return_support,
     {rows:300,positive:60,non_positive:240});
   assert.equal(split.diagnostics.chronology_valid,true);
@@ -776,9 +776,12 @@ test('TCN-LSTM fits return and downside heads on later purged rows unseen by the
   assert.equal(pooledOnlyPrediction.input_feature_count,TCN_LSTM_HIDDEN);
   assert.ok(Number.isFinite(pooledOnlyPrediction.predicted_net_return_pct));
   assert.ok(Number.isFinite(prediction.predicted_net_return_pct));
-  assert.ok(Number.isFinite(prediction.predicted_hurdle_net_return_pct));
-  assert.ok(Number.isFinite(prediction.predicted_positive_net_return_probability));
-  assert.ok(Number.isFinite(pooledOnlyPrediction.predicted_hurdle_net_return_pct));
+  assert.equal(prediction.predicted_hurdle_net_return_pct,null,
+    'an execution sample with only 20 rows per class must not fit or expose a Hurdle estimate');
+  assert.equal(prediction.predicted_positive_net_return_probability,null);
+  assert.equal(prediction.hurdle_positive_net_return_mean_pct,null);
+  assert.equal(prediction.hurdle_non_positive_net_return_mean_pct,null);
+  assert.equal(pooledOnlyPrediction.predicted_hurdle_net_return_pct,null);
   assert.ok(Number.isFinite(prediction.predicted_downside_risk_pct));
   const normalizedReturnFeatures=contextInputs.features.map((value,index)=>
     (value-contextualNormalizers.net_return.feature_mean[index])/
