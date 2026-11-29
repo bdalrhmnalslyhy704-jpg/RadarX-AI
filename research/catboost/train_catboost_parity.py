@@ -622,7 +622,7 @@ def main():
         raise RuntimeError("OUTER_LABEL_ALIGNMENT_FAILURE")
 
     report = {
-        "schema": "RADARX_BUILD224_CATBOOST_LOGISTIC_INNER_ONLY_V2",
+        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_LOGISTIC_INNER_ONLY_V3",
         "status": "METRICS_ONLY_NO_PROMOTION",
         "integrity": {
             "dataset_sha256": digest,
@@ -650,27 +650,47 @@ def main():
                 for candidate in candidate_reports
             ],
         },
+        "ranker_policy": {
+            "model": "CATBOOST_RANKER_PAIRLOGIT",
+            "objective": "PairLogit",
+            "pair_strategy": "RETURN_EXTREMES_V1",
+            "pair_source": "TRAINING_PARTITION_ONLY",
+            "round_trip_cost_bps": 30,
+            "minimum_return_gap_pct": 0.50,
+            "maximum_pairs_per_timestamp": 4,
+            "parameters": {
+                "iterations": 700, "depth": 6, "learning_rate": 0.035,
+                "l2_leaf_reg": 5, "random_seed": SEED,
+            },
+        },
         "inner_fold_count": len(fold_reports),
         "inner_folds": fold_reports,
         "inner_oof": {
             "logistic": metrics(all_y, all_logistic),
-            "catboost": metrics(all_y, all_catboost),
+            "catboost_classifier": metrics(all_y, all_catboost),
         },
         "outer_validation_once": {
             "rows": len(outer_validation),
             "logistic": metrics(outer_y, outer_lp),
-            "catboost": metrics(outer_y, outer_cp),
+            "catboost_classifier": metrics(outer_y, outer_cp),
             "logistic_pairwise": pairwise_metrics(outer_validation, outer_logistic_rank_logits),
-            "catboost_pairwise": pairwise_metrics(outer_validation, np.log(np.clip(outer_cp, 1e-9, 1 - 1e-9) /
-                                                                             np.clip(1 - outer_cp, 1e-9, 1))),
+            "catboost_classifier_pairwise": pairwise_metrics(
+                outer_validation,
+                np.log(np.clip(outer_cp, 1e-9, 1 - 1e-9) / np.clip(1 - outer_cp, 1e-9, 1))
+            ),
+            "catboost_ranker_pairwise": pairwise_metrics(outer_validation, outer_rank_scores),
+            "catboost_ranker_training": outer_ranker_training,
             "used_for_selection": False,
         },
         "decision": {
-            "catboost_predictive_candidate": all(item["all_fold_gates_passed"] for item in fold_reports),
-            "all_three_folds_pass_pairwise_accuracy_and_log_loss": all(
-                item["gates"]["pairwise_accuracy_better"] == "PASS"
-                and item["gates"]["pairwise_log_loss_better"] == "PASS"
+            "catboost_predictive_candidate": all(item["ranker_pairwise_gates_passed"] for item in fold_reports),
+            "all_three_folds_ranker_pass_pairwise_accuracy_and_log_loss": all(
+                item["ranker_gates"]["pairwise_accuracy_better"] == "PASS"
+                and item["ranker_gates"]["pairwise_log_loss_better"] == "PASS"
                 for item in fold_reports
+            ),
+            "classifier_all_three_folds_pass_all_diagnostic_metrics": all(
+                item["classifier_all_four_diagnostic_gates_passed"] for item in fold_reports
             ),
             "trading_profitability_proven": False,
             "paired_bootstrap_completed": False,
@@ -678,12 +698,13 @@ def main():
         },
         "notes": [
             "The cohort digest is recomputed by the project's canonical Node.js SHA contract; raw-file SHA is reported separately.",
-            "The Logistic challenger uses the project's temporal Logistic full-batch GD, z-score fitting, 8-config grid, 3 early selection folds and 1-day purges.",
-            "CatBoost parameters were fixed before the fold comparison; the three validation folds do not control early stopping.",
+            "The Logistic comparator ports the project's temporal Logistic full-batch GD, z-score fitting, 8-config grid, first 3 of 5 purged folds, and 1-day purges.",
+            "The CatBoost classifier remains a probability diagnostic; the primary pairwise challenger is a CatBoost Ranker trained with PairLogit.",
+            "Ranker training pairs are constructed only from each fold's training rows using realized return after 30 bps cost, a 0.50 percentage-point gap, and at most 4 return-extreme pairs per 15-minute decision group.",
+            "Validation pair construction is used only to score out-of-sample predictions. Validation rows do not train the classifier/ranker or select parameters.",
             "The untouched 20% holdout partition was not read, scored, tuned or used.",
             "Outer validation was scored once after configuration freeze and is descriptive only.",
-            "This report compares predictive metrics only. It does not claim profitable execution.",
-            "Trading PnL, win rate, drawdown and paired bootstrap remain mandatory before promotion.",
+            "This report does not claim profitable execution. Paired PnL bootstrap, at least 55% win rate, positive net PnL, and maximum 8% drawdown remain mandatory.",
         ],
     }
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
@@ -695,10 +716,13 @@ def main():
         "folds": [{
             "fold": item["fold"],
             "logistic": item["logistic"],
-            "catboost": item["catboost"],
+            "catboost_classifier": item["catboost_classifier"],
             "logistic_pairwise": item["logistic_pairwise"],
-            "catboost_pairwise": item["catboost_pairwise"],
-            "gates": item["gates"],
+            "catboost_classifier_pairwise": item["catboost_classifier_pairwise"],
+            "catboost_ranker_pairwise": item["catboost_ranker_pairwise"],
+            "catboost_ranker_training": item["catboost_ranker_training"],
+            "ranker_gates": item["ranker_gates"],
+            "classifier_gates": item["classifier_gates"],
         } for item in fold_reports],
         "outer_validation_once": report["outer_validation_once"],
         "decision": report["decision"],
@@ -706,7 +730,7 @@ def main():
     print(json.dumps({
         "status": report["status"],
         "inner_folds": len(fold_reports),
-        "all_three_folds_pass": report["decision"]["catboost_predictive_candidate"],
+        "all_three_ranker_folds_pass": report["decision"]["catboost_predictive_candidate"],
         "outer_validation_rows": len(outer_validation),
         "report": args.output,
     }))
