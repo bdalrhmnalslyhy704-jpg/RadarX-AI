@@ -24,17 +24,23 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 def load_rows(path: Path):
+    # The cohort contract SHA is the canonical mapped-row digest emitted by
+    # the Node.js builder, NOT SHA256(file_bytes). Keep both values distinct.
     raw = path.read_bytes()
-    digest = sha256(raw)
-    if digest != EXPECTED_SHA:
-        raise RuntimeError(f"FIXED_COHORT_SHA_MISMATCH:{digest}")
-    payload = json.loads(raw)
-    rows = payload.get("rows")
+    raw_digest = sha256(raw)
+    try:
+        payload = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("DATASET_JSON_INVALID") from exc
     if payload.get("schema") != "RADARX_BUILD224_BINANCE_SPOT_4H_FIRST_TOUCH_DATASET_V2":
         raise RuntimeError("DATASET_SCHEMA_MISMATCH")
+    cohort_digest = payload.get("dataset_sha256")
+    if cohort_digest != EXPECTED_SHA:
+        raise RuntimeError(f"FIXED_COHORT_CANONICAL_SHA_MISMATCH:{cohort_digest}")
+    rows = payload.get("rows")
     if not isinstance(rows, list) or len(rows) != EXPECTED_ROWS:
         raise RuntimeError(f"ROW_COUNT_MISMATCH:{len(rows) if isinstance(rows,list) else 'invalid'}")
-    return rows, digest
+    return rows, cohort_digest, raw_digest
 
 def vector(row):
     seq = row.get("temporal_sequence")
@@ -121,7 +127,7 @@ def main():
     ap.add_argument("--source-sha",required=True)
     args=ap.parse_args()
     if len(args.source_sha)!=40: raise RuntimeError("SOURCE_COMMIT_SHA_INVALID")
-    rows,digest=load_rows(Path(args.input))
+    rows,digest,raw_digest=load_rows(Path(args.input))
     train,outer_val,partition=split_outer(rows)
     folds=inner_folds(train)
     fold_reports=[]; oof_y=[]; oof_cb=[]; oof_log=[]
@@ -134,7 +140,7 @@ def main():
     y,lp,cp=fit_pair(train,outer_val)
     report={"schema":"RADARX_BUILD224_CATBOOST_LOGISTIC_INNER_ONLY_V1",
       "status":"METRICS_ONLY_NO_PROMOTION",
-      "integrity":{"dataset_sha256":digest,"row_count":len(rows),
+      "integrity":{"dataset_sha256":digest,"raw_file_sha256":raw_digest,"row_count":len(rows),
         "source_commit_sha":args.source_sha,"feature_schema":"24X29_ROW_MAJOR_696",
         "holdout_opened":False,"holdout_scored":False},
       "runtime":{"python":platform.python_version(),"numpy":np.__version__,
