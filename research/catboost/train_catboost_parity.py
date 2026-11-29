@@ -536,46 +536,74 @@ def main():
     all_logistic = []
     all_catboost = []
     for fold, logistic_result in zip(folds[:3], logistic_fold_reports):
-        y, cp = fit_catboost(fold["train"], fold["validation"])
-        if not np.array_equal(y, np.asarray([int(r["target"]) for r in fold["validation"]], dtype=np.int8)):
+        validation_rows = fold["validation"]
+        y, cp = fit_catboost(fold["train"], validation_rows)
+        rank_y, rank_scores, ranker_training = fit_catboost_ranker(
+            fold["train"], validation_rows
+        )
+        expected_y = np.asarray([int(r["target"]) for r in validation_rows], dtype=np.int8)
+        if not np.array_equal(y, expected_y) or not np.array_equal(rank_y, expected_y):
             raise RuntimeError("CATBOOST_LABEL_ALIGNMENT_FAILURE")
         lp = candidate_predictions[selected_index][fold["fold"] - 1][1]
         logistic_pair = logistic_result["pairwise"]
-        catboost_pair = pairwise_metrics(fold["validation"], np.log(np.clip(cp, 1e-9, 1 - 1e-9) /
-                                                                      np.clip(1 - cp, 1e-9, 1)))
-        gates = {
+        classifier_pair = pairwise_metrics(
+            validation_rows,
+            np.log(np.clip(cp, 1e-9, 1 - 1e-9) / np.clip(1 - cp, 1e-9, 1))
+        )
+        ranker_pair = pairwise_metrics(validation_rows, rank_scores)
+        classifier_gates = {
             "brier_better": metrics(y, cp)["brier"] < logistic_result["metrics"]["brier"],
             "log_loss_better": metrics(y, cp)["log_loss"] < logistic_result["metrics"]["log_loss"],
             "pairwise_accuracy_better": (
-                catboost_pair["status"] == "AVAILABLE" and logistic_pair["status"] == "AVAILABLE"
-                and catboost_pair["pairwise_accuracy_pct"] > logistic_pair["pairwise_accuracy_pct"]
+                classifier_pair["status"] == "AVAILABLE" and logistic_pair["status"] == "AVAILABLE"
+                and classifier_pair["pairwise_accuracy_pct"] > logistic_pair["pairwise_accuracy_pct"]
             ),
             "pairwise_log_loss_better": (
-                catboost_pair["pairwise_log_loss"] is not None and logistic_pair["pairwise_log_loss"] is not None
-                and catboost_pair["pairwise_log_loss"] < logistic_pair["pairwise_log_loss"]
+                classifier_pair["pairwise_log_loss"] is not None and logistic_pair["pairwise_log_loss"] is not None
+                and classifier_pair["pairwise_log_loss"] < logistic_pair["pairwise_log_loss"]
+            ),
+        }
+        ranker_gates = {
+            "pairwise_accuracy_better": (
+                ranker_pair["status"] == "AVAILABLE" and logistic_pair["status"] == "AVAILABLE"
+                and ranker_pair["pairwise_accuracy_pct"] > logistic_pair["pairwise_accuracy_pct"]
+            ),
+            "pairwise_log_loss_better": (
+                ranker_pair["pairwise_log_loss"] is not None and logistic_pair["pairwise_log_loss"] is not None
+                and ranker_pair["pairwise_log_loss"] < logistic_pair["pairwise_log_loss"]
             ),
         }
         fold_reports.append({
             "fold": fold["fold"],
             "train_rows": len(fold["train"]),
-            "validation_rows": len(fold["validation"]),
+            "validation_rows": len(validation_rows),
             "purge_rows": fold["purge_rows"],
             "training_period": fold["training_period"],
             "validation_period": fold["validation_period"],
             "logistic": logistic_result["metrics"],
-            "catboost": metrics(y, cp),
+            "catboost_classifier": metrics(y, cp),
             "logistic_pairwise": logistic_pair,
-            "catboost_pairwise": catboost_pair,
-            "gates": {key: "PASS" if value else "FAIL" for key, value in gates.items()},
-            "all_fold_gates_passed": all(gates.values()),
+            "catboost_classifier_pairwise": classifier_pair,
+            "catboost_ranker_pairwise": ranker_pair,
+            "catboost_ranker_training": ranker_training,
+            "classifier_gates": {
+                key: "PASS" if value else "FAIL"
+                for key, value in classifier_gates.items()
+            },
+            "ranker_gates": {
+                key: "PASS" if value else "FAIL"
+                for key, value in ranker_gates.items()
+            },
+            "ranker_pairwise_gates_passed": all(ranker_gates.values()),
+            "classifier_all_four_diagnostic_gates_passed": all(classifier_gates.values()),
         })
         all_y.extend(y.tolist())
         all_logistic.extend(lp.tolist())
         all_catboost.extend(cp.tolist())
 
     # Refit the same selected official Logistic configuration and fixed
-    # CatBoost specification on all outer-training rows; score outer validation
-    # exactly once. This diagnostic is not used for tuning or promotion.
+    # classifier/ranker specifications on all outer-training rows; score outer
+    # validation exactly once. This diagnostic is not used for tuning/promotion.
     outer_y, outer_lp, outer_logistic_rank_logits = fit_full_project_logistic(train, outer_validation, selected_config)
     outer_cb = CatBoostClassifier(
         iterations=500, depth=6, learning_rate=0.035,
@@ -587,7 +615,10 @@ def main():
     outer_V, outer_validation_y = xy(outer_validation)
     outer_cb.fit(outer_X, outer_train_y, verbose=False)
     outer_cp = outer_cb.predict_proba(outer_V)[:, 1]
-    if not np.array_equal(outer_y, outer_validation_y):
+    outer_rank_y, outer_rank_scores, outer_ranker_training = fit_catboost_ranker(
+        train, outer_validation
+    )
+    if not np.array_equal(outer_y, outer_validation_y) or not np.array_equal(outer_rank_y, outer_validation_y):
         raise RuntimeError("OUTER_LABEL_ALIGNMENT_FAILURE")
 
     report = {
