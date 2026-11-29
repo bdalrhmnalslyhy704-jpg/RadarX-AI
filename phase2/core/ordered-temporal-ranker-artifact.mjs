@@ -27,9 +27,24 @@ function hashObject(value){
   return createHash('sha256').update(Buffer.from(canonical(value),'utf8')).digest('hex');
 }
 function fail(reason){return {valid:false,reason};}
-function compareTuningCandidates(a,b){
- return b.minimum_fold_pairwise_accuracy_improvement_pct-a.minimum_fold_pairwise_accuracy_improvement_pct||
- (b.minimum_fold_pairwise_log_loss_improvement??0)-(a.minimum_fold_pairwise_log_loss_improvement??0)||
+export function compareOrderedTemporalRankerTuningCandidates(a,b){
+ const hasDualMetric=finite(a?.minimum_fold_pairwise_accuracy_improvement_pct)&&
+   finite(a?.minimum_fold_pairwise_log_loss_improvement)&&
+   finite(b?.minimum_fold_pairwise_accuracy_improvement_pct)&&
+   finite(b?.minimum_fold_pairwise_log_loss_improvement);
+ const aMargin=hasDualMetric
+   ?Math.min(a.minimum_fold_pairwise_accuracy_improvement_pct,
+     a.minimum_fold_pairwise_log_loss_improvement/0.01):0;
+ const bMargin=hasDualMetric
+   ?Math.min(b.minimum_fold_pairwise_accuracy_improvement_pct,
+     b.minimum_fold_pairwise_log_loss_improvement/0.01):0;
+ return (hasDualMetric?bMargin-aMargin:0)||
+ (hasDualMetric
+   ?b.minimum_fold_pairwise_log_loss_improvement-a.minimum_fold_pairwise_log_loss_improvement
+   :b.minimum_fold_pairwise_accuracy_improvement_pct-a.minimum_fold_pairwise_accuracy_improvement_pct)||
+ (!hasDualMetric
+   ?(b.minimum_fold_pairwise_log_loss_improvement??0)-(a.minimum_fold_pairwise_log_loss_improvement??0)
+   :b.minimum_fold_pairwise_accuracy_improvement_pct-a.minimum_fold_pairwise_accuracy_improvement_pct)||
  b.best_validation_pairwise_accuracy_improvement_pct-a.best_validation_pairwise_accuracy_improvement_pct||
  b.best_validation_pairwise_log_loss_improvement-a.best_validation_pairwise_log_loss_improvement||
  b.minimum_fold_pairwise_accuracy_pct-a.minimum_fold_pairwise_accuracy_pct||
@@ -312,9 +327,9 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
         item.epoch_checkpoint_selected_count===foldCount)&&
       item.minimum_fold_pairwise_accuracy_improvement_pct>0&&
       item.minimum_fold_pairwise_log_loss_improvement>0
-    ).sort(compareTuningCandidates):[];
+    ).sort(compareOrderedTemporalRankerTuningCandidates):[];
     const bestTuningCandidate=robustTuningCandidates[0]??
-      (candidateGridValid?[...tuningGrid].sort(compareTuningCandidates)[0]:null);
+      (candidateGridValid?[...tuningGrid].sort(compareOrderedTemporalRankerTuningCandidates)[0]:null);
     if(training?.fit_partition!=='TRAINING_PARTITION_ONLY'||
       training?.source_partition!=='PRE_EXECUTION_MODEL_TRAINING_PARTITION'||
       training?.feature_scoring_partition!=='PURGED_INNER_TRAINING_EXECUTION_HEAD_BLOCK'||
