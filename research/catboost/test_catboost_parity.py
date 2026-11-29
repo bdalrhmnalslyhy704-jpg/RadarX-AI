@@ -5,7 +5,9 @@ from catboost import CatBoostRanker, Pool
 
 from train_catboost_parity import (
     DAY_MS,
+    split_outer,
     build_project_logistic_folds,
+    tune_logistic_inside_training_partition,
     fit_project_logistic,
     build_return_rank_pairs,
     split_ranker_calibration_rows,
@@ -37,6 +39,36 @@ def synthetic_rows(days=80, rows_per_day=10):
     return rows
 
 class CatBoostParityContractTests(unittest.TestCase):
+    def test_outer_split_materializes_only_training_values(self):
+        rows = synthetic_rows(days=80, rows_per_day=10)
+        train_rows, partition = split_outer(rows)
+        self.assertEqual(len(train_rows), partition["training_rows"])
+        self.assertGreater(partition["validation_rows_counted_from_timestamps_only"], 0)
+        self.assertGreater(partition["holdout_rows_counted_from_timestamps_only"], 0)
+        self.assertFalse(partition["validation_values_materialized"])
+        self.assertFalse(partition["holdout_values_materialized"])
+        self.assertLess(
+            partition["maximum_training_label_resolved_at"],
+            partition["validation_start_at"],
+        )
+
+    def test_logistic_configuration_is_nested_inside_each_evaluated_fold_training_partition(self):
+        rows = synthetic_rows(days=60, rows_per_day=10)
+        training_rows = [row for row in rows if row["at"] < 50 * DAY_MS]
+        validation_rows = [row for row in rows if row["at"] >= 50 * DAY_MS]
+        labels, probabilities, rank_logits, report = tune_logistic_inside_training_partition(
+            training_rows, validation_rows
+        )
+        self.assertEqual(len(labels), len(validation_rows))
+        self.assertEqual(len(probabilities), len(validation_rows))
+        self.assertEqual(len(rank_logits), len(validation_rows))
+        self.assertEqual(report["status"], "COMPLETE")
+        self.assertTrue(report["training_partition_only"])
+        self.assertFalse(report["validation_used_for_hyperparameter_selection"])
+        self.assertEqual(report["hyperparameter_selection_folds"], 3)
+        self.assertEqual(len(report["candidate_results"]), 8)
+        self.assertEqual(report["final_fit_rows"], len(training_rows))
+
     def test_project_folds_are_five_non_overlapping_forward_blocks_with_purge(self):
         rows = synthetic_rows()
         folds = build_project_logistic_folds(rows)
