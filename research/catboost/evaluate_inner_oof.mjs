@@ -34,6 +34,9 @@ const topKGrid=[1];
 // execution threshold subtracted. A strict zero floor therefore applies the
 // frozen threshold and permits genuine abstention on walk-forward OOF rows.
 const frozenSelectionScoreFloor=0;
+const bootstrapRepetitions=Number(input.bootstrap_repetitions??1000);
+if(!Number.isInteger(bootstrapRepetitions)||bootstrapRepetitions<100||bootstrapRepetitions>5000)
+  throw new Error('INNER_OOF_BOOTSTRAP_REPETITIONS_INVALID');
 const rankerSelection=topKThresholdSignals(
   rows,rankerScores,1,frozenSelectionScoreFloor
 );
@@ -66,7 +69,7 @@ const bootstrap=bootstrapInnerOofUncertainty(rows,{
   },
   topKGrid,
   roundTripCostBps,
-  repetitions:1000,
+  repetitions:bootstrapRepetitions,
   blockLengthDays:1,
   seed:22429,
   maxConcurrentPositions:NEURAL_CLOSURE_PORTFOLIO_POLICY.max_concurrent_positions
