@@ -1,9 +1,9 @@
 name: Build224 CatBoost vs Logistic — Inner-only
 on:
-  push:
-    branches:
-      - experiment/build224-catboost-logistic-parity-20261129
-    paths:
+  workflow_dispatch:
+# Push trigger is temporarily paused while the research-only profitability gate patch is assembled.
+# It is restored in the same change series before the final validation run.
+# paths:
       - 'research/catboost/**'
       - 'research/requirements-catboost.txt'
       - '.github/workflows/build224-catboost-inner.yml'
