@@ -51,6 +51,10 @@ const gatedLogisticScores=maskRankingScoresByPositiveNetReturnProbability(
   logisticScores,positiveNetReturnProbabilities,
   MIN_POSITIVE_NET_RETURN_PROBABILITY
 ).scores;
+const gatedProfitabilityLogistic=maskRankingScoresByPositiveNetReturnProbability(
+  positiveNetReturnProbabilities,positiveNetReturnProbabilities,
+  MIN_POSITIVE_NET_RETURN_PROBABILITY
+);
 const bootstrapRepetitions=Number(input.bootstrap_repetitions??1000);
 if(!Number.isInteger(bootstrapRepetitions)||bootstrapRepetitions<100||bootstrapRepetitions>5000)
   throw new Error('INNER_OOF_BOOTSTRAP_REPETITIONS_INVALID');
@@ -61,7 +65,7 @@ const logisticMatchedSelection=topKMatchedCountSignals(
   rows,gatedLogisticScores,rankerSelection
 );
 const profitabilityLogisticMatchedSelection=topKMatchedCountSignals(
-  rows,positiveNetReturnProbabilities,rankerSelection
+  rows,gatedProfitabilityLogistic.scores,rankerSelection
 );
 const portfolioOptions={
   threshold:0.5,
@@ -85,7 +89,7 @@ const bootstrap=bootstrapInnerOofUncertainty(rows,{
   executionScoresByPolicy:{
     PAIRLOGIT_RANKER:gatedRankerScores,
     LOGISTIC_MATCHED:gatedLogisticScores,
-    PROFITABILITY_LOGISTIC_MATCHED:positiveNetReturnProbabilities
+    PROFITABILITY_LOGISTIC_MATCHED:gatedProfitabilityLogistic.scores
   },
   executionPolicyConfigurations:{
     PAIRLOGIT_RANKER:{minimum_score:frozenSelectionScoreFloor},
@@ -140,6 +144,14 @@ const predictedPositiveTrue=positiveNetReturnLabels.reduce((sum,label,index)=>
 const selectedSignalIndexes=rankerSelection.probabilities.flatMap((selected,index)=>
   selected===1?[index]:[]
 );
+const selectedProfitabilityLogisticIndexes=profitabilityLogisticMatchedSelection.probabilities
+  .flatMap((selected,index)=>selected===1?[index]:[]);
+const profitabilityLogisticSelectedProbabilities=selectedProfitabilityLogisticIndexes.map(
+  index=>Number(positiveNetReturnProbabilities[index])
+);
+const profitabilityLogisticAllSelectedEligible=profitabilityLogisticSelectedProbabilities.every(
+  probability=>probability>=MIN_POSITIVE_NET_RETURN_PROBABILITY
+);
 const selectedPositiveNetReturns=selectedSignalIndexes.map(index=>
   Number(rows[index].realized_return_pct)-netReturnBoundaryPct
 );
@@ -183,6 +195,8 @@ const gates={
     rankerMetrics.net_pnl_pct>0,
   max_drawdown_at_most_8:typeof rankerMetrics.max_drawdown_pct==='number'&&
     rankerMetrics.max_drawdown_pct<=8,
+  profitability_logistic_matched_comparator_all_selected_eligible:
+    profitabilityLogisticAllSelectedEligible,
   paired_bootstrap_available:bootstrap.status==='AVAILABLE'&&
     pairedLogistic?.status==='AVAILABLE'&&
     pairedProfitabilityLogistic?.status==='AVAILABLE',
@@ -237,6 +251,17 @@ const report={
   ranker_metrics:rankerMetrics,
   logistic_matched_metrics:logisticMetrics,
   profitability_logistic_matched_metrics:profitabilityLogisticMetrics,
+  profitability_logistic_matched_eligibility:{
+    schema:gatedProfitabilityLogistic.schema,
+    target:gatedProfitabilityLogistic.target,
+    minimum_probability:gatedProfitabilityLogistic.minimum_probability,
+    eligible_rows:gatedProfitabilityLogistic.eligible_rows,
+    ineligible_rows:gatedProfitabilityLogistic.ineligible_rows,
+    selected_signal_count:selectedProfitabilityLogisticIndexes.length,
+    minimum_selected_probability:profitabilityLogisticSelectedProbabilities.length
+      ?Math.min(...profitabilityLogisticSelectedProbabilities):null,
+    all_selected_meet_fixed_probability_gate:profitabilityLogisticAllSelectedEligible
+  },
   positive_net_return_gate_diagnostics:positiveNetReturnGateDiagnostics,
   paired_net_pnl_bootstrap:pairedLogistic,
   paired_vs_profitability_logistic_bootstrap:pairedProfitabilityLogistic,
