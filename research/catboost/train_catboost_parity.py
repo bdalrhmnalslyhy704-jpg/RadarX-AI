@@ -498,6 +498,21 @@ def main():
     }
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(report, indent=2) + "\n")
+    print("CATBOOST_PARITY_DETAIL=" + json.dumps({
+        "status": report["status"],
+        "dataset_sha256": report["integrity"]["dataset_sha256"],
+        "selected_logistic_configuration": selected_config,
+        "folds": [{
+            "fold": item["fold"],
+            "logistic": item["logistic"],
+            "catboost": item["catboost"],
+            "logistic_pairwise": item["logistic_pairwise"],
+            "catboost_pairwise": item["catboost_pairwise"],
+            "gates": item["gates"],
+        } for item in fold_reports],
+        "outer_validation_once": report["outer_validation_once"],
+        "decision": report["decision"],
+    }, separators=(",", ":")))
     print(json.dumps({
         "status": report["status"],
         "inner_folds": len(fold_reports),
