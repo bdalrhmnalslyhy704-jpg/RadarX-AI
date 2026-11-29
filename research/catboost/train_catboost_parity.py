@@ -953,7 +953,7 @@ def main():
         all_ranker_pair_scores.extend(rank_scores.tolist())
         all_ranker_execution_scores.extend(execution_rank_scores.tolist())
         all_positive_net_return_probabilities.extend(
-            profitability_validation_probabilities.tolist()
+            validation_profitability_probabilities.tolist()
         )
 
     # OOF windows are kept in strict chronology and retain complete decision groups.
