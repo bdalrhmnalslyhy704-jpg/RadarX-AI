@@ -204,12 +204,35 @@ def build_project_logistic_folds(rows):
             raise RuntimeError("LOGISTIC_VALIDATION_WINDOWS_OVERLAP")
     return folds
 
-def xy(rows):
+def xy(rows, *, require_two_classes=True):
     X = np.asarray([vector(r) for r in rows], dtype=np.float64)
     y = np.asarray([int(r["target"]) for r in rows], dtype=np.int8)
-    if X.shape != (len(rows), 696) or len(np.unique(y)) != 2:
+    if X.shape != (len(rows), 696) or (
+        require_two_classes and len(np.unique(y)) != 2
+    ):
         raise RuntimeError("FEATURE_MATRIX_OR_CLASS_SUPPORT_INVALID")
     return X, y
+
+
+def positive_net_return_target_rows(rows, round_trip_cost_bps=30, *,
+                                    require_two_classes=True):
+    """Clone rows with a binary label for positive return after round-trip cost."""
+    if (not math.isfinite(float(round_trip_cost_bps))
+            or float(round_trip_cost_bps) < 0):
+        raise RuntimeError("POSITIVE_NET_RETURN_COST_CONFIGURATION_INVALID")
+    cost_pct = float(round_trip_cost_bps) / 100.0
+    converted = []
+    for row in rows:
+        realized = row.get("realized_return_pct")
+        if (not isinstance(realized, (int, float)) or isinstance(realized, bool)
+                or not math.isfinite(float(realized))):
+            raise RuntimeError("POSITIVE_NET_RETURN_TARGET_EVIDENCE_INVALID")
+        clone = dict(row)
+        clone["target"] = int(float(realized) > cost_pct)
+        converted.append(clone)
+    if require_two_classes and len({int(row["target"]) for row in converted}) != 2:
+        raise RuntimeError("POSITIVE_NET_RETURN_TARGET_CLASS_SUPPORT_INSUFFICIENT")
+    return converted
 
 def metrics(y, probabilities):
     p = np.clip(np.asarray(probabilities, dtype=np.float64), 1e-7, 1 - 1e-7)
@@ -547,6 +570,48 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
     ):
         raise RuntimeError("CATBOOST_RANKER_SELECTION_LABEL_MATURITY_FAILURE")
 
+    # Independent absolute-return gate: the target is realized return above
+    # round-trip cost, not the original +3%-before--2% event label. Its model,
+    # hyperparameter search, and final fit use only this ranker's fit block.
+    profitability_fit_rows = positive_net_return_target_rows(
+        fit_rows, round_trip_cost_bps=30, require_two_classes=True
+    )
+    profitability_selection_rows = positive_net_return_target_rows(
+        selection_rows, round_trip_cost_bps=30, require_two_classes=False
+    )
+    profitability_validation_rows = positive_net_return_target_rows(
+        valid_rows, round_trip_cost_bps=30, require_two_classes=False
+    )
+    (
+        profitability_selection_y, profitability_selection_probabilities, _,
+        profitability_logistic_tuning
+    ) = tune_logistic_inside_training_partition(
+        profitability_fit_rows, profitability_selection_rows
+    )
+    (
+        profitability_validation_y, profitability_validation_probabilities, _
+    ) = fit_full_project_logistic(
+        profitability_fit_rows,
+        profitability_validation_rows,
+        profitability_logistic_tuning["selected_configuration"]
+    )
+    expected_selection_profitability_y = np.asarray([
+        int(float(row["realized_return_pct"]) > 0.30) for row in selection_rows
+    ], dtype=np.int8)
+    expected_validation_profitability_y = np.asarray([
+        int(float(row["realized_return_pct"]) > 0.30) for row in valid_rows
+    ], dtype=np.int8)
+    if (not np.array_equal(profitability_selection_y, expected_selection_profitability_y)
+            or not np.array_equal(profitability_validation_y, expected_validation_profitability_y)):
+        raise RuntimeError("POSITIVE_NET_RETURN_LABEL_ALIGNMENT_FAILURE")
+    if (not np.isfinite(profitability_selection_probabilities).all()
+            or not np.isfinite(profitability_validation_probabilities).all()
+            or (profitability_selection_probabilities < 0).any()
+            or (profitability_selection_probabilities > 1).any()
+            or (profitability_validation_probabilities < 0).any()
+            or (profitability_validation_probabilities > 1).any()):
+        raise RuntimeError("POSITIVE_NET_RETURN_PROBABILITY_INVALID")
+
     metadata = {
         "training_pairs": len(fit_pairs),
         "training_decision_groups": len(set(fit_group_ids)),
@@ -577,6 +642,26 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
             and "PairLogit" in model.best_score_["validation"] else None
         ),
         "selection_logistic_tuning": selection_logistic_tuning,
+        "positive_net_return_classifier": {
+            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V1",
+            "target": "REALIZED_RETURN_PCT_GT_30_BPS",
+            "target_cost_boundary_pct": 0.30,
+            "round_trip_cost_bps": 30,
+            "fixed_minimum_probability": 0.50,
+            "training_rows": len(profitability_fit_rows),
+            "training_positive": int(sum(row["target"] for row in profitability_fit_rows)),
+            "training_negative": int(len(profitability_fit_rows) -
+                                     sum(row["target"] for row in profitability_fit_rows)),
+            "selection_rows": len(profitability_selection_rows),
+            "selection_positive": int(sum(row["target"] for row in profitability_selection_rows)),
+            "selection_negative": int(len(profitability_selection_rows) -
+                                      sum(row["target"] for row in profitability_selection_rows)),
+            "validation_rows": len(profitability_validation_rows),
+            "nested_tuning": profitability_logistic_tuning,
+            "validation_rows_used_for_hyperparameter_selection": False,
+            "selection_probabilities_source": "FINAL_FIT_ON_RANKER_FIT_BLOCK_ONLY",
+            "validation_probabilities_source": "SAME_FIT_BLOCK_AND_FROZEN_CONFIGURATION",
+        },
         "objective": "PairLogit",
         "pair_strategy": "RETURN_EXTREMES_V1",
         "round_trip_cost_bps": 30,
@@ -589,13 +674,14 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
     }
     return (
         validation_y, validation_scores, metadata,
-        selection_rows, selection_scores, logistic_selection_scores
+        selection_rows, selection_scores, logistic_selection_scores,
+        profitability_selection_probabilities, profitability_validation_probabilities
     )
 
 def fit_full_project_logistic(train_rows, score_rows, config):
     """Refit selected official Logistic config on all outer-training rows."""
     X, y = xy(train_rows)
-    V, vy = xy(score_rows)
+    V, vy = xy(score_rows, require_two_classes=False)
     means = X.mean(axis=0)
     scales = X.std(axis=0, ddof=0)
     scales = np.where(scales > 1e-8, scales, 1.0)
@@ -713,6 +799,7 @@ def main():
     all_logistic_pair_scores = []
     all_ranker_pair_scores = []
     all_ranker_execution_scores = []
+    all_positive_net_return_probabilities = []
     for fold in folds[:3]:
         validation_rows = fold["validation"]
 
@@ -725,7 +812,9 @@ def main():
         (
             rank_y, rank_scores, ranker_training,
             policy_selection_rows, policy_selection_scores,
-            policy_selection_logistic_scores
+            policy_selection_logistic_scores,
+            policy_selection_profitability_probabilities,
+            validation_profitability_probabilities
         ) = fit_catboost_ranker(
             fold["train"], validation_rows
         )
@@ -743,6 +832,9 @@ def main():
             "rows": policy_selection_rows,
             "ranker_scores": [float(value) for value in policy_selection_scores],
             "logistic_scores": [float(value) for value in policy_selection_logistic_scores],
+            "positive_net_return_probabilities": [
+                float(value) for value in policy_selection_profitability_probabilities
+            ],
         }, separators=(",", ":")))
         selector = Path(__file__).with_name("select_fold_entry_threshold.mjs")
         try:
@@ -840,6 +932,7 @@ def main():
                 "matched_logistic_metrics": policy_selection["matched_logistic_metrics"],
                 "selection_gates": policy_selection["selection_gates"],
                 "selection_passed": policy_selection["selection_passed"],
+                "profitability_gate": policy_selection.get("profitability_gate"),
             },
             "classifier_gates": {
                 key: "PASS" if value else "FAIL"
@@ -859,11 +952,15 @@ def main():
         all_logistic_pair_scores.extend(logistic_rank_logits.tolist())
         all_ranker_pair_scores.extend(rank_scores.tolist())
         all_ranker_execution_scores.extend(execution_rank_scores.tolist())
+        all_positive_net_return_probabilities.extend(
+            profitability_validation_probabilities.tolist()
+        )
 
     # OOF windows are kept in strict chronology and retain complete decision groups.
     ordered = sorted(
         zip(all_validation_rows, all_logistic, all_logistic_pair_scores,
-            all_ranker_pair_scores, all_ranker_execution_scores),
+            all_ranker_pair_scores, all_ranker_execution_scores,
+            all_positive_net_return_probabilities),
         key=lambda item: (
             int(item[0]["at"]), str(item[0].get("symbol", "")), str(item[0].get("id", ""))
         )
@@ -873,6 +970,7 @@ def main():
     oof_logistic_scores = [float(item[2]) for item in ordered]
     oof_ranker_pair_scores = [float(item[3]) for item in ordered]
     oof_ranker_execution_scores = [float(item[4]) for item in ordered]
+    oof_positive_net_return_probabilities = [float(item[5]) for item in ordered]
 
     # Run the exact project-native paper simulator and paired moving-block
     # bootstrap on the chronologically ordered walk-forward OOF windows only.
@@ -904,6 +1002,7 @@ def main():
         "logistic_probabilities": oof_logistic_probabilities,
         "logistic_rank_scores": oof_logistic_scores,
         "pairlogit_ranker_scores": oof_ranker_execution_scores,
+        "positive_net_return_probabilities": oof_positive_net_return_probabilities,
     }
     execution_input_path.write_text(json.dumps(execution_input, separators=(",", ":")) + "\n")
     evaluator = Path(__file__).with_name("evaluate_inner_oof.mjs")
@@ -932,7 +1031,7 @@ def main():
     }
 
     report = {
-        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_NESTED_LOGISTIC_INNER_ONLY_V4",
+        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_POSITIVE_RETURN_GATE_INNER_ONLY_V5",
         "status": "METRICS_ONLY_NO_PROMOTION",
         "integrity": {
             "dataset_sha256": digest,
@@ -1010,7 +1109,8 @@ def main():
             "The CatBoost classifier remains a probability diagnostic; the primary pairwise challenger is a CatBoost Ranker trained with PairLogit.",
             "Ranker training pairs use realized net return after 30 bps, a 0.50 percentage-point gap, and at most four return-extreme pairs per 15-minute decision group.",
             "Ranker tree count is selected by PairLogit early stopping on the latest 20% of each fold's training chronology, with a full UTC-day purge and resolved-label maturity check.",
-            "The three non-overlapping validation windows are evaluated with the project-native event-driven paper simulator at 30 bps, Top-1 per 15-minute group, and 1,000 paired one-day moving-block bootstrap repetitions. Logistic matches the ranker's selected count in every decision bucket.",
+            "The independent positive-net-return probability gate predicts realized return above 30 bps, is tuned only inside each ranker fit block, and applies its fixed 0.50 cutoff before Top-1 selection.",
+            "The three non-overlapping validation windows are evaluated with the project-native event-driven paper simulator at 30 bps, Top-1 per 15-minute group, and 1,000 paired three-day moving-block bootstrap repetitions. Logistic matches the ranker's selected count in every decision bucket.",
             "The paired PnL bootstrap is computed only from inner walk-forward OOF rows; it does not refit parameters, select thresholds or Top-K, and it never reads outer validation or holdout.",
             "Inner OOF profitability gates are reported separately from production promotion; outer validation was consumed in an earlier diagnostic and final holdout remains locked.",
             "The untouched 20% holdout partition was not read, scored, tuned or used.",
