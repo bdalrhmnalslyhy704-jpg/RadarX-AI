@@ -139,7 +139,7 @@ def main():
         "holdout_opened":False,"holdout_scored":False},
       "runtime":{"python":platform.python_version(),"numpy":np.__version__,
         "scikit_learn":sklearn.__version__},
-      "partition":partition,"inner_fold_count":len(fold_reports),
+      "partition":partition,"comparator_id":"SKLEARN_LOGISTIC_RESEARCH_REIMPLEMENTATION_NOT_YET_BITWISE_PARITY_WITH_PROJECT_TEMPORAL_LOGISTIC",\n      "inner_fold_count":len(fold_reports),
       "inner_folds":fold_reports,
       "inner_oof":{"logistic":metrics(oof_y,oof_log),"catboost":metrics(oof_y,oof_cb)},
       "outer_validation_once":{"rows":len(outer_val),"logistic":metrics(y,lp),
@@ -150,7 +150,7 @@ def main():
         "trading_profitability_proven":False,
         "paired_bootstrap_completed":False,
         "promotion_allowed":False},
-      "notes":["No holdout rows or metrics were accessed.",
+      "notes":["No holdout rows or metrics were accessed.",\n        "Logistic comparator is an independent sklearn refit on the same 696 features and fold rows; exact parity with the project temporal-logistic implementation is not yet established.",
         "This first implementation compares predictive metrics only.",
         "Trading PnL, win rate, drawdown and paired bootstrap remain mandatory before any claim of profitability."]}
     Path(args.output).parent.mkdir(parents=True,exist_ok=True)
