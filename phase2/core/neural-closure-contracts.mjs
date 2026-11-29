@@ -2502,17 +2502,24 @@ export function bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
   repetitions=250,
   blockLengthDays=3,
   seed=22429,
-  maxConcurrentPositions=NEURAL_CLOSURE_PORTFOLIO_POLICY.max_concurrent_positions
+  maxConcurrentPositions=NEURAL_CLOSURE_PORTFOLIO_POLICY.max_concurrent_positions,
+  evaluationPartition='OUTER_VALIDATION_ONLY'
 }={}) {
+  const evaluationIsInnerOof=evaluationPartition==='INNER_OOF_VALIDATION_ONLY';
+  const availableSchema=evaluationIsInnerOof
+    ?'RADARX_INNER_OOF_MOVING_BLOCK_BOOTSTRAP_V1'
+    :'RADARX_OUTER_VALIDATION_MOVING_BLOCK_BOOTSTRAP_V1';
   const unavailable=(reason,extra={})=>({
-    schema:'RADARX_OUTER_VALIDATION_MOVING_BLOCK_BOOTSTRAP_V1',
+    schema:availableSchema,
     status:'UNAVAILABLE',diagnostic_only:true,reason,
-    evaluation_partition:'OUTER_VALIDATION_ONLY',
+    evaluation_partition:evaluationPartition,
     holdout_rows_or_scores_used:false,
     affects_model_fit:false,affects_threshold_selection:false,
     affects_top_k_selection:false,affects_lambda_selection:false,
     affects_acceptance_gates:false,...extra
   });
+  if(!['OUTER_VALIDATION_ONLY','INNER_OOF_VALIDATION_ONLY'].includes(evaluationPartition))
+    return unavailable('BOOTSTRAP_EVALUATION_PARTITION_INVALID');
   if(!Array.isArray(rows)||rows.length===0||
     !probabilitiesByModel||typeof probabilitiesByModel!=='object'||
     !Array.isArray(probabilitiesByModel.LOGISTIC_REGRESSION)||
@@ -2825,9 +2832,9 @@ export function bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
     ]))
   ]));
   return {
-    schema:'RADARX_OUTER_VALIDATION_MOVING_BLOCK_BOOTSTRAP_V1',
+    schema:availableSchema,
     status:'AVAILABLE',diagnostic_only:true,
-    evaluation_partition:'OUTER_VALIDATION_ONLY',
+    evaluation_partition:evaluationPartition,
     sampling:{
       method:'MOVING_BLOCK_BOOTSTRAP_WITHOUT_REPLACEMENT_WITHIN_BLOCKS',
       resampling:'CONTIGUOUS_UTC_DAY_BLOCKS_SAMPLED_WITH_REPLACEMENT',
@@ -2843,11 +2850,15 @@ export function bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
     },
     probability_quality:{
       baseline:'LOGISTIC_REGRESSION',
-      metric_source:'NATIVE_MODEL_PREDICTIONS_NO_OUTER_CALIBRATION',
+      metric_source:evaluationIsInnerOof
+        ?'NATIVE_INNER_OOF_MODEL_PREDICTIONS_NO_REUSE_OF_OUTER_VALIDATION'
+        :'NATIVE_MODEL_PREDICTIONS_NO_OUTER_CALIBRATION',
       comparisons:brierComparisons
     },
     execution:{
-      policy_score_source:'FROZEN_OUTER_VALIDATION_RANK_SCORES',
+      policy_score_source:evaluationIsInnerOof
+        ?'FROZEN_INNER_OOF_WALK_FORWARD_RANK_SCORES'
+        :'FROZEN_OUTER_VALIDATION_RANK_SCORES',
       top_k_grid:[...topKGrid],
       policy_configurations:Object.fromEntries(policyNames.map(name=>[
         name,{...(executionPolicyConfigurations[name]??{})}
@@ -2873,6 +2884,13 @@ export function bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
       top_k_values:[...topKGrid]
     }
   };
+}
+
+/** Moving-block paired PnL uncertainty for chronological inner OOF predictions. */
+export function bootstrapInnerOofUncertainty(rows,probabilitiesByModel,options={}) {
+  return bootstrapOuterValidationUncertainty(rows,probabilitiesByModel,{
+    ...options,evaluationPartition:'INNER_OOF_VALIDATION_ONLY'
+  });
 }
 
 /** Rank raw auxiliary logits within each simultaneous closed 15m bucket. */
