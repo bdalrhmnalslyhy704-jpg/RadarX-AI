@@ -426,24 +426,44 @@ def build_return_rank_pairs(rows, round_trip_cost_bps=30,
             pairs.append((pair["high_index"], pair["low_index"]))
     return group_ids, pairs
 
-def split_ranker_calibration_rows(rows, calibration_fraction=0.20):
-    """Chronological train-only calibration block with a full-day purge."""
-    days = sorted({(int(r["at"]) // DAY_MS) * DAY_MS for r in rows})
-    start_index = math.floor(len(days) * (1.0 - calibration_fraction))
-    if start_index < 3 or start_index >= len(days) - 1:
-        raise RuntimeError("RANKER_CALIBRATION_DAY_SPLIT_INVALID")
-    calibration_start = days[start_index]
-    purge_start = calibration_start - DAY_MS
-    fit_rows = [r for r in rows if int(r["at"]) < purge_start]
-    calibration_rows = [r for r in rows if int(r["at"]) >= calibration_start]
-    purged_rows = [r for r in rows if purge_start <= int(r["at"]) < calibration_start]
-    if len(fit_rows) < 100 or len(calibration_rows) < 50 or not purged_rows:
-        raise RuntimeError("RANKER_CALIBRATION_PARTITION_TOO_SMALL")
-    if max(int(r["resolved_at"]) for r in fit_rows) >= min(int(r["at"]) for r in calibration_rows):
-        raise RuntimeError("RANKER_CALIBRATION_LABEL_MATURITY_FAILURE")
-    if min(int(r["at"]) for r in calibration_rows) - max(int(r["at"]) for r in fit_rows) < DAY_MS:
-        raise RuntimeError("RANKER_CALIBRATION_PURGE_FAILURE")
-    return fit_rows, calibration_rows, purged_rows
+def split_ranker_training_stages(rows):
+    """Fit, early-stop and policy-selection blocks; two full-day purges."""
+    days = sorted({(int(row["at"]) // DAY_MS) * DAY_MS for row in rows})
+    if len(days) < 15:
+        raise RuntimeError("RANKER_TRAINING_STAGE_CHRONOLOGY_TOO_SHORT")
+    fit_end = max(5, math.floor(len(days) * 0.60))
+    early_end = max(fit_end + 5, math.floor(len(days) * 0.80))
+    if fit_end + 1 >= early_end or early_end + 1 >= len(days):
+        raise RuntimeError("RANKER_TRAINING_STAGE_BOUNDARIES_INVALID")
+    fit_days = set(days[:fit_end])
+    early_stop_days = set(days[fit_end + 1:early_end])
+    selection_days = set(days[early_end + 1:])
+    purge_days = {days[fit_end], days[early_end]}
+    fit_rows = [r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in fit_days]
+    early_stop_rows = [
+        r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in early_stop_days
+    ]
+    selection_rows = [
+        r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in selection_days
+    ]
+    purged_rows = [
+        r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in purge_days
+    ]
+    if (len(fit_rows) < 100 or len(early_stop_rows) < 50
+            or len(selection_rows) < 50 or not purged_rows):
+        raise RuntimeError("RANKER_TRAINING_STAGE_PARTITION_TOO_SMALL")
+    stages = [fit_rows, early_stop_rows, selection_rows]
+    if any(
+        max(int(row["resolved_at"]) for row in left) >= min(int(row["at"]) for row in right)
+        for left, right in zip(stages, stages[1:])
+    ):
+        raise RuntimeError("RANKER_TRAINING_STAGE_LABEL_MATURITY_FAILURE")
+    if (min(int(r["at"]) for r in early_stop_rows)
+            - max(int(r["at"]) for r in fit_rows) < DAY_MS
+            or min(int(r["at"]) for r in selection_rows)
+            - max(int(r["at"]) for r in early_stop_rows) < DAY_MS):
+        raise RuntimeError("RANKER_TRAINING_STAGE_PURGE_FAILURE")
+    return fit_rows, early_stop_rows, selection_rows, purged_rows
 
 def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
                         depth=6, learning_rate=0.035, l2_leaf_reg=5,
