@@ -465,18 +465,19 @@ def split_ranker_training_stages(rows):
         raise RuntimeError("RANKER_TRAINING_STAGE_PURGE_FAILURE")
     return fit_rows, early_stop_rows, selection_rows, purged_rows
 
-def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
-                        depth=6, learning_rate=0.035, l2_leaf_reg=5,
-                        early_stopping_rounds=50):
-    """Train PairLogit with purged, training-only early stopping."""
+def fit_catboost_ranker(train_rows, valid_rows, *, logistic_config,
+                        max_iterations=700, depth=6, learning_rate=0.035,
+                        l2_leaf_reg=5, early_stopping_rounds=50):
+    """Fit PairLogit, early-stop, and select entry threshold on disjoint train-only stages."""
     if (not isinstance(max_iterations, int) or max_iterations < 2
             or not isinstance(depth, int) or depth < 2
             or not isinstance(early_stopping_rounds, int) or early_stopping_rounds < 1
             or not math.isfinite(float(learning_rate)) or learning_rate <= 0
-            or not math.isfinite(float(l2_leaf_reg)) or l2_leaf_reg < 0):
-        raise RuntimeError("CATBOOST_RANKER_EARLY_STOP_CONFIGURATION_INVALID")
-    fit_rows, calibration_rows, purged_rows = split_ranker_calibration_rows(
-        train_rows, calibration_fraction=0.20
+            or not math.isfinite(float(l2_leaf_reg)) or l2_leaf_reg < 0
+            or not isinstance(logistic_config, dict)):
+        raise RuntimeError("CATBOOST_RANKER_TRAINING_CONFIGURATION_INVALID")
+    fit_rows, early_stop_rows, selection_rows, purged_rows = (
+        split_ranker_training_stages(train_rows)
     )
     if max(int(row["resolved_at"]) for row in train_rows) >= min(
         int(row["at"]) for row in valid_rows
@@ -484,30 +485,28 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         raise RuntimeError("CATBOOST_RANKER_OUTER_VALIDATION_MATURITY_FAILURE")
 
     X, _ = xy(fit_rows)
-    C, _ = xy(calibration_rows)
-    V, vy = xy(valid_rows)
+    E, _ = xy(early_stop_rows)
+    S, selection_y = xy(selection_rows)
+    V, validation_y = xy(valid_rows)
 
     fit_group_ids, fit_pairs = build_return_rank_pairs(fit_rows)
-    calibration_group_ids, calibration_pairs = build_return_rank_pairs(calibration_rows)
-    if len(fit_pairs) < 20 or len(calibration_pairs) < 20:
+    early_group_ids, early_pairs = build_return_rank_pairs(early_stop_rows)
+    if len(fit_pairs) < 20 or len(early_pairs) < 20:
         raise RuntimeError(
             "CATBOOST_RANKER_EARLY_STOP_PAIR_SUPPORT_INSUFFICIENT:"
-            f"{len(fit_pairs)}:{len(calibration_pairs)}"
+            f"{len(fit_pairs)}:{len(early_pairs)}"
         )
     fit_labels = np.asarray([
         float(row["realized_return_pct"]) - 30.0 / 100.0
         for row in fit_rows
     ], dtype=np.float32)
-    calibration_labels = np.asarray([
+    early_labels = np.asarray([
         float(row["realized_return_pct"]) - 30.0 / 100.0
-        for row in calibration_rows
+        for row in early_stop_rows
     ], dtype=np.float32)
-    fit_pool = Pool(
-        data=X, label=fit_labels, group_id=fit_group_ids, pairs=fit_pairs
-    )
-    calibration_pool = Pool(
-        data=C, label=calibration_labels,
-        group_id=calibration_group_ids, pairs=calibration_pairs
+    fit_pool = Pool(data=X, label=fit_labels, group_id=fit_group_ids, pairs=fit_pairs)
+    early_pool = Pool(
+        data=E, label=early_labels, group_id=early_group_ids, pairs=early_pairs
     )
     model = CatBoostRanker(
         iterations=max_iterations,
@@ -523,35 +522,60 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
     )
     model.fit(
         fit_pool,
-        eval_set=calibration_pool,
+        eval_set=early_pool,
         early_stopping_rounds=early_stopping_rounds,
         use_best_model=True,
         verbose=False,
     )
-    raw_scores = np.asarray(model.predict(V), dtype=np.float64)
-    raw_scores = np.clip(raw_scores, -30.0, 30.0)
-    return vy, raw_scores, {
+    selection_scores = np.clip(
+        np.asarray(model.predict(S), dtype=np.float64), -30.0, 30.0
+    )
+    validation_scores = np.clip(
+        np.asarray(model.predict(V), dtype=np.float64), -30.0, 30.0
+    )
+
+    # The Logistic comparator used to choose this fold's execution threshold
+    # is fit only on the PairLogit fit block, never on the selection block.
+    logistic_selection_y, _, logistic_selection_scores, logistic_selection_fit = (
+        fit_project_logistic(fit_rows, selection_rows, logistic_config)
+    )
+    if not np.array_equal(selection_y, logistic_selection_y):
+        raise RuntimeError("CATBOOST_RANKER_SELECTION_LABEL_ALIGNMENT_FAILURE")
+    if max(int(row["resolved_at"]) for row in selection_rows) >= min(
+        int(row["at"]) for row in valid_rows
+    ):
+        raise RuntimeError("CATBOOST_RANKER_SELECTION_LABEL_MATURITY_FAILURE")
+
+    metadata = {
         "training_pairs": len(fit_pairs),
         "training_decision_groups": len(set(fit_group_ids)),
-        "early_stop_calibration_pairs": len(calibration_pairs),
-        "early_stop_calibration_decision_groups": len(set(calibration_group_ids)),
+        "early_stop_pairs": len(early_pairs),
+        "early_stop_decision_groups": len(set(early_group_ids)),
         "fit_rows": len(fit_rows),
-        "calibration_rows": len(calibration_rows),
+        "early_stop_rows": len(early_stop_rows),
+        "policy_selection_rows": len(selection_rows),
         "purged_rows": len(purged_rows),
         "full_fold_training_rows": len(train_rows),
         "fit_end_at": max(int(row["at"]) for row in fit_rows),
-        "calibration_start_at": min(int(row["at"]) for row in calibration_rows),
+        "early_stop_start_at": min(int(row["at"]) for row in early_stop_rows),
+        "policy_selection_start_at": min(int(row["at"]) for row in selection_rows),
         "maximum_fit_label_resolved_at": max(int(row["resolved_at"]) for row in fit_rows),
-        "maximum_full_training_label_resolved_at": max(int(row["resolved_at"]) for row in train_rows),
+        "maximum_early_stop_label_resolved_at": max(
+            int(row["resolved_at"]) for row in early_stop_rows
+        ),
+        "maximum_selection_label_resolved_at": max(
+            int(row["resolved_at"]) for row in selection_rows
+        ),
         "outer_validation_start_at": min(int(row["at"]) for row in valid_rows),
         "early_stopping_rounds": early_stopping_rounds,
         "selected_iterations": int(model.tree_count_),
         "best_iteration": int(model.best_iteration_),
-        "best_validation_pairlogit": (
+        "best_early_stop_pairlogit": (
             float(model.best_score_["validation"]["PairLogit"])
             if "validation" in model.best_score_
             and "PairLogit" in model.best_score_["validation"] else None
         ),
+        "selection_logistic_fit": logistic_selection_fit,
         "objective": "PairLogit",
         "pair_strategy": "RETURN_EXTREMES_V1",
         "round_trip_cost_bps": 30,
@@ -562,6 +586,10 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         "learning_rate": learning_rate,
         "l2_leaf_reg": l2_leaf_reg,
     }
+    return (
+        validation_y, validation_scores, metadata,
+        selection_rows, selection_scores, logistic_selection_scores
+    )
 
 def fit_full_project_logistic(train_rows, score_rows, config):
     """Refit selected official Logistic config on all outer-training rows."""
