@@ -139,7 +139,7 @@ def main():
         "holdout_opened":False,"holdout_scored":False},
       "runtime":{"python":platform.python_version(),"numpy":np.__version__,
         "scikit_learn":sklearn.__version__},
-      "partition":partition,"comparator_id":"SKLEARN_LOGISTIC_RESEARCH_REIMPLEMENTATION_NOT_YET_BITWISE_PARITY_WITH_PROJECT_TEMPORAL_LOGISTIC",\n      "inner_fold_count":len(fold_reports),
+      "partition":partition,\n      "comparator_id":"SKLEARN_LOGISTIC_RESEARCH_REIMPLEMENTATION_NOT_YET_BITWISE_PARITY_WITH_PROJECT_TEMPORAL_LOGISTIC",\n      "inner_fold_count":len(fold_reports),
       "inner_folds":fold_reports,
       "inner_oof":{"logistic":metrics(oof_y,oof_log),"catboost":metrics(oof_y,oof_cb)},
       "outer_validation_once":{"rows":len(outer_val),"logistic":metrics(y,lp),
