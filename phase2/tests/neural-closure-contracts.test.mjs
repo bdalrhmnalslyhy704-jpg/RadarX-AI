@@ -22,7 +22,7 @@ import {
   NEURAL_CLOSURE_RANKING_BUCKET_MS,topKProbabilitySignals,
   topKThresholdSignals,topKMatchedCountSignals,
   evaluateExternalExecutionRiskTopK,runNeuralClosureBenchmark,
-  bootstrapOuterValidationUncertainty,
+  bootstrapOuterValidationUncertainty,bootstrapInnerOofUncertainty,
   NEURAL_CLOSURE_HOLDOUT_OPENING_REQUIRED_CHECKS,
   evaluateNeuralClosureHoldoutOpeningProtocol
 } from '../core/neural-closure-contracts.mjs';
@@ -1451,6 +1451,43 @@ test('outer-validation moving-block bootstrap returns paired Brier and execution
     .LOGIT_CONTEXT_AUGMENTED.max_drawdown_pct;
   assert.equal(drawdown.status,'AVAILABLE');
   assert.ok(drawdown.lower_95<=drawdown.upper_95);
+});
+
+test('inner OOF paired bootstrap reports walk-forward PnL uncertainty separately from outer validation',()=>{
+  const rows=makeRows({days:12,rowsPerDay:60});
+  const rankerScores=rows.map(row=>row.target?1:0.1);
+  const logisticScores=rows.map(row=>row.target?0.1:1);
+  const logisticProbabilities=rows.map(row=>row.target?0.7:0.3);
+  const result=bootstrapInnerOofUncertainty(rows,{
+    LOGISTIC_REGRESSION:logisticProbabilities
+  },{
+    executionScoresByPolicy:{
+      PAIRLOGIT_RANKER:rankerScores,
+      LOGISTIC_MATCHED:logisticScores
+    },
+    executionPolicyConfigurations:{
+      PAIRLOGIT_RANKER:{minimum_score:-1e9},
+      LOGISTIC_MATCHED:{match_trade_counts_with:'PAIRLOGIT_RANKER'}
+    },
+    topKGrid:[1],roundTripCostBps:30,
+    repetitions:100,blockLengthDays:1,seed:22429,
+    maxConcurrentPositions:30
+  });
+  assert.equal(result.schema,'RADARX_INNER_OOF_MOVING_BLOCK_BOOTSTRAP_V1');
+  assert.equal(result.status,'AVAILABLE',JSON.stringify(result));
+  assert.equal(result.evaluation_partition,'INNER_OOF_VALIDATION_ONLY');
+  assert.equal(result.sampling.repetitions,100);
+  assert.equal(result.sampling.block_length_days,1);
+  assert.equal(result.execution.round_trip_cost_bps,30);
+  assert.equal(result.execution.matched_comparator_trade_counts_by_decision_bucket,true);
+  const paired=result.execution.paired_strategy_differences['1']
+    .PAIRLOGIT_RANKER_MINUS_LOGISTIC_MATCHED.net_pnl_pct;
+  assert.equal(paired.status,'AVAILABLE');
+  assert.equal(paired.valid_repetitions,100);
+  assert.ok(paired.lower_95>0,JSON.stringify(paired));
+  assert.equal(result.isolation.holdout_rows_or_scores_used,false);
+  assert.equal(result.isolation.parameters_refitted,false);
+  assert.equal(result.isolation.thresholds_selected,false);
 });
 
 test('outer bootstrap reuses frozen selective thresholds and matched per-bucket Logistic counts',()=>{
