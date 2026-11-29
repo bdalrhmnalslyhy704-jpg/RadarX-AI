@@ -1418,6 +1418,12 @@ async function main(){
           // [RUN-HURDLE-INNER-ONLY] Double the per-decision pair budget while preserving equal Top-K strata.
           rankingPairsPerTimestamp:32,
           rankingHeadLearningRate:0.03,
+          // The selector's null default activates its legacy 5-rate grid.
+          // Pass the focused low-rate search explicitly so production actually
+          // evaluates the intended 9 x 4 x 4 = 144 nested-purged candidates.
+          rankingHeadLearningRateGrid:[0.002,0.0025,0.003,0.004,0.005,0.006,0.0065,0.007,0.008],
+          rankingHeadL2Grid:[0.75,1,1.25,1.5],
+          rankingHeadTemporalBlockCounts:[3,4,6,8],
           rankingHeadEpochs:40,
           rankingHeadL2:0.001,
           rankingValidationFraction:0.15,
