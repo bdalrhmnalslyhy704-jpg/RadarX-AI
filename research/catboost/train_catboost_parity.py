@@ -432,12 +432,12 @@ def fit_ranker_model(training_rows):
     ], dtype=np.float64)
     train_pool = Pool(data=X, label=net_returns, group_id=group_ids, pairs=pairs)
     model = CatBoostRanker(
-        iterations=700,
-        depth=6,
-        learning_rate=0.035,
+        iterations=max_iterations,
+        depth=depth,
+        learning_rate=learning_rate,
         loss_function="PairLogit",
         eval_metric="PairLogit",
-        l2_leaf_reg=5,
+        l2_leaf_reg=l2_leaf_reg,
         random_seed=SEED,
         verbose=False,
         allow_writing_files=False,
@@ -458,8 +458,16 @@ def fit_ranker_model(training_rows):
         "l2_leaf_reg": 5,
     }
 
-def fit_catboost_ranker(train_rows, valid_rows):
+def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
+                        depth=6, learning_rate=0.035, l2_leaf_reg=5,
+                        early_stopping_rounds=50):
     """Train PairLogit with purged, training-only early stopping."""
+    if (not isinstance(max_iterations, int) or max_iterations < 2
+            or not isinstance(depth, int) or depth < 2
+            or not isinstance(early_stopping_rounds, int) or early_stopping_rounds < 1
+            or not math.isfinite(float(learning_rate)) or learning_rate <= 0
+            or not math.isfinite(float(l2_leaf_reg)) or l2_leaf_reg < 0):
+        raise RuntimeError("CATBOOST_RANKER_EARLY_STOP_CONFIGURATION_INVALID")
     days = sorted({(int(row["at"]) // DAY_MS) * DAY_MS for row in train_rows})
     if len(days) < 8:
         raise RuntimeError("CATBOOST_RANKER_TRAINING_CHRONOLOGY_TOO_SHORT")
@@ -521,7 +529,7 @@ def fit_catboost_ranker(train_rows, valid_rows):
     model.fit(
         fit_pool,
         eval_set=calibration_pool,
-        early_stopping_rounds=50,
+        early_stopping_rounds=early_stopping_rounds,
         use_best_model=True,
         verbose=False,
     )
@@ -538,7 +546,7 @@ def fit_catboost_ranker(train_rows, valid_rows):
         "fit_end_at": max(int(row["at"]) for row in fit_rows),
         "calibration_start_at": min(int(row["at"]) for row in calibration_rows),
         "maximum_fit_label_resolved_at": max(int(row["resolved_at"]) for row in fit_rows),
-        "early_stopping_rounds": 50,
+        "early_stopping_rounds": early_stopping_rounds,
         "selected_iterations": int(model.tree_count_),
         "best_iteration": int(model.best_iteration_),
         "best_validation_pairlogit": (
@@ -551,10 +559,10 @@ def fit_catboost_ranker(train_rows, valid_rows):
         "round_trip_cost_bps": 30,
         "minimum_return_gap_pct": 0.50,
         "maximum_pairs_per_timestamp": 4,
-        "maximum_iterations": 700,
-        "depth": 6,
-        "learning_rate": 0.035,
-        "l2_leaf_reg": 5,
+        "maximum_iterations": max_iterations,
+        "depth": depth,
+        "learning_rate": learning_rate,
+        "l2_leaf_reg": l2_leaf_reg,
     }
 
 def fit_full_project_logistic(train_rows, score_rows, config):
