@@ -711,6 +711,7 @@ def main():
     all_validation_rows = []
     all_logistic_pair_scores = []
     all_ranker_pair_scores = []
+    all_ranker_execution_scores = []
     for fold in folds[:3]:
         validation_rows = fold["validation"]
 
@@ -720,8 +721,56 @@ def main():
             tune_logistic_inside_training_partition(fold["train"], validation_rows)
         )
         y, classifier_probabilities = fit_catboost(fold["train"], validation_rows)
-        rank_y, rank_scores, ranker_training = fit_catboost_ranker(
-            fold["train"], validation_rows
+        (
+            rank_y, rank_scores, ranker_training,
+            policy_selection_rows, policy_selection_scores,
+            policy_selection_logistic_scores
+        ) = fit_catboost_ranker(
+            fold["train"], validation_rows,
+            logistic_config=logistic_tuning["selected_configuration"]
+        )
+        output_path = Path(args.output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        selection_input_path = output_path.with_name(
+            output_path.stem + f".fold{fold['fold']}.policy-selection-input.json"
+        )
+        selection_output_path = output_path.with_name(
+            output_path.stem + f".fold{fold['fold']}.policy-selection.json"
+        )
+        selection_input_path.write_text(json.dumps({
+            "schema": "RADARX_BUILD224_RANKER_TRAIN_ONLY_POLICY_SELECTION_V1",
+            "fold": fold["fold"],
+            "rows": policy_selection_rows,
+            "ranker_scores": [float(value) for value in policy_selection_scores],
+            "logistic_scores": [float(value) for value in policy_selection_logistic_scores],
+        }, separators=(",", ":")))
+        selector = Path(__file__).with_name("select_fold_entry_threshold.mjs")
+        try:
+            subprocess.run(
+                ["node", str(selector), str(selection_input_path), str(selection_output_path)],
+                check=True, capture_output=True, text=True, timeout=300
+            )
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or str(exc)).strip()
+            raise RuntimeError(
+                f"RANKER_TRAIN_ONLY_POLICY_SELECTION_FAILED_FOLD_{fold['fold']}:" + detail
+            ) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                f"RANKER_TRAIN_ONLY_POLICY_SELECTION_TIMEOUT_FOLD_{fold['fold']}"
+            ) from exc
+        policy_selection = json.loads(selection_output_path.read_text())
+        selection_input_path.unlink(missing_ok=True)
+        selection_output_path.unlink(missing_ok=True)
+        frozen_entry_threshold = float(policy_selection["threshold"])
+        if not math.isfinite(frozen_entry_threshold):
+            raise RuntimeError("RANKER_ENTRY_THRESHOLD_NON_FINITE")
+        # Fold-specific train-only cutoff is frozen before the held-out fold.
+        # Subtracting it preserves within-bucket rank order while enabling a
+        # strict positive-floor abstention mask in the OOF executor.
+        execution_rank_scores = np.clip(
+            np.asarray(rank_scores, dtype=np.float64) - frozen_entry_threshold,
+            -60.0, 60.0
         )
         expected_y = np.asarray(
             [int(row["target"]) for row in validation_rows], dtype=np.int8
@@ -780,6 +829,18 @@ def main():
             "catboost_classifier_pairwise": classifier_pair,
             "catboost_ranker_pairwise": ranker_pair,
             "catboost_ranker_training": ranker_training,
+            "ranker_train_only_policy_selection": {
+                "schema": policy_selection["schema"],
+                "status": policy_selection["status"],
+                "source_partition": policy_selection["source_partition"],
+                "threshold": frozen_entry_threshold,
+                "percentile": policy_selection["percentile"],
+                "selected_trade_count": policy_selection["selected_trade_count"],
+                "selection_metrics": policy_selection["selection_metrics"],
+                "matched_logistic_metrics": policy_selection["matched_logistic_metrics"],
+                "selection_gates": policy_selection["selection_gates"],
+                "selection_passed": policy_selection["selection_passed"],
+            },
             "classifier_gates": {
                 key: "PASS" if value else "FAIL"
                 for key, value in classifier_gates.items()
@@ -797,10 +858,12 @@ def main():
         all_validation_rows.extend(validation_rows)
         all_logistic_pair_scores.extend(logistic_rank_logits.tolist())
         all_ranker_pair_scores.extend(rank_scores.tolist())
+        all_ranker_execution_scores.extend(execution_rank_scores.tolist())
 
     # OOF windows are kept in strict chronology and retain complete decision groups.
     ordered = sorted(
-        zip(all_validation_rows, all_logistic, all_logistic_pair_scores, all_ranker_pair_scores),
+        zip(all_validation_rows, all_logistic, all_logistic_pair_scores,
+            all_ranker_pair_scores, all_ranker_execution_scores),
         key=lambda item: (
             int(item[0]["at"]), str(item[0].get("symbol", "")), str(item[0].get("id", ""))
         )
@@ -808,7 +871,8 @@ def main():
     oof_rows = [item[0] for item in ordered]
     oof_logistic_probabilities = [float(item[1]) for item in ordered]
     oof_logistic_scores = [float(item[2]) for item in ordered]
-    oof_ranker_scores = [float(item[3]) for item in ordered]
+    oof_ranker_pair_scores = [float(item[3]) for item in ordered]
+    oof_ranker_execution_scores = [float(item[4]) for item in ordered]
 
     # Run the exact project-native paper simulator and paired moving-block
     # bootstrap on the chronologically ordered walk-forward OOF windows only.
@@ -839,7 +903,7 @@ def main():
         "rows": oof_execution_rows,
         "logistic_probabilities": oof_logistic_probabilities,
         "logistic_rank_scores": oof_logistic_scores,
-        "pairlogit_ranker_scores": oof_ranker_scores,
+        "pairlogit_ranker_scores": oof_ranker_execution_scores,
     }
     execution_input_path.write_text(json.dumps(execution_input, separators=(",", ":")) + "\n")
     evaluator = Path(__file__).with_name("evaluate_inner_oof.mjs")
@@ -915,7 +979,7 @@ def main():
         },
         "inner_oof_pairwise": {
             "logistic": pairwise_metrics(oof_rows, oof_logistic_scores),
-            "catboost_pairlogit_ranker": pairwise_metrics(oof_rows, oof_ranker_scores),
+            "catboost_pairlogit_ranker": pairwise_metrics(oof_rows, oof_ranker_pair_scores),
             "out_of_fold_rows": len(oof_rows),
             "chronologically_sorted": True,
             "complete_decision_groups_preserved": True,
