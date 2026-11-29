@@ -1049,6 +1049,16 @@ def main():
         },
         "partition": partition,
         "comparator_id": "PROJECT_TEMPORAL_LOGISTIC_FULL_BATCH_GD_NESTED_IN_EACH_OUTER_TRAIN_FOLD",
+        "profitability_gate_policy": {
+            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V1",
+            "model": "PROJECT_LOGISTIC_FULL_BATCH_GD_NESTED_ON_RANKER_FIT_STAGE",
+            "target": "REALIZED_RETURN_PCT_GT_30_BPS",
+            "round_trip_cost_bps": 30,
+            "fixed_minimum_probability": 0.50,
+            "threshold_selected_on_oof": False,
+            "shared_eligibility_applied_to_ranker_and_both_logistic_controls": True,
+            "additional_control": "POSITIVE_NET_RETURN_LOGISTIC_PROBABILITY_RANKING_MATCHED",
+        },
         "logistic_policy": {
             **LOGISTIC_FOLD_POLICY,
             "candidate_grid": LOGISTIC_GRID,
@@ -1097,6 +1107,10 @@ def main():
             "classifier_all_three_folds_pass_all_diagnostic_metrics": all(
                 item["classifier_all_four_diagnostic_gates_passed"] for item in fold_reports
             ),
+            "all_three_folds_train_only_entry_policy_gates_passed": all(
+                item["ranker_train_only_policy_selection"]["selection_passed"]
+                for item in fold_reports
+            ),
             "inner_oof_profitability_gate_passed": inner_oof_execution.get("profitability_gate_passed") is True,
             "paired_bootstrap_completed": inner_oof_execution.get("bootstrap_status") == "AVAILABLE",
             "trading_profitability_proven": False,
@@ -1110,7 +1124,9 @@ def main():
             "Ranker training pairs use realized net return after 30 bps, a 0.50 percentage-point gap, and at most four return-extreme pairs per 15-minute decision group.",
             "Ranker tree count is selected by PairLogit early stopping on the latest 20% of each fold's training chronology, with a full UTC-day purge and resolved-label maturity check.",
             "The independent positive-net-return probability gate predicts realized return above 30 bps, is tuned only inside each ranker fit block, and applies its fixed 0.50 cutoff before Top-1 selection.",
-            "The three non-overlapping validation windows are evaluated with the project-native event-driven paper simulator at 30 bps, Top-1 per 15-minute group, and 1,000 paired three-day moving-block bootstrap repetitions. Logistic matches the ranker's selected count in every decision bucket.",
+            "The three non-overlapping validation windows are evaluated with the project-native event-driven paper simulator at 30 bps, Top-1 per 15-minute group, and 1,000 paired three-day moving-block bootstrap repetitions.",
+            "Both Logistic controls use the exact same positive-net-return eligibility mask as PairLogit: the original-target Logistic ranker and the standalone positive-net-return Logistic probability ranker. Each is matched to the PairLogit selected count in every 15-minute decision bucket.",
+            "The PairLogit challenger must show positive paired PnL improvement over both Logistic controls; an advantage over only the ungated baseline is not sufficient.",
             "The paired PnL bootstrap is computed only from inner walk-forward OOF rows; it does not refit parameters, select thresholds or Top-K, and it never reads outer validation or holdout.",
             "Inner OOF profitability gates are reported separately from production promotion; outer validation was consumed in an earlier diagnostic and final holdout remains locked.",
             "The untouched 20% holdout partition was not read, scored, tuned or used.",
