@@ -923,7 +923,7 @@ def main():
             "ranker_gates": item["ranker_gates"],
         } for item in fold_reports],
         "inner_oof_pairwise": report["inner_oof_pairwise"],
-        "inner_oof_execution_input": report["inner_oof_execution_input"],
+        "inner_oof_execution": report["inner_oof_execution"],
         "outer_validation_once": report["outer_validation_once"],
         "decision": report["decision"],
     }, separators=(",", ":")))
