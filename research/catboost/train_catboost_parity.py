@@ -432,7 +432,7 @@ def fit_catboost_ranker(train_rows, valid_rows):
     )
     model.fit(train_pool, verbose=False)
     raw_scores = np.asarray(
-        model.predict(V, prediction_type="RawFormulaVal"), dtype=np.float64
+        model.predict(V), dtype=np.float64
     )
     raw_scores = np.clip(raw_scores, -30.0, 30.0)
     return vy, raw_scores, {
