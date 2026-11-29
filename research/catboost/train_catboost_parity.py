@@ -762,6 +762,53 @@ def main():
     oof_logistic_scores = [float(item[2]) for item in ordered]
     oof_ranker_scores = [float(item[3]) for item in ordered]
 
+    # Run the exact project-native paper simulator and paired moving-block
+    # bootstrap on the chronologically ordered walk-forward OOF windows only.
+    # No outer-validation or holdout row values enter this evaluator.
+    execution_fields = (
+        "id", "symbol", "at", "resolved_at", "target", "outcome",
+        "execution_return_contract", "realized_return_pct", "first_touch",
+        "max_adverse_excursion_pct", "max_adverse_excursion_at",
+        "max_favorable_excursion_pct", "max_favorable_excursion_at",
+    )
+    oof_execution_rows = []
+    for index, row in enumerate(oof_rows):
+        missing = [key for key in execution_fields if key not in row or row[key] is None]
+        if missing:
+            raise RuntimeError(
+                "INNER_OOF_EXECUTION_EVIDENCE_MISSING:"
+                f"{index}:{','.join(missing)}"
+            )
+        oof_execution_rows.append({key: row[key] for key in execution_fields})
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    execution_input_path = output_path.with_suffix(".inner-oof-input.json")
+    execution_output_path = output_path.with_suffix(".inner-oof-execution.json")
+    execution_input = {
+        "schema": "RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V1",
+        "cohort_sha256": digest,
+        "fold_ids": [item["fold"] for item in fold_reports],
+        "rows": oof_execution_rows,
+        "logistic_probabilities": oof_logistic_probabilities,
+        "logistic_rank_scores": oof_logistic_scores,
+        "pairlogit_ranker_scores": oof_ranker_scores,
+    }
+    execution_input_path.write_text(json.dumps(execution_input, separators=(",", ":")) + "\n")
+    evaluator = Path(__file__).with_name("evaluate_inner_oof.mjs")
+    try:
+        subprocess.run(
+            ["node", str(evaluator), str(execution_input_path), str(execution_output_path)],
+            check=True, capture_output=True, text=True, timeout=900
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or str(exc)).strip()
+        raise RuntimeError("INNER_OOF_PAPER_EXECUTION_EVALUATION_FAILED:" + detail) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("INNER_OOF_PAPER_EXECUTION_EVALUATION_TIMEOUT") from exc
+    inner_oof_execution = json.loads(execution_output_path.read_text())
+    execution_input_path.unlink(missing_ok=True)
+    execution_output_path.unlink(missing_ok=True)
+
     # The outer-validation partition was already opened once in an earlier
     # exploratory diagnostic. It is not reused; the final holdout remains locked.
     outer_validation_once = {
@@ -825,13 +872,7 @@ def main():
             "chronologically_sorted": True,
             "complete_decision_groups_preserved": True,
         },
-        "inner_oof_execution_input": {
-            "rows": len(oof_rows),
-            "utc_days": len({(int(row["at"]) // DAY_MS) * DAY_MS for row in oof_rows}),
-            "ranker_scores_available": len(oof_ranker_scores) == len(oof_rows),
-            "logistic_scores_available": len(oof_logistic_scores) == len(oof_rows),
-            "portfolio_bootstrap_pending": True,
-        },
+        "inner_oof_execution": inner_oof_execution,
         "outer_validation_once": outer_validation_once,
         "decision": {
             "catboost_predictive_candidate": all(
@@ -845,8 +886,9 @@ def main():
             "classifier_all_three_folds_pass_all_diagnostic_metrics": all(
                 item["classifier_all_four_diagnostic_gates_passed"] for item in fold_reports
             ),
+            "inner_oof_profitability_gate_passed": inner_oof_execution.get("profitability_gate_passed") is True,
+            "paired_bootstrap_completed": inner_oof_execution.get("bootstrap_status") == "AVAILABLE",
             "trading_profitability_proven": False,
-            "paired_bootstrap_completed": False,
             "promotion_allowed": False,
         },
         "notes": [
@@ -856,7 +898,9 @@ def main():
             "The CatBoost classifier remains a probability diagnostic; the primary pairwise challenger is a CatBoost Ranker trained with PairLogit.",
             "Ranker training pairs use realized net return after 30 bps, a 0.50 percentage-point gap, and at most four return-extreme pairs per 15-minute decision group.",
             "Ranker tree count is selected by PairLogit early stopping on the latest 20% of each fold's training chronology, with a full UTC-day purge and resolved-label maturity check.",
-            "The three non-overlapping validation windows are retained as a chronological walk-forward OOF stream for the next paper-portfolio gate. No outer-validation or holdout rows are included.",
+            "The three non-overlapping validation windows are evaluated with the project-native event-driven paper simulator at 30 bps, Top-1 per 15-minute group, and 1,000 paired one-day moving-block bootstrap repetitions. Logistic matches the ranker's selected count in every decision bucket.",
+            "The paired PnL bootstrap is computed only from inner walk-forward OOF rows; it does not refit parameters, select thresholds or Top-K, and it never reads outer validation or holdout.",
+            "Inner OOF profitability gates are reported separately from production promotion; outer validation was consumed in an earlier diagnostic and final holdout remains locked.",
             "The untouched 20% holdout partition was not read, scored, tuned or used.",
             "Outer validation was already opened once in an earlier exploratory diagnostic and is deliberately not reused.",
             "This report does not claim profitable execution. Matched paper PnL bootstrap, at least 55% win rate, positive net PnL, and maximum 8% drawdown remain mandatory.",
