@@ -9,6 +9,7 @@ from train_catboost_parity import (
     fit_project_logistic,
     build_return_rank_pairs,
     split_ranker_calibration_rows,
+    fit_catboost_ranker,
     pairwise_metrics,
 )
 
@@ -30,6 +31,7 @@ def synthetic_rows(days=80, rows_per_day=10):
                 "resolved_at": at + 4 * 60 * 60_000,
                 "target": target,
                 "outcome": "UP" if target else "DOWN",
+                "realized_return_pct": float(slot - 4.5) * 1.25 + day * 0.01,
                 "temporal_sequence": sequence,
             })
     return rows
@@ -91,7 +93,7 @@ class CatBoostParityContractTests(unittest.TestCase):
                 0.50,
             )
 
-    def test_ranker_temperature_calibration_uses_disjoint_matured_training_block(self):
+    def test_ranker_early_stop_split_uses_disjoint_matured_training_block(self):
         rows = synthetic_rows(days=80, rows_per_day=10)
         fit_rows, calibration_rows, purged_rows = split_ranker_calibration_rows(rows)
         fit_ids = {r["id"] for r in fit_rows}
@@ -110,6 +112,35 @@ class CatBoostParityContractTests(unittest.TestCase):
         )
         self.assertTrue(calibration_rows)
         self.assertTrue(purged_rows)
+
+    def test_ranker_early_stopping_uses_only_purged_training_rows(self):
+        rows = synthetic_rows(days=100, rows_per_day=10)
+        train_rows = [row for row in rows if row["at"] < 80 * DAY_MS]
+        valid_rows = [row for row in rows if row["at"] >= 90 * DAY_MS]
+        labels, scores, metadata = fit_catboost_ranker(
+            train_rows,
+            valid_rows,
+            max_iterations=20,
+            depth=2,
+            learning_rate=0.1,
+            l2_leaf_reg=3,
+            early_stopping_rounds=5,
+        )
+        self.assertEqual(len(labels), len(valid_rows))
+        self.assertEqual(len(scores), len(valid_rows))
+        self.assertTrue(np.isfinite(scores).all())
+        self.assertGreater(metadata["training_pairs"], 20)
+        self.assertGreater(metadata["early_stop_calibration_pairs"], 20)
+        self.assertGreater(metadata["purged_rows"], 0)
+        self.assertLess(
+            metadata["maximum_fit_label_resolved_at"],
+            metadata["calibration_start_at"],
+        )
+        self.assertLess(
+            metadata["maximum_full_training_label_resolved_at"],
+            metadata["outer_validation_start_at"],
+        )
+        self.assertLessEqual(metadata["selected_iterations"], 20)
 
     def test_catboost_pairlogit_accepts_official_pair_pool(self):
         rows = [
