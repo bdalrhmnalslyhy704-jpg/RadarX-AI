@@ -759,3 +759,5 @@ test('pre-fitted tied ordered ranker preserves effective parameter count separat
   assert.doesNotMatch(branch,/parameter_count\s*:/,
     'do not overwrite tied free parameters with the expanded 696-feature inference width');
 });
+
+// [RUN-HURDLE-INNER-ONLY] Launch real inner-only Hurdle retraining with explicit focused 144-candidate ranker grid.
