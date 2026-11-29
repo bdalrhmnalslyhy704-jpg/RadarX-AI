@@ -1,5 +1,8 @@
 import unittest
 
+import numpy as np
+from catboost import CatBoostRanker, Pool
+
 from train_catboost_parity import (
     DAY_MS,
     build_project_logistic_folds,
@@ -86,6 +89,33 @@ class CatBoostParityContractTests(unittest.TestCase):
                 rows[high]["realized_return_pct"] - rows[low]["realized_return_pct"],
                 0.50,
             )
+
+    def test_catboost_pairlogit_accepts_official_pair_pool(self):
+        rows = [
+            {
+                "id": f"R{i:02d}",
+                "symbol": f"T{i:02d}USDT",
+                "at": 0,
+                "realized_return_pct": float(i - 10),
+            }
+            for i in range(20)
+        ]
+        group_ids, pairs = build_return_rank_pairs(rows)
+        X = np.asarray([[float(i), float(i % 3), float(i % 5)] for i in range(20)],
+                       dtype=np.float32)
+        labels = np.asarray([r["realized_return_pct"] - 0.30 for r in rows],
+                            dtype=np.float32)
+        pool = Pool(data=X, label=labels, group_id=group_ids, pairs=pairs)
+        ranker = CatBoostRanker(
+            iterations=12, depth=2, learning_rate=0.1,
+            loss_function="PairLogit", eval_metric="PairLogit",
+            random_seed=22429, verbose=False,
+            allow_writing_files=False, thread_count=1,
+        )
+        ranker.fit(pool, verbose=False)
+        scores = ranker.predict(X, prediction_type="RawFormulaVal")
+        self.assertEqual(len(scores), len(rows))
+        self.assertTrue(np.isfinite(scores).all())
 
     def test_pairwise_metrics_match_return_extreme_pairs_after_execution_cost(self):
         rows = [
