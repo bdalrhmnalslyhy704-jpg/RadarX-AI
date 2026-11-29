@@ -10,7 +10,7 @@ from train_catboost_parity import (
     tune_logistic_inside_training_partition,
     fit_project_logistic,
     build_return_rank_pairs,
-    split_ranker_calibration_rows,
+    split_ranker_training_stages,
     fit_catboost_ranker,
     pairwise_metrics,
 )
@@ -125,51 +125,69 @@ class CatBoostParityContractTests(unittest.TestCase):
                 0.50,
             )
 
-    def test_ranker_early_stop_split_uses_disjoint_matured_training_block(self):
+    def test_ranker_fit_early_stop_and_policy_blocks_are_disjoint_and_matured(self):
         rows = synthetic_rows(days=80, rows_per_day=10)
-        fit_rows, calibration_rows, purged_rows = split_ranker_calibration_rows(rows)
-        fit_ids = {r["id"] for r in fit_rows}
-        calibration_ids = {r["id"] for r in calibration_rows}
-        purged_ids = {r["id"] for r in purged_rows}
-        self.assertFalse(fit_ids & calibration_ids)
-        self.assertFalse(fit_ids & purged_ids)
-        self.assertFalse(calibration_ids & purged_ids)
+        fit_rows, early_rows, selection_rows, purged_rows = split_ranker_training_stages(rows)
+        groups = [{r["id"] for r in part} for part in
+                  (fit_rows, early_rows, selection_rows, purged_rows)]
+        for i, left in enumerate(groups):
+            for right in groups[i + 1:]:
+                self.assertFalse(left & right)
         self.assertLess(
             max(r["resolved_at"] for r in fit_rows),
-            min(r["at"] for r in calibration_rows),
+            min(r["at"] for r in early_rows),
+        )
+        self.assertLess(
+            max(r["resolved_at"] for r in early_rows),
+            min(r["at"] for r in selection_rows),
         )
         self.assertGreaterEqual(
-            min(r["at"] for r in calibration_rows) - max(r["at"] for r in fit_rows),
+            min(r["at"] for r in early_rows) - max(r["at"] for r in fit_rows),
             DAY_MS,
         )
-        self.assertTrue(calibration_rows)
-        self.assertTrue(purged_rows)
+        self.assertGreaterEqual(
+            min(r["at"] for r in selection_rows) - max(r["at"] for r in early_rows),
+            DAY_MS,
+        )
+        self.assertEqual(len(purged_rows), 20)
 
     def test_ranker_early_stopping_uses_only_purged_training_rows(self):
         rows = synthetic_rows(days=100, rows_per_day=10)
         train_rows = [row for row in rows if row["at"] < 80 * DAY_MS]
         valid_rows = [row for row in rows if row["at"] >= 90 * DAY_MS]
-        labels, scores, metadata = fit_catboost_ranker(
-            train_rows,
-            valid_rows,
-            max_iterations=20,
-            depth=2,
-            learning_rate=0.1,
-            l2_leaf_reg=3,
-            early_stopping_rounds=5,
+        labels, scores, metadata, selection_rows, selection_scores, logistic_scores = (
+            fit_catboost_ranker(
+                train_rows,
+                valid_rows,
+                logistic_config={"l2": 1.0, "learning_rate": 0.03},
+                max_iterations=20,
+                depth=2,
+                learning_rate=0.1,
+                l2_leaf_reg=3,
+                early_stopping_rounds=5,
+            )
         )
         self.assertEqual(len(labels), len(valid_rows))
         self.assertEqual(len(scores), len(valid_rows))
         self.assertTrue(np.isfinite(scores).all())
+        self.assertEqual(len(selection_scores), len(selection_rows))
+        self.assertEqual(len(logistic_scores), len(selection_rows))
+        self.assertTrue(np.isfinite(selection_scores).all())
+        self.assertTrue(np.isfinite(logistic_scores).all())
         self.assertGreater(metadata["training_pairs"], 20)
-        self.assertGreater(metadata["early_stop_calibration_pairs"], 20)
+        self.assertGreater(metadata["early_stop_pairs"], 20)
         self.assertGreater(metadata["purged_rows"], 0)
+        self.assertGreater(metadata["policy_selection_rows"], 50)
         self.assertLess(
             metadata["maximum_fit_label_resolved_at"],
-            metadata["calibration_start_at"],
+            metadata["early_stop_start_at"],
         )
         self.assertLess(
-            metadata["maximum_full_training_label_resolved_at"],
+            metadata["maximum_early_stop_label_resolved_at"],
+            metadata["policy_selection_start_at"],
+        )
+        self.assertLess(
+            metadata["maximum_selection_label_resolved_at"],
             metadata["outer_validation_start_at"],
         )
         self.assertLessEqual(metadata["selected_iterations"], 20)
