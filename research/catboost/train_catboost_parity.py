@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import sklearn
-from catboost import CatBoostClassifier
+from catboost import CatBoostClassifier, CatBoostRanker, Pool
 from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
 
 EXPECTED_SHA = "f9923205db04e0356b0df078c138b8862987b42bbf81b7e329d29179392f8a77"
@@ -352,6 +352,102 @@ def fit_catboost(train_rows, valid_rows):
     model.fit(X, y, verbose=False)
     probabilities = model.predict_proba(V)[:, 1]
     return vy, probabilities
+
+def build_return_rank_pairs(rows, round_trip_cost_bps=30,
+                            minimum_return_gap_pct=0.50, max_pairs_per_timestamp=4):
+    """Port the project's RETURN_EXTREMES_V1 pair builder for a training partition."""
+    cost_pct = float(round_trip_cost_bps) / 100.0
+    groups = {}
+    group_ids = []
+    for index, row in enumerate(rows):
+        bucket = int(row["at"]) // RANKING_BUCKET_MS
+        group_ids.append(bucket)
+        realized = float(row["realized_return_pct"])
+        if not math.isfinite(realized):
+            raise RuntimeError("RANKER_TRAINING_RETURN_INVALID")
+        groups.setdefault(bucket, []).append({
+            "index": index,
+            "id": str(row.get("id", "")),
+            "symbol": str(row.get("symbol", "")).upper(),
+            "net_return_pct": realized - cost_pct,
+        })
+    pairs = []
+    for bucket, items in groups.items():
+        ranked = sorted(items, key=lambda item: (
+            -item["net_return_pct"], item["symbol"], item["id"]
+        ))
+        edges = max(1, min(4, len(ranked) // 4))
+        candidates = []
+        for high_edge in range(edges):
+            for low_edge in range(edges):
+                better = ranked[high_edge]
+                worse = ranked[len(ranked) - 1 - low_edge]
+                gap = better["net_return_pct"] - worse["net_return_pct"]
+                if better["index"] != worse["index"] and gap >= minimum_return_gap_pct:
+                    candidates.append({
+                        "high_index": better["index"],
+                        "low_index": worse["index"],
+                        "high_id": better["id"],
+                        "low_id": worse["id"],
+                        "return_gap_pct": round(gap, 8),
+                    })
+        candidates.sort(key=lambda pair: (
+            -pair["return_gap_pct"], pair["high_id"], pair["low_id"]
+        ))
+        count = min(max_pairs_per_timestamp, len(candidates))
+        for index in range(count):
+            selected = math.floor((index + 0.5) * len(candidates) / count)
+            pair = candidates[selected]
+            pairs.append((pair["high_index"], pair["low_index"]))
+    return group_ids, pairs
+
+def fit_catboost_ranker(train_rows, valid_rows):
+    """Train PairLogit directly on net-return-extreme pairs from training rows."""
+    X, _ = xy(train_rows)
+    V, vy = xy(valid_rows)
+    group_ids, pairs = build_return_rank_pairs(train_rows)
+    if len(pairs) < 20:
+        raise RuntimeError(f"CATBOOST_RANKER_INSUFFICIENT_TRAINING_PAIRS:{len(pairs)}")
+    net_returns = np.asarray([
+        float(row["realized_return_pct"]) - 30.0 / 100.0
+        for row in train_rows
+    ], dtype=np.float64)
+    train_pool = Pool(
+        data=X,
+        label=net_returns,
+        group_id=group_ids,
+        pairs=pairs,
+    )
+    model = CatBoostRanker(
+        iterations=700,
+        depth=6,
+        learning_rate=0.035,
+        loss_function="PairLogit",
+        eval_metric="PairLogit",
+        l2_leaf_reg=5,
+        random_seed=SEED,
+        verbose=False,
+        allow_writing_files=False,
+        thread_count=max(1, min(4, os.cpu_count() or 1)),
+    )
+    model.fit(train_pool, verbose=False)
+    raw_scores = np.asarray(
+        model.predict(V, prediction_type="RawFormulaVal"), dtype=np.float64
+    )
+    raw_scores = np.clip(raw_scores, -30.0, 30.0)
+    return vy, raw_scores, {
+        "training_pairs": len(pairs),
+        "training_decision_groups": len(set(group_ids)),
+        "objective": "PairLogit",
+        "pair_strategy": "RETURN_EXTREMES_V1",
+        "round_trip_cost_bps": 30,
+        "minimum_return_gap_pct": 0.50,
+        "maximum_pairs_per_timestamp": 4,
+        "iterations": 700,
+        "depth": 6,
+        "learning_rate": 0.035,
+        "l2_leaf_reg": 5,
+    }
 
 def fit_full_project_logistic(train_rows, score_rows, config):
     """Refit selected official Logistic config on all outer-training rows."""
