@@ -535,6 +535,12 @@ test('TCN-LSTM classifier Brier and independent ranking sweep stay within the se
     'shared return-ranking gradients must not contaminate this Brier generalization sweep');
   assert.match(trainer,/rankingPairsPerTimestamp:32/,
     'the independent return-ranker must use the configured stratified 32-pair budget per decision');
+  assert.match(trainer,/rankingHeadLearningRateGrid:\[0\.002,0\.0025,0\.003,0\.004,0\.005,0\.006,0\.0065,0\.007,0\.008\]/,
+    'production must explicitly pass the focused low-rate grid; null silently selects the legacy 5-rate grid');
+  assert.match(trainer,/rankingHeadL2Grid:\[0\.75,1,1\.25,1\.5\]/,
+    'production must explicitly pin the intended ranker regularization grid');
+  assert.match(trainer,/rankingHeadTemporalBlockCounts:\[3,4,6,8\]/,
+    'production must explicitly pin the intended temporal-resolution grid');
   assert.match(trainer,/rankingValidationFraction:0\.15/,
     'the inner-only residual ranker must use the explicitly versioned 15 percent purged validation window');
   assert.match(trainer,/requiredImprovement:0\.00025/);
