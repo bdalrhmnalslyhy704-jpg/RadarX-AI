@@ -12,6 +12,7 @@ from train_catboost_parity import (
     build_return_rank_pairs,
     split_ranker_training_stages,
     fit_catboost_ranker,
+    positive_net_return_target_rows,
     pairwise_metrics,
 )
 
@@ -151,11 +152,25 @@ class CatBoostParityContractTests(unittest.TestCase):
         )
         self.assertEqual(len(purged_rows), 20)
 
+    def test_positive_net_return_target_is_strictly_above_round_trip_cost(self):
+        rows = [
+            {"id": "A", "realized_return_pct": 0.30, "target": 1},
+            {"id": "B", "realized_return_pct": 0.3001, "target": 0},
+            {"id": "C", "realized_return_pct": -0.50, "target": 1},
+            {"id": "D", "realized_return_pct": 1.00, "target": 0},
+        ]
+        converted = positive_net_return_target_rows(rows, round_trip_cost_bps=30)
+        self.assertEqual([row["target"] for row in converted], [0, 1, 0, 1])
+        self.assertEqual([row["target"] for row in rows], [1, 0, 1, 0])
+
     def test_ranker_early_stopping_uses_only_purged_training_rows(self):
         rows = synthetic_rows(days=100, rows_per_day=10)
         train_rows = [row for row in rows if row["at"] < 80 * DAY_MS]
         valid_rows = [row for row in rows if row["at"] >= 90 * DAY_MS]
-        labels, scores, metadata, selection_rows, selection_scores, logistic_scores = (
+        (
+            labels, scores, metadata, selection_rows, selection_scores, logistic_scores,
+            profitability_selection_probabilities, profitability_validation_probabilities
+        ) = (
             fit_catboost_ranker(
                 train_rows,
                 valid_rows,
@@ -173,6 +188,31 @@ class CatBoostParityContractTests(unittest.TestCase):
         self.assertEqual(len(logistic_scores), len(selection_rows))
         self.assertTrue(np.isfinite(selection_scores).all())
         self.assertTrue(np.isfinite(logistic_scores).all())
+        self.assertEqual(
+            len(profitability_selection_probabilities), len(selection_rows)
+        )
+        self.assertEqual(
+            len(profitability_validation_probabilities), len(valid_rows)
+        )
+        self.assertTrue(np.isfinite(profitability_selection_probabilities).all())
+        self.assertTrue(np.isfinite(profitability_validation_probabilities).all())
+        self.assertTrue(((profitability_selection_probabilities >= 0) &
+                         (profitability_selection_probabilities <= 1)).all())
+        self.assertTrue(((profitability_validation_probabilities >= 0) &
+                         (profitability_validation_probabilities <= 1)).all())
+        profit_gate = metadata["positive_net_return_classifier"]
+        self.assertEqual(
+            profit_gate["schema"],
+            "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V1",
+        )
+        self.assertEqual(profit_gate["target"], "REALIZED_RETURN_PCT_GT_30_BPS")
+        self.assertEqual(profit_gate["fixed_minimum_probability"], 0.50)
+        self.assertEqual(profit_gate["nested_tuning"]["status"], "COMPLETE")
+        self.assertTrue(profit_gate["nested_tuning"]["training_partition_only"])
+        self.assertFalse(profit_gate["validation_rows_used_for_hyperparameter_selection"])
+        self.assertEqual(
+            profit_gate["nested_tuning"]["final_fit_rows"], metadata["fit_rows"]
+        )
         self.assertGreater(metadata["training_pairs"], 20)
         self.assertGreater(metadata["early_stop_pairs"], 20)
         self.assertGreater(metadata["purged_rows"], 0)
