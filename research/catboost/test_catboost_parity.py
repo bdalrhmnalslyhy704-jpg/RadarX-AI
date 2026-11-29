@@ -1,0 +1,81 @@
+import unittest
+
+from train_catboost_parity import (
+    DAY_MS,
+    build_project_logistic_folds,
+    fit_project_logistic,
+    pairwise_metrics,
+)
+
+def synthetic_rows(days=80, rows_per_day=10):
+    rows = []
+    for day in range(days):
+        for slot in range(rows_per_day):
+            at = day * DAY_MS + slot * 60_000
+            target = slot % 2
+            base = (slot - 4.5) * 0.2 + day * 0.001
+            sequence = [
+                [base + step * 0.001 + channel * 0.0001 for channel in range(29)]
+                for step in range(24)
+            ]
+            rows.append({
+                "id": f"R{day}_{slot}",
+                "symbol": f"T{slot:02d}USDT",
+                "at": at,
+                "resolved_at": at + 4 * 60 * 60_000,
+                "target": target,
+                "outcome": "UP" if target else "DOWN",
+                "temporal_sequence": sequence,
+            })
+    return rows
+
+class CatBoostParityContractTests(unittest.TestCase):
+    def test_project_folds_are_five_non_overlapping_forward_blocks_with_purge(self):
+        rows = synthetic_rows()
+        folds = build_project_logistic_folds(rows)
+        self.assertEqual(len(folds), 5)
+        validation_sets = []
+        for fold in folds:
+            train_ids = {r["id"] for r in fold["train"]}
+            validation_ids = {r["id"] for r in fold["validation"]}
+            self.assertFalse(train_ids & validation_ids)
+            self.assertLess(
+                fold["maximum_training_label_resolved_at"],
+                fold["validation_start_at"],
+            )
+            self.assertGreaterEqual(
+                fold["validation_start_at"]
+                - fold["training_period"]["end_at"],
+                DAY_MS,
+            )
+            validation_sets.append(validation_ids)
+        for left, right in zip(validation_sets, validation_sets[1:]):
+            self.assertFalse(left & right)
+
+    def test_logistic_port_returns_finite_probabilities_and_reference_logits(self):
+        rows = synthetic_rows(days=45, rows_per_day=10)
+        folds = build_project_logistic_folds(rows)
+        y, probabilities, rank_logits, fit = fit_project_logistic(
+            folds[0]["train"], folds[0]["validation"],
+            {"l2": 0.1, "learning_rate": 0.01},
+        )
+        self.assertEqual(len(y), len(folds[0]["validation"]))
+        self.assertEqual(len(probabilities), len(y))
+        self.assertEqual(len(rank_logits), len(y))
+        self.assertTrue(all(0 < float(p) < 1 for p in probabilities))
+        self.assertTrue(all(abs(float(v)) <= 30 for v in rank_logits))
+        self.assertEqual(fit["solver"], "FULL_BATCH_GRADIENT_DESCENT")
+
+    def test_pairwise_metrics_respect_within_timestamp_positive_negative_pairs(self):
+        rows = [
+            {"id": f"p{i}", "at": 0, "target": 1} for i in range(3)
+        ] + [
+            {"id": f"n{i}", "at": 1, "target": 0} for i in range(3)
+        ]
+        result = pairwise_metrics(rows, [2.0, 1.0, 3.0, -1.0, -2.0, -3.0])
+        self.assertEqual(result["pair_count"], 9)
+        self.assertEqual(result["pairwise_accuracy"], 1.0)
+        self.assertLess(result["pairwise_log_loss"], 0.2)
+
+if __name__ == "__main__":
+    unittest.main()
