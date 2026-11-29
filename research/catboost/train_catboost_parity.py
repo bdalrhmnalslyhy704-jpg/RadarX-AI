@@ -550,6 +550,76 @@ def fit_full_project_logistic(train_rows, score_rows, config):
     score_rank_logits = np.clip(Vs @ weights + bias, -30.0, 30.0)
     return vy, score_probabilities, score_rank_logits
 
+def tune_logistic_inside_training_partition(training_rows, score_rows):
+    """Nested purged Logistic selection; score_rows are never seen during tuning."""
+    inner_folds = build_project_logistic_folds(training_rows)
+    tuning_folds = inner_folds[:LOGISTIC_FOLD_POLICY["hyperparameter_selection_folds"]]
+    candidate_reports = []
+    for candidate_index, config in enumerate(LOGISTIC_GRID, 1):
+        fold_results = []
+        for inner_fold in tuning_folds:
+            y, probabilities, _, fit = fit_project_logistic(
+                inner_fold["train"], inner_fold["validation"], config
+            )
+            fold_results.append({
+                "fold": inner_fold["fold"],
+                "training_rows": len(inner_fold["train"]),
+                "validation_rows": len(inner_fold["validation"]),
+                "metrics": metrics(y, probabilities),
+                "fit": fit,
+            })
+        candidate_reports.append({
+            "candidate_index": candidate_index,
+            "l2": float(config["l2"]),
+            "learning_rate": float(config["learning_rate"]),
+            "mean_fold_brier": float(np.mean([
+                result["metrics"]["brier"] for result in fold_results
+            ])),
+            "sd_fold_brier": float(np.std([
+                result["metrics"]["brier"] for result in fold_results
+            ])),
+            "mean_fold_log_loss": float(np.mean([
+                result["metrics"]["log_loss"] for result in fold_results
+            ])),
+            "folds": fold_results,
+        })
+    candidate_reports.sort(key=lambda item: (
+        item["mean_fold_brier"], item["mean_fold_log_loss"],
+        -item["l2"], item["learning_rate"], item["candidate_index"]
+    ))
+    selected = candidate_reports[0]
+    selected_config = {
+        "l2": selected["l2"],
+        "learning_rate": selected["learning_rate"],
+        "candidate_index": selected["candidate_index"],
+    }
+    # Refit only on this evaluated fold's training partition. Its outer
+    # validation rows are supplied solely to the final predict call.
+    score_labels, score_probabilities, score_rank_logits = fit_full_project_logistic(
+        training_rows, score_rows, selected_config
+    )
+    return score_labels, score_probabilities, score_rank_logits, {
+        "schema": "RADARX_NESTED_FOLD_TRAIN_ONLY_LOGISTIC_SELECTION_V1",
+        "status": "COMPLETE",
+        "training_partition_only": True,
+        "fold_count": len(inner_folds),
+        "hyperparameter_selection_folds": len(tuning_folds),
+        "purge_ms": DAY_MS,
+        "selection_metric": "LOWEST_MEAN_FOLD_RAW_BRIER_WITH_LOG_LOSS_TIE_BREAK",
+        "selected_configuration": selected_config,
+        "candidate_results": [{
+            key: item[key] for key in (
+                "candidate_index", "l2", "learning_rate",
+                "mean_fold_brier", "sd_fold_brier", "mean_fold_log_loss"
+            )
+        } for item in candidate_reports],
+        "selected_candidate_fold_reports": selected["folds"],
+        "final_fit_rows": len(training_rows),
+        "scored_validation_rows": len(score_rows),
+        "validation_used_for_hyperparameter_selection": False,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
@@ -562,84 +632,65 @@ def main():
     train, outer_validation, partition = split_outer(rows)
     folds = build_project_logistic_folds(train)
 
-    # Match the project's tuned Logistic selection: eight fixed candidates,
-    # three early purged folds, raw Brier primary and raw Log-Loss tie-break.
-    candidate_reports = []
-    candidate_predictions = {}
-    for candidate_index, config in enumerate(LOGISTIC_GRID, 1):
-        fold_results = []
-        cached_predictions = []
-        for fold in folds[:LOGISTIC_FOLD_POLICY["hyperparameter_selection_folds"]]:
-            y, p, rank_logits, fit = fit_project_logistic(fold["train"], fold["validation"], config)
-            fold_results.append({
-                "fold": fold["fold"],
-                "train_rows": len(fold["train"]),
-                "validation_rows": len(fold["validation"]),
-                "metrics": metrics(y, p),
-                "pairwise": pairwise_metrics(fold["validation"], rank_logits),
-                "fit": fit,
-            })
-            cached_predictions.append((y, p, rank_logits))
-        candidate_reports.append({
-            "candidate_index": candidate_index,
-            "l2": config["l2"],
-            "learning_rate": config["learning_rate"],
-            "mean_fold_brier": float(np.mean([x["metrics"]["brier"] for x in fold_results])),
-            "sd_fold_brier": float(np.std([x["metrics"]["brier"] for x in fold_results])),
-            "mean_fold_log_loss": float(np.mean([x["metrics"]["log_loss"] for x in fold_results])),
-            "folds": fold_results,
-        })
-        candidate_predictions[candidate_index] = cached_predictions
-
-    candidate_reports.sort(key=lambda item: (
-        item["mean_fold_brier"], item["mean_fold_log_loss"],
-        -item["l2"], item["learning_rate"], item["candidate_index"]
-    ))
-    selected = candidate_reports[0]
-    selected_index = selected["candidate_index"]
-    selected_config = {"l2": selected["l2"], "learning_rate": selected["learning_rate"],
-                       "candidate_index": selected_index}
-    logistic_fold_reports = selected["folds"]
-
     fold_reports = []
     all_y = []
     all_logistic = []
     all_catboost = []
-    for fold, logistic_result in zip(folds[:3], logistic_fold_reports):
+    all_validation_rows = []
+    all_logistic_pair_scores = []
+    all_ranker_pair_scores = []
+    for fold in folds[:3]:
         validation_rows = fold["validation"]
-        y, cp = fit_catboost(fold["train"], validation_rows)
+
+        # This fold's Logistic hyperparameters are selected only inside this
+        # fold's training rows, never on the fold being compared.
+        logistic_y, logistic_probabilities, logistic_rank_logits, logistic_tuning = (
+            tune_logistic_inside_training_partition(fold["train"], validation_rows)
+        )
+        y, classifier_probabilities = fit_catboost(fold["train"], validation_rows)
         rank_y, rank_scores, ranker_training = fit_catboost_ranker(
             fold["train"], validation_rows
         )
-        expected_y = np.asarray([int(r["target"]) for r in validation_rows], dtype=np.int8)
-        if not np.array_equal(y, expected_y) or not np.array_equal(rank_y, expected_y):
+        expected_y = np.asarray(
+            [int(row["target"]) for row in validation_rows], dtype=np.int8
+        )
+        if (not np.array_equal(logistic_y, expected_y)
+                or not np.array_equal(y, expected_y)
+                or not np.array_equal(rank_y, expected_y)):
             raise RuntimeError("CATBOOST_LABEL_ALIGNMENT_FAILURE")
-        lp = candidate_predictions[selected_index][fold["fold"] - 1][1]
-        logistic_pair = logistic_result["pairwise"]
+
+        logistic_pair = pairwise_metrics(validation_rows, logistic_rank_logits)
         classifier_pair = pairwise_metrics(
             validation_rows,
-            np.log(np.clip(cp, 1e-9, 1 - 1e-9) / np.clip(1 - cp, 1e-9, 1))
+            np.log(np.clip(classifier_probabilities, 1e-9, 1 - 1e-9) /
+                   np.clip(1 - classifier_probabilities, 1e-9, 1))
         )
         ranker_pair = pairwise_metrics(validation_rows, rank_scores)
+        logistic_metrics = metrics(logistic_y, logistic_probabilities)
+        classifier_metrics = metrics(y, classifier_probabilities)
         classifier_gates = {
-            "brier_better": metrics(y, cp)["brier"] < logistic_result["metrics"]["brier"],
-            "log_loss_better": metrics(y, cp)["log_loss"] < logistic_result["metrics"]["log_loss"],
+            "brier_better": classifier_metrics["brier"] < logistic_metrics["brier"],
+            "log_loss_better": classifier_metrics["log_loss"] < logistic_metrics["log_loss"],
             "pairwise_accuracy_better": (
-                classifier_pair["status"] == "AVAILABLE" and logistic_pair["status"] == "AVAILABLE"
+                classifier_pair["status"] == "AVAILABLE"
+                and logistic_pair["status"] == "AVAILABLE"
                 and classifier_pair["pairwise_accuracy_pct"] > logistic_pair["pairwise_accuracy_pct"]
             ),
             "pairwise_log_loss_better": (
-                classifier_pair["pairwise_log_loss"] is not None and logistic_pair["pairwise_log_loss"] is not None
+                classifier_pair["status"] == "AVAILABLE"
+                and logistic_pair["status"] == "AVAILABLE"
                 and classifier_pair["pairwise_log_loss"] < logistic_pair["pairwise_log_loss"]
             ),
         }
         ranker_gates = {
             "pairwise_accuracy_better": (
-                ranker_pair["status"] == "AVAILABLE" and logistic_pair["status"] == "AVAILABLE"
+                ranker_pair["status"] == "AVAILABLE"
+                and logistic_pair["status"] == "AVAILABLE"
                 and ranker_pair["pairwise_accuracy_pct"] > logistic_pair["pairwise_accuracy_pct"]
             ),
             "pairwise_log_loss_better": (
-                ranker_pair["pairwise_log_loss"] is not None and logistic_pair["pairwise_log_loss"] is not None
+                ranker_pair["status"] == "AVAILABLE"
+                and logistic_pair["status"] == "AVAILABLE"
                 and ranker_pair["pairwise_log_loss"] < logistic_pair["pairwise_log_loss"]
             ),
         }
@@ -650,8 +701,9 @@ def main():
             "purge_rows": fold["purge_rows"],
             "training_period": fold["training_period"],
             "validation_period": fold["validation_period"],
-            "logistic": logistic_result["metrics"],
-            "catboost_classifier": metrics(y, cp),
+            "logistic": logistic_metrics,
+            "logistic_nested_tuning": logistic_tuning,
+            "catboost_classifier": classifier_metrics,
             "logistic_pairwise": logistic_pair,
             "catboost_classifier_pairwise": classifier_pair,
             "catboost_ranker_pairwise": ranker_pair,
@@ -668,12 +720,26 @@ def main():
             "classifier_all_four_diagnostic_gates_passed": all(classifier_gates.values()),
         })
         all_y.extend(y.tolist())
-        all_logistic.extend(lp.tolist())
-        all_catboost.extend(cp.tolist())
+        all_logistic.extend(logistic_probabilities.tolist())
+        all_catboost.extend(classifier_probabilities.tolist())
+        all_validation_rows.extend(validation_rows)
+        all_logistic_pair_scores.extend(logistic_rank_logits.tolist())
+        all_ranker_pair_scores.extend(rank_scores.tolist())
+
+    # OOF windows are kept in strict chronology and retain complete decision groups.
+    ordered = sorted(
+        zip(all_validation_rows, all_logistic, all_logistic_pair_scores, all_ranker_pair_scores),
+        key=lambda item: (
+            int(item[0]["at"]), str(item[0].get("symbol", "")), str(item[0].get("id", ""))
+        )
+    )
+    oof_rows = [item[0] for item in ordered]
+    oof_logistic_probabilities = [float(item[1]) for item in ordered]
+    oof_logistic_scores = [float(item[2]) for item in ordered]
+    oof_ranker_scores = [float(item[3]) for item in ordered]
 
     # The outer-validation partition was already opened once in an earlier
-    # exploratory diagnostic before the inner gates passed. Do not reuse it
-    # for this calibrated candidate. The final holdout remains fully locked.
+    # exploratory diagnostic. It is not reused; the final holdout remains locked.
     outer_validation_once = {
         "evaluated": False,
         "reason": "OUTER_VALIDATION_PREVIOUSLY_CONSUMED_IN_DIAGNOSTIC_RUN_AND_NOT_REUSED",
@@ -683,7 +749,7 @@ def main():
     }
 
     report = {
-        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_LOGISTIC_INNER_ONLY_V3",
+        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_NESTED_LOGISTIC_INNER_ONLY_V4",
         "status": "METRICS_ONLY_NO_PROMOTION",
         "integrity": {
             "dataset_sha256": digest,
@@ -700,16 +766,12 @@ def main():
             "scikit_learn": sklearn.__version__,
         },
         "partition": partition,
-        "comparator_id": "PROJECT_TEMPORAL_LOGISTIC_BASELINE_FULL_BATCH_GD_TUNED_8_CONFIGS_5_PURGED_FOLDS_V1",
+        "comparator_id": "PROJECT_TEMPORAL_LOGISTIC_FULL_BATCH_GD_NESTED_IN_EACH_OUTER_TRAIN_FOLD",
         "logistic_policy": {
             **LOGISTIC_FOLD_POLICY,
             "candidate_grid": LOGISTIC_GRID,
-            "selected_configuration": selected_config,
-            "candidate_selection_results": [
-                {key: candidate[key] for key in ("candidate_index", "l2", "learning_rate",
-                                                  "mean_fold_brier", "sd_fold_brier", "mean_fold_log_loss")}
-                for candidate in candidate_reports
-            ],
+            "nested_selection_for_each_evaluated_fold": True,
+            "validation_used_for_hyperparameter_selection": False,
         },
         "ranker_policy": {
             "model": "CATBOOST_RANKER_PAIRLOGIT",
@@ -732,9 +794,25 @@ def main():
             "logistic": metrics(all_y, all_logistic),
             "catboost_classifier": metrics(all_y, all_catboost),
         },
+        "inner_oof_pairwise": {
+            "logistic": pairwise_metrics(oof_rows, oof_logistic_scores),
+            "catboost_pairlogit_ranker": pairwise_metrics(oof_rows, oof_ranker_scores),
+            "out_of_fold_rows": len(oof_rows),
+            "chronologically_sorted": True,
+            "complete_decision_groups_preserved": True,
+        },
+        "inner_oof_execution_input": {
+            "rows": len(oof_rows),
+            "utc_days": len({(int(row["at"]) // DAY_MS) * DAY_MS for row in oof_rows}),
+            "ranker_scores_available": len(oof_ranker_scores) == len(oof_rows),
+            "logistic_scores_available": len(oof_logistic_scores) == len(oof_rows),
+            "portfolio_bootstrap_pending": True,
+        },
         "outer_validation_once": outer_validation_once,
         "decision": {
-            "catboost_predictive_candidate": all(item["ranker_pairwise_gates_passed"] for item in fold_reports),
+            "catboost_predictive_candidate": all(
+                item["ranker_pairwise_gates_passed"] for item in fold_reports
+            ),
             "all_three_folds_ranker_pass_pairwise_accuracy_and_log_loss": all(
                 item["ranker_gates"]["pairwise_accuracy_better"] == "PASS"
                 and item["ranker_gates"]["pairwise_log_loss_better"] == "PASS"
@@ -749,15 +827,15 @@ def main():
         },
         "notes": [
             "The cohort digest is recomputed by the project's canonical Node.js SHA contract; raw-file SHA is reported separately.",
-            "The Logistic comparator ports the project's temporal Logistic full-batch GD, z-score fitting, 8-config grid, first 3 of 5 purged folds, and 1-day purges.",
+            "For each evaluated fold, all eight Logistic configurations are selected only by three purged expanding folds inside that fold's training rows; the evaluated validation rows never select Logistic hyperparameters.",
+            "The final Logistic model is refit only on that fold's full training partition before scoring its validation block.",
             "The CatBoost classifier remains a probability diagnostic; the primary pairwise challenger is a CatBoost Ranker trained with PairLogit.",
-            "Ranker training pairs are constructed only from each fold's training rows using realized return after 30 bps cost, a 0.50 percentage-point gap, and at most 4 return-extreme pairs per 15-minute decision group.",
-            "Ranker tree count is selected by PairLogit early stopping on the latest 20% of each fold's training chronology, with a full UTC-day purge and resolved-label maturity check; fold validation, outer validation and holdout are not used for early stopping.",
-            "Validation pair construction is used only to score out-of-sample predictions. Validation rows do not train the classifier/ranker or select parameters.",
+            "Ranker training pairs use realized net return after 30 bps, a 0.50 percentage-point gap, and at most four return-extreme pairs per 15-minute decision group.",
+            "Ranker tree count is selected by PairLogit early stopping on the latest 20% of each fold's training chronology, with a full UTC-day purge and resolved-label maturity check.",
+            "The three non-overlapping validation windows are retained as a chronological walk-forward OOF stream for the next paper-portfolio gate. No outer-validation or holdout rows are included.",
             "The untouched 20% holdout partition was not read, scored, tuned or used.",
-            "Outer validation was already opened once in an earlier exploratory diagnostic and is deliberately not reused for this calibrated candidate.",
-            "The untouched 20% holdout partition remains locked and was not scored.",
-            "This report does not claim profitable execution. Paired PnL bootstrap, at least 55% win rate, positive net PnL, and maximum 8% drawdown remain mandatory.",
+            "Outer validation was already opened once in an earlier exploratory diagnostic and is deliberately not reused.",
+            "This report does not claim profitable execution. Matched paper PnL bootstrap, at least 55% win rate, positive net PnL, and maximum 8% drawdown remain mandatory.",
         ],
     }
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
@@ -765,18 +843,19 @@ def main():
     print("CATBOOST_PARITY_DETAIL=" + json.dumps({
         "status": report["status"],
         "dataset_sha256": report["integrity"]["dataset_sha256"],
-        "selected_logistic_configuration": selected_config,
         "folds": [{
             "fold": item["fold"],
             "logistic": item["logistic"],
+            "logistic_configuration": item["logistic_nested_tuning"]["selected_configuration"],
             "catboost_classifier": item["catboost_classifier"],
             "logistic_pairwise": item["logistic_pairwise"],
             "catboost_classifier_pairwise": item["catboost_classifier_pairwise"],
             "catboost_ranker_pairwise": item["catboost_ranker_pairwise"],
             "catboost_ranker_training": item["catboost_ranker_training"],
             "ranker_gates": item["ranker_gates"],
-            "classifier_gates": item["classifier_gates"],
         } for item in fold_reports],
+        "inner_oof_pairwise": report["inner_oof_pairwise"],
+        "inner_oof_execution_input": report["inner_oof_execution_input"],
         "outer_validation_once": report["outer_validation_once"],
         "decision": report["decision"],
     }, separators=(",", ":")))
@@ -784,8 +863,10 @@ def main():
         "status": report["status"],
         "inner_folds": len(fold_reports),
         "all_three_ranker_folds_pass": report["decision"]["catboost_predictive_candidate"],
-        "outer_validation_rows": len(outer_validation),
+        "out_of_fold_rows": len(oof_rows),
         "report": args.output,
     }))
+
+
 if __name__ == "__main__":
     main()
