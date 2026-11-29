@@ -1552,6 +1552,10 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     assert.equal(report.policy.fold_specific_train_only_thresholds,true);
     assert.equal(report.policy.positive_net_return_gate.minimum_probability,0.5);
     assert.equal(report.policy.positive_net_return_gate.applied_before_top1,true);
+    assert.equal(
+      report.policy.both_logistic_controls_use_identical_positive_net_return_eligibility,
+      true
+    );
     assert.equal(report.positive_net_return_gate_diagnostics.status,'AVAILABLE');
     assert.equal(
       report.positive_net_return_gate_diagnostics.selected_signal_positive_net_return_precision_pct,
@@ -1559,6 +1563,14 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     );
     assert.equal(report.isolation.profitability_gate_threshold_selected_on_oof,false);
     assert.ok(report.ranker_metrics.trade_count>=20);
+    assert.equal(
+      report.profitability_logistic_matched_metrics.trade_count,
+      report.ranker_metrics.trade_count
+    );
+    assert.equal(
+      report.paired_vs_profitability_logistic_bootstrap.status,
+      'AVAILABLE'
+    );
     assert.ok(report.ranker_metrics.win_rate_pct>=55);
     assert.ok(report.ranker_metrics.net_pnl_pct>0);
     assert.equal(report.isolation.thresholds_selected_on_oof,false);
