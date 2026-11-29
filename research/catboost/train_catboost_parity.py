@@ -744,6 +744,7 @@ def main():
             "The Logistic comparator ports the project's temporal Logistic full-batch GD, z-score fitting, 8-config grid, first 3 of 5 purged folds, and 1-day purges.",
             "The CatBoost classifier remains a probability diagnostic; the primary pairwise challenger is a CatBoost Ranker trained with PairLogit.",
             "Ranker training pairs are constructed only from each fold's training rows using realized return after 30 bps cost, a 0.50 percentage-point gap, and at most 4 return-extreme pairs per 15-minute decision group.",
+            "Pairwise score scaling is selected only on a later matured training-only calibration block separated by a full-day purge; no validation, outer-validation or holdout labels are used to fit the scale.",
             "Validation pair construction is used only to score out-of-sample predictions. Validation rows do not train the classifier/ranker or select parameters.",
             "The untouched 20% holdout partition was not read, scored, tuned or used.",
             "Outer validation was already opened once in an earlier exploratory diagnostic and is deliberately not reused for this calibrated candidate.",
