@@ -421,43 +421,6 @@ def split_ranker_calibration_rows(rows, calibration_fraction=0.20):
         raise RuntimeError("RANKER_CALIBRATION_PURGE_FAILURE")
     return fit_rows, calibration_rows, purged_rows
 
-def fit_ranker_model(training_rows):
-    X, _ = xy(training_rows)
-    group_ids, pairs = build_return_rank_pairs(training_rows)
-    if len(pairs) < 20:
-        raise RuntimeError(f"CATBOOST_RANKER_INSUFFICIENT_TRAINING_PAIRS:{len(pairs)}")
-    net_returns = np.asarray([
-        float(row["realized_return_pct"]) - 30.0 / 100.0
-        for row in training_rows
-    ], dtype=np.float64)
-    train_pool = Pool(data=X, label=net_returns, group_id=group_ids, pairs=pairs)
-    model = CatBoostRanker(
-        iterations=max_iterations,
-        depth=depth,
-        learning_rate=learning_rate,
-        loss_function="PairLogit",
-        eval_metric="PairLogit",
-        l2_leaf_reg=l2_leaf_reg,
-        random_seed=SEED,
-        verbose=False,
-        allow_writing_files=False,
-        thread_count=max(1, min(4, os.cpu_count() or 1)),
-    )
-    model.fit(train_pool, verbose=False)
-    return model, {
-        "training_pairs": len(pairs),
-        "training_decision_groups": len(set(group_ids)),
-        "objective": "PairLogit",
-        "pair_strategy": "RETURN_EXTREMES_V1",
-        "round_trip_cost_bps": 30,
-        "minimum_return_gap_pct": 0.50,
-        "maximum_pairs_per_timestamp": 4,
-        "iterations": 700,
-        "depth": 6,
-        "learning_rate": 0.035,
-        "l2_leaf_reg": 5,
-    }
-
 def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
                         depth=6, learning_rate=0.035, l2_leaf_reg=5,
                         early_stopping_rounds=50):
@@ -515,12 +478,12 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         group_id=calibration_group_ids, pairs=calibration_pairs
     )
     model = CatBoostRanker(
-        iterations=700,
-        depth=6,
-        learning_rate=0.035,
+        iterations=max_iterations,
+        depth=depth,
+        learning_rate=learning_rate,
         loss_function="PairLogit",
         eval_metric="PairLogit",
-        l2_leaf_reg=5,
+        l2_leaf_reg=l2_leaf_reg,
         random_seed=SEED,
         verbose=False,
         allow_writing_files=False,
