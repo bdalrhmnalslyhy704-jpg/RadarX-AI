@@ -110,7 +110,8 @@ def fit_pair(train_rows, valid_rows):
       loss_function="Logloss",eval_metric="Logloss",l2_leaf_reg=5,
       random_seed=SEED,verbose=False,allow_writing_files=False,
       thread_count=max(1,min(4,os.cpu_count() or 1)))
-    cb.fit(X,y,eval_set=(V,vy),early_stopping_rounds=60,verbose=False)
+    # Fixed iteration budget: the scored validation fold is never used for early stopping.
+    cb.fit(X,y,verbose=False)
     cp=cb.predict_proba(V)[:,1]
     return vy,lp,cp
 
