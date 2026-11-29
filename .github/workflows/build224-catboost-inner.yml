@@ -14,7 +14,7 @@ permissions:
   actions: read
   contents: read
 concurrency:
-  group: build224-catboost-inner-only
+  group: build224-catboost-inner-telemetry-20261130
   cancel-in-progress: true
 jobs:
   # Research-only validation; no production or live order execution.
