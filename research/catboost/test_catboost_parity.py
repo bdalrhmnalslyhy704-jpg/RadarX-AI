@@ -159,7 +159,6 @@ class CatBoostParityContractTests(unittest.TestCase):
             fit_catboost_ranker(
                 train_rows,
                 valid_rows,
-                logistic_config={"l2": 1.0, "learning_rate": 0.03},
                 max_iterations=20,
                 depth=2,
                 learning_rate=0.1,
@@ -178,6 +177,12 @@ class CatBoostParityContractTests(unittest.TestCase):
         self.assertGreater(metadata["early_stop_pairs"], 20)
         self.assertGreater(metadata["purged_rows"], 0)
         self.assertGreater(metadata["policy_selection_rows"], 50)
+        nested = metadata["selection_logistic_tuning"]
+        self.assertEqual(nested["status"], "COMPLETE")
+        self.assertTrue(nested["training_partition_only"])
+        self.assertFalse(nested["validation_used_for_hyperparameter_selection"])
+        self.assertEqual(nested["final_fit_rows"], metadata["fit_rows"])
+        self.assertEqual(len(nested["candidate_results"]), 8)
         self.assertLess(
             metadata["maximum_fit_label_resolved_at"],
             metadata["early_stop_start_at"],
