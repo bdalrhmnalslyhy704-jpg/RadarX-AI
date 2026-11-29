@@ -1,0 +1,51 @@
+name: Build224 CatBoost vs Logistic — Inner-only
+on:
+  push:
+    branches:
+      - experiment/build224-catboost-logistic-parity-20261129
+    paths:
+      - 'research/catboost/**'
+      - 'research/requirements-catboost.txt'
+      - '.github/workflows/build224-catboost-inner.yml'
+      - 'research/experiments/CATBOOST_LOGISTIC_PARITY_PROTOCOL.md'
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: build224-catboost-inner-only
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: research/requirements-catboost.txt
+      - name: Install research-only dependencies
+        run: python -m pip install -r research/requirements-catboost.txt
+      - name: Download immutable fixed cohort
+        uses: actions/download-artifact@v4
+        with:
+          name: radarx-build224-neural-closure-dataset-039c9074fc21fa0ea303e360a6ea56d3a401a559
+          path: artifacts/neural-closure
+          repository: ${{ github.repository }}
+          run-id: '44196188685'
+          github-token: ${{ github.token }}
+      - name: Verify cohort bytes and run CatBoost/Logistic inner comparison
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          test -s artifacts/neural-closure/dataset.json
+          python research/catboost/train_catboost_parity.py \
+            --input artifacts/neural-closure/dataset.json \
+            --output artifacts/catboost-inner/catboost-logistic-report.json \
+            --source-sha "$SOURCE_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radarx-build224-catboost-inner-${{ github.sha }}
+          path: artifacts/catboost-inner/catboost-logistic-report.json
+          if-no-files-found: error
