@@ -665,25 +665,16 @@ def main():
         all_logistic.extend(lp.tolist())
         all_catboost.extend(cp.tolist())
 
-    # Refit the same selected official Logistic configuration and fixed
-    # classifier/ranker specifications on all outer-training rows; score outer
-    # validation exactly once. This diagnostic is not used for tuning/promotion.
-    outer_y, outer_lp, outer_logistic_rank_logits = fit_full_project_logistic(train, outer_validation, selected_config)
-    outer_cb = CatBoostClassifier(
-        iterations=500, depth=6, learning_rate=0.035,
-        loss_function="Logloss", eval_metric="Logloss", l2_leaf_reg=5,
-        random_seed=SEED, verbose=False, allow_writing_files=False,
-        thread_count=max(1, min(4, os.cpu_count() or 1)),
-    )
-    outer_X, outer_train_y = xy(train)
-    outer_V, outer_validation_y = xy(outer_validation)
-    outer_cb.fit(outer_X, outer_train_y, verbose=False)
-    outer_cp = outer_cb.predict_proba(outer_V)[:, 1]
-    outer_rank_y, outer_rank_scores, outer_ranker_training = fit_catboost_ranker(
-        train, outer_validation
-    )
-    if not np.array_equal(outer_y, outer_validation_y) or not np.array_equal(outer_rank_y, outer_validation_y):
-        raise RuntimeError("OUTER_LABEL_ALIGNMENT_FAILURE")
+    # The outer-validation partition was already opened once in an earlier
+    # exploratory diagnostic before the inner gates passed. Do not reuse it
+    # for this calibrated candidate. The final holdout remains fully locked.
+    outer_validation_once = {
+        "evaluated": False,
+        "reason": "OUTER_VALIDATION_PREVIOUSLY_CONSUMED_IN_DIAGNOSTIC_RUN_AND_NOT_REUSED",
+        "holdout_opened": False,
+        "holdout_scored": False,
+        "promotion_allowed": False,
+    }
 
     report = {
         "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_LOGISTIC_INNER_ONLY_V3",
@@ -733,19 +724,7 @@ def main():
             "logistic": metrics(all_y, all_logistic),
             "catboost_classifier": metrics(all_y, all_catboost),
         },
-        "outer_validation_once": {
-            "rows": len(outer_validation),
-            "logistic": metrics(outer_y, outer_lp),
-            "catboost_classifier": metrics(outer_y, outer_cp),
-            "logistic_pairwise": pairwise_metrics(outer_validation, outer_logistic_rank_logits),
-            "catboost_classifier_pairwise": pairwise_metrics(
-                outer_validation,
-                np.log(np.clip(outer_cp, 1e-9, 1 - 1e-9) / np.clip(1 - outer_cp, 1e-9, 1))
-            ),
-            "catboost_ranker_pairwise": pairwise_metrics(outer_validation, outer_rank_scores),
-            "catboost_ranker_training": outer_ranker_training,
-            "used_for_selection": False,
-        },
+        "outer_validation_once": outer_validation_once,
         "decision": {
             "catboost_predictive_candidate": all(item["ranker_pairwise_gates_passed"] for item in fold_reports),
             "all_three_folds_ranker_pass_pairwise_accuracy_and_log_loss": all(
@@ -767,7 +746,8 @@ def main():
             "Ranker training pairs are constructed only from each fold's training rows using realized return after 30 bps cost, a 0.50 percentage-point gap, and at most 4 return-extreme pairs per 15-minute decision group.",
             "Validation pair construction is used only to score out-of-sample predictions. Validation rows do not train the classifier/ranker or select parameters.",
             "The untouched 20% holdout partition was not read, scored, tuned or used.",
-            "Outer validation was scored once after configuration freeze and is descriptive only.",
+            "Outer validation was already opened once in an earlier exploratory diagnostic and is deliberately not reused for this calibrated candidate.",
+            "The untouched 20% holdout partition remains locked and was not scored.",
             "This report does not claim profitable execution. Paired PnL bootstrap, at least 55% win rate, positive net PnL, and maximum 8% drawdown remain mandatory.",
         ],
     }
