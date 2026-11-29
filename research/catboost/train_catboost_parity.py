@@ -1,31 +1,58 @@
 #!/usr/bin/env python3
-"""Build224 CatBoost challenger; outer holdout is deliberately never read/scored."""
+"""Build224 CatBoost challenger with the project's exact purged Logistic reference.
+
+Outer holdout values are never read, scored, or used for selection.
+"""
 from __future__ import annotations
-import argparse, hashlib, json, math, os, platform, sys
-from datetime import datetime, timezone
+import argparse
+import hashlib
+import json
+import math
+import os
+import platform
+import subprocess
 from pathlib import Path
 
 import numpy as np
 import sklearn
 from catboost import CatBoostClassifier
-from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
 
 EXPECTED_SHA = "f9923205db04e0356b0df078c138b8862987b42bbf81b7e329d29179392f8a77"
 EXPECTED_ROWS = 32300
 DAY_MS = 86_400_000
-COST_PCT = 0.30  # 30 bps round trip, expressed in percentage points
+RANKING_BUCKET_MS = 15 * 60_000
 SEED = 22429
+LOGISTIC_GRID = [
+    {"l2": 0.001, "learning_rate": 0.01},
+    {"l2": 0.01, "learning_rate": 0.01},
+    {"l2": 0.1, "learning_rate": 0.01},
+    {"l2": 1.0, "learning_rate": 0.01},
+    {"l2": 0.001, "learning_rate": 0.03},
+    {"l2": 0.01, "learning_rate": 0.03},
+    {"l2": 0.1, "learning_rate": 0.03},
+    {"l2": 1.0, "learning_rate": 0.03},
+]
+LOGISTIC_FOLD_POLICY = {
+    "fold_count": 5,
+    "initial_training_fraction": 0.32,
+    "validation_fraction": 0.12,
+    "purge_ms": DAY_MS,
+    "minimum_training_rows": 100,
+    "minimum_validation_rows": 50,
+    "minimum_class_count": 5,
+    "hyperparameter_selection_folds": 3,
+    "max_epochs": 160,
+    "selection_metric": "LOWEST_UNWEIGHTED_MEAN_FOLD_RAW_BRIER_WITH_LOG_LOSS_TIE_BREAK",
+    "solver": "FULL_BATCH_GRADIENT_DESCENT",
+    "normalization": "PER_FOLD_Z_SCORE_FIT_ON_FOLD_TRAINING_ROWS_ONLY",
+    "class_weighting": "NONE_UNWEIGHTED_PROPER_PROBABILITY_OBJECTIVE",
+}
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 def load_rows(path: Path):
-    # Use the exact Node contract implementation; Python JSON serialization
-    # is not byte-compatible with JSON.stringify for every numeric edge case.
     raw = path.read_bytes()
     raw_digest = sha256(raw)
     try:
@@ -35,9 +62,8 @@ def load_rows(path: Path):
     if payload.get("schema") != "RADARX_BUILD224_BINANCE_SPOT_4H_FIRST_TOUCH_DATASET_V2":
         raise RuntimeError("DATASET_SCHEMA_MISMATCH")
     verifier = Path(__file__).with_name("verify_cohort.mjs")
-    import subprocess
     try:
-        checked = subprocess.run(
+        subprocess.run(
             ["node", str(verifier), str(path), EXPECTED_SHA],
             check=True, capture_output=True, text=True, timeout=180
         )
@@ -46,131 +72,439 @@ def load_rows(path: Path):
         raise RuntimeError("CANONICAL_COHORT_VERIFICATION_FAILED:" + detail) from exc
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("CANONICAL_COHORT_VERIFICATION_TIMEOUT") from exc
-    rows = payload["rows"]
+    rows = payload.get("rows")
+    if not isinstance(rows, list) or len(rows) != EXPECTED_ROWS:
+        raise RuntimeError(f"ROW_COUNT_MISMATCH:{len(rows) if isinstance(rows, list) else 'invalid'}")
+    # Mirror validateFourHourRows' deterministic order.
+    rows = sorted(rows, key=lambda r: (int(r["at"]), str(r.get("symbol", "")), str(r.get("id", ""))))
     return rows, EXPECTED_SHA, raw_digest
 
 def vector(row):
     seq = row.get("temporal_sequence")
     if not isinstance(seq, list) or len(seq) != 24:
         raise RuntimeError("TEMPORAL_SEQUENCE_SHAPE_INVALID:" + str(row.get("id")))
-    out=[]
+    out = []
     for step in seq:
         if not isinstance(step, list) or len(step) != 29:
             raise RuntimeError("TEMPORAL_CHANNEL_WIDTH_INVALID:" + str(row.get("id")))
-        for v in step:
-            if v is None:
-                out.append(np.nan)
-            elif isinstance(v, (int,float)) and math.isfinite(float(v)):
-                out.append(float(v))
-            else:
-                raise RuntimeError("TEMPORAL_FEATURE_INVALID:" + str(row.get("id")))
+        for value in step:
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(float(value)):
+                # The project's temporal Logistic reference rejects non-finite
+                # features; do not silently impute and change its contract.
+                raise RuntimeError("TEMPORAL_FEATURE_NON_FINITE:" + str(row.get("id")))
+            out.append(float(value))
     return out
 
 def split_outer(rows):
-    days=sorted({(int(r["at"])//DAY_MS)*DAY_MS for r in rows})
-    if len(days)<8: raise RuntimeError("INSUFFICIENT_UTC_DAYS")
-    a=int(len(days)*.60); b=int(len(days)*.80)
-    train_days=set(days[:a]); val_days=set(days[a+1:b]); hold_days=set(days[b+1:])
-    purge=set(days[a:a+1]+days[b:b+1])
-    train=[r for r in rows if (int(r["at"])//DAY_MS)*DAY_MS in train_days]
-    val=[r for r in rows if (int(r["at"])//DAY_MS)*DAY_MS in val_days]
-    # Do not materialize, inspect, or score holdout rows.
-    if not train or not val or not hold_days or not purge: raise RuntimeError("EMPTY_PURGED_PARTITION")
-    if max(int(r["at"]) for r in train) >= min(int(r["at"]) for r in val)-DAY_MS:
-        raise RuntimeError("PURGE_BOUNDARY_FAILURE")
-    return train,val,{"total_days":len(days),"train_days":len(train_days),
-      "validation_days":len(val_days),"purged_days":len(purge),"holdout_days":len(hold_days)}
+    days = sorted({(int(r["at"]) // DAY_MS) * DAY_MS for r in rows})
+    if len(days) < 8:
+        raise RuntimeError("INSUFFICIENT_UTC_DAYS")
+    train_end = int(len(days) * 0.60)
+    validation_end = int(len(days) * 0.80)
+    train_days = set(days[:train_end])
+    validation_days = set(days[train_end + 1:validation_end])
+    # Only day boundaries are read for the sealed partition. Holdout row
+    # features, labels and returns are never materialized or scored.
+    holdout_day_count = len(days[validation_end + 1:])
+    purge_days = days[train_end:train_end + 1] + days[validation_end:validation_end + 1]
+    train = [r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in train_days]
+    validation = [r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in validation_days]
+    if not train or not validation or holdout_day_count < 1 or len(purge_days) != 2:
+        raise RuntimeError("EMPTY_PURGED_PARTITION")
+    if max(int(r["resolved_at"]) for r in train) >= min(int(r["at"]) for r in validation):
+        raise RuntimeError("OUTER_TRAIN_LABEL_MATURITY_FAILURE")
+    if min(int(r["at"]) for r in validation) - max(int(r["at"]) for r in train) < DAY_MS:
+        raise RuntimeError("OUTER_PURGE_BOUNDARY_FAILURE")
+    return train, validation, {
+        "total_days": len(days),
+        "train_days": len(train_days),
+        "validation_days": len(validation_days),
+        "purged_days": len(purge_days),
+        "holdout_days": holdout_day_count,
+    }
 
-def inner_folds(rows, count=3):
-    days=sorted({(int(r["at"])//DAY_MS)*DAY_MS for r in rows})
-    # Three expanding-window folds, each separated from validation by one full UTC day.
-    folds=[]
-    n=len(days)
-    for k in range(count):
-        val_start=max(1, int(n*(0.55+0.12*k)))
-        val_end=min(n, int(n*(0.70+0.12*k)))
-        if val_start>=n or val_end<=val_start: continue
-        train_days=set(days[:max(1,val_start-1)])
-        val_days=set(days[val_start:val_end])
-        tr=[r for r in rows if (int(r["at"])//DAY_MS)*DAY_MS in train_days]
-        va=[r for r in rows if (int(r["at"])//DAY_MS)*DAY_MS in val_days]
-        if len(tr)<100 or len(va)<50: continue
-        if max(int(r["at"]) for r in tr)>=min(int(r["at"]) for r in va)-DAY_MS:
-            raise RuntimeError("INNER_PURGE_BOUNDARY_FAILURE")
-        folds.append((tr,va))
-    if len(folds)!=3: raise RuntimeError(f"EXPECTED_THREE_INNER_FOLDS_GOT_{len(folds)}")
+def build_project_logistic_folds(rows):
+    """Faithful port of buildPurgedExpandingLogisticFolds() defaults."""
+    days = sorted({(int(r["at"]) // DAY_MS) * DAY_MS for r in rows})
+    folds = []
+    for fold_index in range(LOGISTIC_FOLD_POLICY["fold_count"]):
+        start_fraction = LOGISTIC_FOLD_POLICY["initial_training_fraction"] + fold_index * LOGISTIC_FOLD_POLICY["validation_fraction"]
+        end_fraction = start_fraction + LOGISTIC_FOLD_POLICY["validation_fraction"]
+        start_index = math.floor(len(days) * start_fraction)
+        end_index = min(len(days), math.floor(len(days) * end_fraction))
+        if start_index < 2 or end_index <= start_index:
+            raise RuntimeError(f"LOGISTIC_FOLD_BOUNDARY_INVALID:{fold_index + 1}")
+        validation_start = days[start_index]
+        validation_end = days[end_index] if end_index < len(days) else days[-1] + DAY_MS
+        purge_start = validation_start - DAY_MS
+        train = [r for r in rows if int(r["at"]) < purge_start]
+        validation = [r for r in rows if validation_start <= int(r["at"]) < validation_end]
+        purged = [r for r in rows if purge_start <= int(r["at"]) < validation_start]
+        train_ids = {str(r["id"]) for r in train}
+        validation_ids = {str(r["id"]) for r in validation}
+        if train_ids & validation_ids or train_ids & {str(r["id"]) for r in purged} or validation_ids & {str(r["id"]) for r in purged}:
+            raise RuntimeError(f"LOGISTIC_FOLD_IDENTITY_OVERLAP:{fold_index + 1}")
+        train_pos = sum(int(r["target"]) for r in train)
+        validation_pos = sum(int(r["target"]) for r in validation)
+        support_ok = (
+            len(train) >= LOGISTIC_FOLD_POLICY["minimum_training_rows"]
+            and len(validation) >= LOGISTIC_FOLD_POLICY["minimum_validation_rows"]
+            and min(train_pos, len(train) - train_pos) >= LOGISTIC_FOLD_POLICY["minimum_class_count"]
+            and min(validation_pos, len(validation) - validation_pos) >= LOGISTIC_FOLD_POLICY["minimum_class_count"]
+        )
+        if not support_ok:
+            raise RuntimeError(f"LOGISTIC_FOLD_CLASS_SUPPORT_FAILED:{fold_index + 1}")
+        max_train_resolved = max(int(r["resolved_at"]) for r in train)
+        max_train_at = max(int(r["at"]) for r in train)
+        if max_train_resolved >= validation_start or validation_start - max_train_at < DAY_MS:
+            raise RuntimeError(f"LOGISTIC_FOLD_PURGE_OR_MATURITY_FAILED:{fold_index + 1}")
+        folds.append({
+            "fold": fold_index + 1,
+            "train": train,
+            "validation": validation,
+            "purge_rows": len(purged),
+            "training_period": {"start_at": min(int(r["at"]) for r in train), "end_at": max_train_at},
+            "validation_period": {"start_at": min(int(r["at"]) for r in validation), "end_at": max(int(r["at"]) for r in validation)},
+            "purge_period": {"start_at": purge_start, "end_at": validation_start - 1},
+            "training_support": {"rows": len(train), "positive": train_pos, "negative": len(train) - train_pos},
+            "validation_support": {"rows": len(validation), "positive": validation_pos, "negative": len(validation) - validation_pos},
+            "maximum_training_label_resolved_at": max_train_resolved,
+            "validation_start_at": validation_start,
+            "validation_end_exclusive_at": validation_end,
+        })
+    # Match the JS policy: three early tuning folds, two later calibration
+    # folds. All five are purged and have non-overlapping validation periods.
+    for left, right in zip(folds, folds[1:]):
+        if max(int(r["at"]) for r in left["validation"]) >= min(int(r["at"]) for r in right["validation"]):
+            raise RuntimeError("LOGISTIC_VALIDATION_WINDOWS_OVERLAP")
     return folds
 
 def xy(rows):
-    X=np.asarray([vector(r) for r in rows],dtype=np.float32)
-    y=np.asarray([1 if r.get("outcome")=="UP" else 0 for r in rows],dtype=np.int8)
-    if len(np.unique(y))!=2: raise RuntimeError("SINGLE_CLASS_PARTITION")
-    return X,y
+    X = np.asarray([vector(r) for r in rows], dtype=np.float64)
+    y = np.asarray([int(r["target"]) for r in rows], dtype=np.int8)
+    if X.shape != (len(rows), 696) or len(np.unique(y)) != 2:
+        raise RuntimeError("FEATURE_MATRIX_OR_CLASS_SUPPORT_INVALID")
+    return X, y
 
-def metrics(y,p):
-    p=np.clip(np.asarray(p,dtype=float),1e-7,1-1e-7)
-    return {"brier":float(brier_score_loss(y,p)),
-      "log_loss":float(log_loss(y,p,labels=[0,1])),
-      "roc_auc":float(roc_auc_score(y,p)),
-      "average_precision":float(average_precision_score(y,p))}
+def metrics(y, probabilities):
+    p = np.clip(np.asarray(probabilities, dtype=np.float64), 1e-7, 1 - 1e-7)
+    y = np.asarray(y, dtype=np.int8)
+    return {
+        "brier": float(brier_score_loss(y, p)),
+        "log_loss": float(log_loss(y, p, labels=[0, 1])),
+        "roc_auc": float(roc_auc_score(y, p)),
+        "average_precision": float(average_precision_score(y, p)),
+    }
 
-def fit_pair(train_rows, valid_rows):
-    X,y=xy(train_rows); V,vy=xy(valid_rows)
-    logistic=make_pipeline(SimpleImputer(strategy="median",add_indicator=True),
-      StandardScaler(),LogisticRegression(C=0.1,max_iter=2000,random_state=SEED))
-    logistic.fit(X,y); lp=logistic.predict_proba(V)[:,1]
-    cb=CatBoostClassifier(iterations=500,depth=6,learning_rate=.035,
-      loss_function="Logloss",eval_metric="Logloss",l2_leaf_reg=5,
-      random_seed=SEED,verbose=False,allow_writing_files=False,
-      thread_count=max(1,min(4,os.cpu_count() or 1)))
-    # Fixed iteration budget: the scored validation fold is never used for early stopping.
-    cb.fit(X,y,verbose=False)
-    cp=cb.predict_proba(V)[:,1]
-    return vy,lp,cp
+def pairwise_metrics(rows, probabilities):
+    if len(rows) != len(probabilities):
+        raise RuntimeError("PAIRWISE_SCORE_ROW_COUNT_MISMATCH")
+    groups = {}
+    scores = np.asarray(probabilities, dtype=np.float64)
+    for index, row in enumerate(rows):
+        key = int(row["at"]) // RANKING_BUCKET_MS
+        groups.setdefault(key, []).append((int(row["target"]), float(scores[index])))
+    pair_differences = []
+    for items in groups.values():
+        positive = [score for label, score in items if label == 1]
+        negative = [score for label, score in items if label == 0]
+        if positive and negative:
+            for pos in positive:
+                for neg in negative:
+                    pair_differences.append(pos - neg)
+    if not pair_differences:
+        return {"decision_groups": sum(len(v) >= 2 for v in groups.values()), "pair_count": 0,
+                "pairwise_accuracy": None, "pairwise_log_loss": None}
+    diff = np.asarray(pair_differences, dtype=np.float64)
+    accuracy = np.mean((diff > 0).astype(float) + 0.5 * (diff == 0).astype(float))
+    # Stable softplus(-difference), averaged across all within-timestamp
+    # positive/negative pairs. Lower is better.
+    pair_loss = np.maximum(-diff, 0) + np.log1p(np.exp(-np.abs(diff)))
+    return {
+        "decision_groups": sum(1 for values in groups.values()
+                               if any(x[0] == 1 for x in values) and any(x[0] == 0 for x in values)),
+        "pair_count": int(diff.size),
+        "pairwise_accuracy": float(accuracy),
+        "pairwise_log_loss": float(np.mean(pair_loss)),
+    }
+
+def fit_project_logistic(train_rows, valid_rows, config):
+    """Port of fitStandardizer + fitLogisticWeights in temporal-logistic-baseline.mjs."""
+    X, y = xy(train_rows)
+    V, vy = xy(valid_rows)
+    means = X.mean(axis=0)
+    scales = X.std(axis=0, ddof=0)
+    scales = np.where(scales > 1e-8, scales, 1.0)
+    Xs = (X - means) / scales
+    Vs = (V - means) / scales
+    positives = int(y.sum())
+    prior = min(1 - 1e-6, max(1e-6, (positives + 1) / (len(y) + 2)))
+    bias = math.log(prior / (1 - prior))
+    weights = np.zeros(Xs.shape[1], dtype=np.float64)
+    learning_rate = float(config["learning_rate"])
+    l2 = float(config["l2"])
+    epochs = 0
+    gradient_norm = None
+    for epoch in range(LOGISTIC_FOLD_POLICY["max_epochs"]):
+        logits = np.clip(Xs @ weights + bias, -35.0, 35.0)
+        probabilities = 1.0 / (1.0 + np.exp(-logits))
+        residual = probabilities - y
+        bias_gradient = float(residual.mean())
+        gradient = (Xs.T @ residual) / len(y) + l2 * weights
+        gradient_norm = float(np.sqrt(bias_gradient * bias_gradient + np.dot(gradient, gradient)))
+        if not math.isfinite(gradient_norm) or not math.isfinite(bias_gradient):
+            raise RuntimeError("PROJECT_LOGISTIC_NON_FINITE_GRADIENT")
+        if gradient_norm < 1e-7:
+            break
+        bias -= learning_rate * bias_gradient
+        weights -= learning_rate * gradient
+        epochs = epoch + 1
+    final_train_logits = np.clip(Xs @ weights + bias, -35.0, 35.0)
+    final_train_prob = np.clip(1.0 / (1.0 + np.exp(-final_train_logits)), 1e-12, 1 - 1e-12)
+    objective = float(-np.mean(y * np.log(final_train_prob) + (1 - y) * np.log(1 - final_train_prob))
+                      + 0.5 * l2 * np.dot(weights, weights))
+    valid_logits = np.clip(Vs @ weights + bias, -35.0, 35.0)
+    valid_prob = np.clip(1.0 / (1.0 + np.exp(-valid_logits)), 1e-6, 1 - 1e-6)
+    fit = {
+        "l2": l2, "learning_rate": learning_rate, "epochs": epochs,
+        "max_epochs": LOGISTIC_FOLD_POLICY["max_epochs"], "objective": objective,
+        "gradient_norm": gradient_norm, "training_rows": len(y),
+        "training_positive": positives, "training_negative": len(y) - positives,
+        "solver": "FULL_BATCH_GRADIENT_DESCENT",
+        "class_weighting": "NONE_UNWEIGHTED_PROPER_PROBABILITY_OBJECTIVE",
+    }
+    return vy, valid_prob, fit
+
+def fit_catboost(train_rows, valid_rows):
+    X, y = xy(train_rows)
+    V, vy = xy(valid_rows)
+    model = CatBoostClassifier(
+        iterations=500, depth=6, learning_rate=0.035,
+        loss_function="Logloss", eval_metric="Logloss", l2_leaf_reg=5,
+        random_seed=SEED, verbose=False, allow_writing_files=False,
+        thread_count=max(1, min(4, os.cpu_count() or 1)),
+    )
+    # Fixed iteration budget; validation fold is not used for early stopping.
+    model.fit(X, y, verbose=False)
+    probabilities = model.predict_proba(V)[:, 1]
+    return vy, probabilities
+
+def fit_full_project_logistic(train_rows, score_rows, config):
+    """Refit selected official Logistic config on all outer-training rows."""
+    X, y = xy(train_rows)
+    V, vy = xy(score_rows)
+    means = X.mean(axis=0)
+    scales = X.std(axis=0, ddof=0)
+    scales = np.where(scales > 1e-8, scales, 1.0)
+    Xs = (X - means) / scales
+    Vs = (V - means) / scales
+    positives = int(y.sum())
+    prior = min(1 - 1e-6, max(1e-6, (positives + 1) / (len(y) + 2)))
+    bias = math.log(prior / (1 - prior))
+    weights = np.zeros(Xs.shape[1], dtype=np.float64)
+    learning_rate = float(config["learning_rate"])
+    l2 = float(config["l2"])
+    for _ in range(LOGISTIC_FOLD_POLICY["max_epochs"]):
+        logits = np.clip(Xs @ weights + bias, -35.0, 35.0)
+        probabilities = 1.0 / (1.0 + np.exp(-logits))
+        residual = probabilities - y
+        bias_gradient = float(residual.mean())
+        gradient = (Xs.T @ residual) / len(y) + l2 * weights
+        norm = float(np.sqrt(bias_gradient * bias_gradient + np.dot(gradient, gradient)))
+        if norm < 1e-7:
+            break
+        bias -= learning_rate * bias_gradient
+        weights -= learning_rate * gradient
+    score_logits = np.clip(Vs @ weights + bias, -35.0, 35.0)
+    score_probabilities = np.clip(1.0 / (1.0 + np.exp(-score_logits)), 1e-6, 1 - 1e-6)
+    return vy, score_probabilities
 
 def main():
-    ap=argparse.ArgumentParser()
-    ap.add_argument("--input",required=True); ap.add_argument("--output",required=True)
-    ap.add_argument("--source-sha",required=True)
-    args=ap.parse_args()
-    if len(args.source_sha)!=40: raise RuntimeError("SOURCE_COMMIT_SHA_INVALID")
-    rows,digest,raw_digest=load_rows(Path(args.input))
-    train,outer_val,partition=split_outer(rows)
-    folds=inner_folds(train)
-    fold_reports=[]; oof_y=[]; oof_cb=[]; oof_log=[]
-    for i,(tr,va) in enumerate(folds,1):
-        y,lp,cp=fit_pair(tr,va)
-        fold_reports.append({"fold":i,"train_rows":len(tr),"validation_rows":len(va),
-          "logistic":metrics(y,lp),"catboost":metrics(y,cp)})
-        oof_y.extend(y.tolist()); oof_cb.extend(cp.tolist()); oof_log.extend(lp.tolist())
-    # Outer validation is evaluated once after all model settings are fixed.
-    y,lp,cp=fit_pair(train,outer_val)
-    report={"schema":"RADARX_BUILD224_CATBOOST_LOGISTIC_INNER_ONLY_V1",
-      "status":"METRICS_ONLY_NO_PROMOTION",
-      "integrity":{"dataset_sha256":digest,"raw_file_sha256":raw_digest,"row_count":len(rows),
-        "source_commit_sha":args.source_sha,"feature_schema":"24X29_ROW_MAJOR_696",
-        "holdout_opened":False,"holdout_scored":False},
-      "runtime":{"python":platform.python_version(),"numpy":np.__version__,
-        "scikit_learn":sklearn.__version__},
-      "partition":partition,
-      "comparator_id":"SKLEARN_LOGISTIC_RESEARCH_REIMPLEMENTATION_NOT_YET_BITWISE_PARITY_WITH_PROJECT_TEMPORAL_LOGISTIC",
-      "inner_fold_count":len(fold_reports),
-      "inner_folds":fold_reports,
-      "inner_oof":{"logistic":metrics(oof_y,oof_log),"catboost":metrics(oof_y,oof_cb)},
-      "outer_validation_once":{"rows":len(outer_val),"logistic":metrics(y,lp),
-        "catboost":metrics(y,cp)},
-      "decision":{"catboost_predictive_candidate":
-        all(f["catboost"]["brier"]<f["logistic"]["brier"] and
-            f["catboost"]["log_loss"]<f["logistic"]["log_loss"] for f in fold_reports),
-        "trading_profitability_proven":False,
-        "paired_bootstrap_completed":False,
-        "promotion_allowed":False},
-      "notes":["No holdout rows or metrics were accessed.",
-        "Logistic comparator is an independent sklearn refit on the same 696 features and fold rows; exact parity with the project temporal-logistic implementation is not yet established.",
-        "This first implementation compares predictive metrics only.",
-        "Trading PnL, win rate, drawdown and paired bootstrap remain mandatory before any claim of profitability."]}
-    Path(args.output).parent.mkdir(parents=True,exist_ok=True)
-    Path(args.output).write_text(json.dumps(report,indent=2)+"\n")
-    print(json.dumps({"status":report["status"],"inner_folds":len(fold_reports),
-      "outer_validation_rows":len(outer_val),"report":args.output}))
-if __name__=="__main__": main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--source-sha", required=True)
+    args = parser.parse_args()
+    if len(args.source_sha) != 40:
+        raise RuntimeError("SOURCE_COMMIT_SHA_INVALID")
+    rows, digest, raw_digest = load_rows(Path(args.input))
+    train, outer_validation, partition = split_outer(rows)
+    folds = build_project_logistic_folds(train)
+
+    # Match the project's tuned Logistic selection: eight fixed candidates,
+    # three early purged folds, raw Brier primary and raw Log-Loss tie-break.
+    candidate_reports = []
+    candidate_predictions = {}
+    for candidate_index, config in enumerate(LOGISTIC_GRID, 1):
+        fold_results = []
+        cached_predictions = []
+        for fold in folds[:LOGISTIC_FOLD_POLICY["hyperparameter_selection_folds"]]:
+            y, p, fit = fit_project_logistic(fold["train"], fold["validation"], config)
+            fold_results.append({
+                "fold": fold["fold"],
+                "train_rows": len(fold["train"]),
+                "validation_rows": len(fold["validation"]),
+                "metrics": metrics(y, p),
+                "pairwise": pairwise_metrics(fold["validation"], np.log(np.clip(p, 1e-9, 1 - 1e-9) /
+                                                                      np.clip(1 - p, 1e-9, 1))),
+                "fit": fit,
+            })
+            cached_predictions.append((y, p))
+        candidate_reports.append({
+            "candidate_index": candidate_index,
+            "l2": config["l2"],
+            "learning_rate": config["learning_rate"],
+            "mean_fold_brier": float(np.mean([x["metrics"]["brier"] for x in fold_results])),
+            "sd_fold_brier": float(np.std([x["metrics"]["brier"] for x in fold_results])),
+            "mean_fold_log_loss": float(np.mean([x["metrics"]["log_loss"] for x in fold_results])),
+            "folds": fold_results,
+        })
+        candidate_predictions[candidate_index] = cached_predictions
+
+    candidate_reports.sort(key=lambda item: (
+        item["mean_fold_brier"], item["mean_fold_log_loss"],
+        -item["l2"], item["learning_rate"], item["candidate_index"]
+    ))
+    selected = candidate_reports[0]
+    selected_index = selected["candidate_index"]
+    selected_config = {"l2": selected["l2"], "learning_rate": selected["learning_rate"],
+                       "candidate_index": selected_index}
+    logistic_fold_reports = selected["folds"]
+
+    fold_reports = []
+    all_y = []
+    all_logistic = []
+    all_catboost = []
+    for fold, logistic_result in zip(folds[:3], logistic_fold_reports):
+        y, cp = fit_catboost(fold["train"], fold["validation"])
+        if not np.array_equal(y, np.asarray([int(r["target"]) for r in fold["validation"]], dtype=np.int8)):
+            raise RuntimeError("CATBOOST_LABEL_ALIGNMENT_FAILURE")
+        lp = candidate_predictions[selected_index][fold["fold"] - 1][1]
+        logistic_pair = pairwise_metrics(fold["validation"], np.log(np.clip(lp, 1e-9, 1 - 1e-9) /
+                                                                     np.clip(1 - lp, 1e-9, 1)))
+        catboost_pair = pairwise_metrics(fold["validation"], np.log(np.clip(cp, 1e-9, 1 - 1e-9) /
+                                                                      np.clip(1 - cp, 1e-9, 1)))
+        gates = {
+            "brier_better": metrics(y, cp)["brier"] < logistic_result["metrics"]["brier"],
+            "log_loss_better": metrics(y, cp)["log_loss"] < logistic_result["metrics"]["log_loss"],
+            "pairwise_accuracy_better": (
+                catboost_pair["pairwise_accuracy"] is not None and logistic_pair["pairwise_accuracy"] is not None
+                and catboost_pair["pairwise_accuracy"] > logistic_pair["pairwise_accuracy"]
+            ),
+            "pairwise_log_loss_better": (
+                catboost_pair["pairwise_log_loss"] is not None and logistic_pair["pairwise_log_loss"] is not None
+                and catboost_pair["pairwise_log_loss"] < logistic_pair["pairwise_log_loss"]
+            ),
+        }
+        fold_reports.append({
+            "fold": fold["fold"],
+            "train_rows": len(fold["train"]),
+            "validation_rows": len(fold["validation"]),
+            "purge_rows": fold["purge_rows"],
+            "training_period": fold["training_period"],
+            "validation_period": fold["validation_period"],
+            "logistic": logistic_result["metrics"],
+            "catboost": metrics(y, cp),
+            "logistic_pairwise": logistic_pair,
+            "catboost_pairwise": catboost_pair,
+            "gates": {key: "PASS" if value else "FAIL" for key, value in gates.items()},
+            "all_fold_gates_passed": all(gates.values()),
+        })
+        all_y.extend(y.tolist())
+        all_logistic.extend(lp.tolist())
+        all_catboost.extend(cp.tolist())
+
+    # Refit the same selected official Logistic configuration and fixed
+    # CatBoost specification on all outer-training rows; score outer validation
+    # exactly once. This diagnostic is not used for tuning or promotion.
+    outer_y, outer_lp = fit_full_project_logistic(train, outer_validation, selected_config)
+    outer_cb = CatBoostClassifier(
+        iterations=500, depth=6, learning_rate=0.035,
+        loss_function="Logloss", eval_metric="Logloss", l2_leaf_reg=5,
+        random_seed=SEED, verbose=False, allow_writing_files=False,
+        thread_count=max(1, min(4, os.cpu_count() or 1)),
+    )
+    outer_X, outer_train_y = xy(train)
+    outer_V, outer_validation_y = xy(outer_validation)
+    outer_cb.fit(outer_X, outer_train_y, verbose=False)
+    outer_cp = outer_cb.predict_proba(outer_V)[:, 1]
+    if not np.array_equal(outer_y, outer_validation_y):
+        raise RuntimeError("OUTER_LABEL_ALIGNMENT_FAILURE")
+
+    report = {
+        "schema": "RADARX_BUILD224_CATBOOST_LOGISTIC_INNER_ONLY_V2",
+        "status": "METRICS_ONLY_NO_PROMOTION",
+        "integrity": {
+            "dataset_sha256": digest,
+            "raw_file_sha256": raw_digest,
+            "row_count": len(rows),
+            "source_commit_sha": args.source_sha,
+            "feature_schema": "24X29_ROW_MAJOR_696",
+            "holdout_opened": False,
+            "holdout_scored": False,
+        },
+        "runtime": {
+            "python": platform.python_version(),
+            "numpy": np.__version__,
+            "scikit_learn": sklearn.__version__,
+        },
+        "partition": partition,
+        "comparator_id": "PROJECT_TEMPORAL_LOGISTIC_BASELINE_FULL_BATCH_GD_TUNED_8_CONFIGS_5_PURGED_FOLDS_V1",
+        "logistic_policy": {
+            **LOGISTIC_FOLD_POLICY,
+            "candidate_grid": LOGISTIC_GRID,
+            "selected_configuration": selected_config,
+            "candidate_selection_results": [
+                {key: candidate[key] for key in ("candidate_index", "l2", "learning_rate",
+                                                  "mean_fold_brier", "sd_fold_brier", "mean_fold_log_loss")}
+                for candidate in candidate_reports
+            ],
+        },
+        "inner_fold_count": len(fold_reports),
+        "inner_folds": fold_reports,
+        "inner_oof": {
+            "logistic": metrics(all_y, all_logistic),
+            "catboost": metrics(all_y, all_catboost),
+        },
+        "outer_validation_once": {
+            "rows": len(outer_validation),
+            "logistic": metrics(outer_y, outer_lp),
+            "catboost": metrics(outer_y, outer_cp),
+            "logistic_pairwise": pairwise_metrics(outer_validation, np.log(np.clip(outer_lp, 1e-9, 1 - 1e-9) /
+                                                                            np.clip(1 - outer_lp, 1e-9, 1))),
+            "catboost_pairwise": pairwise_metrics(outer_validation, np.log(np.clip(outer_cp, 1e-9, 1 - 1e-9) /
+                                                                             np.clip(1 - outer_cp, 1e-9, 1))),
+            "used_for_selection": False,
+        },
+        "decision": {
+            "catboost_predictive_candidate": all(item["all_fold_gates_passed"] for item in fold_reports),
+            "all_three_folds_pass_pairwise_accuracy_and_log_loss": all(
+                item["gates"]["pairwise_accuracy_better"] == "PASS"
+                and item["gates"]["pairwise_log_loss_better"] == "PASS"
+                for item in fold_reports
+            ),
+            "trading_profitability_proven": False,
+            "paired_bootstrap_completed": False,
+            "promotion_allowed": False,
+        },
+        "notes": [
+            "The cohort digest is recomputed by the project's canonical Node.js SHA contract; raw-file SHA is reported separately.",
+            "The Logistic challenger uses the project's temporal Logistic full-batch GD, z-score fitting, 8-config grid, 3 early selection folds and 1-day purges.",
+            "CatBoost parameters were fixed before the fold comparison; the three validation folds do not control early stopping.",
+            "The untouched 20% holdout partition was not read, scored, tuned or used.",
+            "Outer validation was scored once after configuration freeze and is descriptive only.",
+            "This report compares predictive metrics only. It does not claim profitable execution.",
+            "Trading PnL, win rate, drawdown and paired bootstrap remain mandatory before promotion.",
+        ],
+    }
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.output).write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps({
+        "status": report["status"],
+        "inner_folds": len(fold_reports),
+        "all_three_folds_pass": report["decision"]["catboost_predictive_candidate"],
+        "outer_validation_rows": len(outer_validation),
+        "report": args.output,
+    }))
+if __name__ == "__main__":
+    main()
