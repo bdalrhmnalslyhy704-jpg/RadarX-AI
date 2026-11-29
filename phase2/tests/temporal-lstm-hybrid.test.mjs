@@ -55,10 +55,30 @@ import {
 import { topKRankingSignals,compareTcnLstmRankingExecutionMetrics,
   evaluateExternalExecutionRiskTopK } from '../core/neural-closure-contracts.mjs';
 import { fitHurdleReturnHead,fitHurdlePositiveReturnCalibration,predictHurdleExpectedNetReturn } from '../core/hurdle-return-head.mjs';
-import {createOrderedTemporalRankerArtifact,verifyOrderedTemporalRankerArtifact} from '../core/ordered-temporal-ranker-artifact.mjs';
+import {createOrderedTemporalRankerArtifact,verifyOrderedTemporalRankerArtifact,
+  compareOrderedTemporalRankerTuningCandidates} from '../core/ordered-temporal-ranker-artifact.mjs';
 
 const DAY=86400000;
 const BASE=1_780_000_000_000;
+
+test('artifact candidate ordering matches the ranker maximin dual-metric selector',()=>{
+  const accuracyLed={minimum_fold_pairwise_accuracy_improvement_pct:0.40,
+    minimum_fold_pairwise_log_loss_improvement:0.0025,
+    best_validation_pairwise_accuracy_improvement_pct:0.50,
+    best_validation_pairwise_log_loss_improvement:0.003,
+    minimum_fold_pairwise_accuracy_pct:65,best_validation_pairwise_accuracy_pct:66,
+    best_validation_pairwise_log_loss:0.4,parameter_count:116,l2:1,learning_rate:0.004,best_epoch:8};
+  const balanced={minimum_fold_pairwise_accuracy_improvement_pct:0.30,
+    minimum_fold_pairwise_log_loss_improvement:0.0036,
+    best_validation_pairwise_accuracy_improvement_pct:0.45,
+    best_validation_pairwise_log_loss_improvement:0.002,
+    minimum_fold_pairwise_accuracy_pct:64,best_validation_pairwise_accuracy_pct:65,
+    best_validation_pairwise_log_loss:0.401,parameter_count:87,l2:1.25,learning_rate:0.005,best_epoch:7};
+  assert.ok(tcnLstmDualMetricMarginScore(balanced)>
+    tcnLstmDualMetricMarginScore(accuracyLed));
+  assert.ok(compareOrderedTemporalRankerTuningCandidates(balanced,accuracyLed)<0,
+    'artifact verification must select the same maximin candidate as training');
+});
 
 test('hurdle return head learns feature-conditional class means without class reweighting',()=>{
   const features=[],returns=[];
