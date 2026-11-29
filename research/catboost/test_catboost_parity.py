@@ -8,6 +8,7 @@ from train_catboost_parity import (
     build_project_logistic_folds,
     fit_project_logistic,
     build_return_rank_pairs,
+    split_ranker_calibration_rows,
     pairwise_metrics,
 )
 
@@ -89,6 +90,26 @@ class CatBoostParityContractTests(unittest.TestCase):
                 rows[high]["realized_return_pct"] - rows[low]["realized_return_pct"],
                 0.50,
             )
+
+    def test_ranker_temperature_calibration_uses_disjoint_matured_training_block(self):
+        rows = synthetic_rows(days=80, rows_per_day=10)
+        fit_rows, calibration_rows, purged_rows = split_ranker_calibration_rows(rows)
+        fit_ids = {r["id"] for r in fit_rows}
+        calibration_ids = {r["id"] for r in calibration_rows}
+        purged_ids = {r["id"] for r in purged_rows}
+        self.assertFalse(fit_ids & calibration_ids)
+        self.assertFalse(fit_ids & purged_ids)
+        self.assertFalse(calibration_ids & purged_ids)
+        self.assertLess(
+            max(r["resolved_at"] for r in fit_rows),
+            min(r["at"] for r in calibration_rows),
+        )
+        self.assertGreaterEqual(
+            min(r["at"] for r in calibration_rows) - max(r["at"] for r in fit_rows),
+            DAY_MS,
+        )
+        self.assertTrue(calibration_rows)
+        self.assertTrue(purged_rows)
 
     def test_catboost_pairlogit_accepts_official_pair_pool(self):
         rows = [
