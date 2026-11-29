@@ -459,58 +459,102 @@ def fit_ranker_model(training_rows):
     }
 
 def fit_catboost_ranker(train_rows, valid_rows):
-    """Fit score temperature only on a disjoint matured block inside training."""
-    calibration_fit_rows, calibration_rows, calibration_purged_rows = (
-        split_ranker_calibration_rows(train_rows)
-    )
-    calibration_model, calibration_fit_metadata = fit_ranker_model(calibration_fit_rows)
-    calibration_X, _ = xy(calibration_rows)
-    calibration_raw = np.clip(
-        np.asarray(calibration_model.predict(calibration_X), dtype=np.float64),
-        -30.0, 30.0
-    )
-    raw_calibration_metrics = pairwise_metrics(calibration_rows, calibration_raw)
-    if raw_calibration_metrics["status"] != "AVAILABLE":
-        raise RuntimeError("RANKER_TRAIN_ONLY_CALIBRATION_PAIRS_UNAVAILABLE")
+    """Train PairLogit with purged, training-only early stopping."""
+    days = sorted({(int(row["at"]) // DAY_MS) * DAY_MS for row in train_rows})
+    if len(days) < 8:
+        raise RuntimeError("CATBOOST_RANKER_TRAINING_CHRONOLOGY_TOO_SHORT")
+    calibration_day_index = max(3, min(len(days) - 2, int(len(days) * 0.80)))
+    calibration_start = days[calibration_day_index]
+    fit_rows = [
+        row for row in train_rows
+        if int(row["at"]) < calibration_start - DAY_MS
+    ]
+    calibration_rows = [
+        row for row in train_rows
+        if int(row["at"]) >= calibration_start
+    ]
+    if not fit_rows or not calibration_rows:
+        raise RuntimeError("CATBOOST_RANKER_EARLY_STOP_SPLIT_EMPTY")
+    if max(int(row["resolved_at"]) for row in fit_rows) >= min(
+        int(row["at"]) for row in calibration_rows
+    ):
+        raise RuntimeError("CATBOOST_RANKER_EARLY_STOP_LABEL_MATURITY_FAILURE")
 
-    scale_trials = []
-    for scale in RANKER_SCORE_SCALE_GRID:
-        measured = pairwise_metrics(calibration_rows, calibration_raw * scale)
-        scale_trials.append({
-            "scale": scale,
-            "pairwise_accuracy_pct": measured["pairwise_accuracy_pct"],
-            "pairwise_log_loss": measured["pairwise_log_loss"],
-            "comparison_pairs": measured["comparison_pairs"],
-        })
-    selected_scale_trial = min(
-        scale_trials,
-        key=lambda item: (item["pairwise_log_loss"], -item["scale"])
-    )
-    selected_scale = float(selected_scale_trial["scale"])
-
-    # Refit on the complete outer-training partition; the score multiplier was
-    # selected exclusively on the disjoint, purged train-only calibration block.
-    final_model, final_fit_metadata = fit_ranker_model(train_rows)
+    X, _ = xy(fit_rows)
+    C, _ = xy(calibration_rows)
     V, vy = xy(valid_rows)
-    raw_scores = np.clip(
-        np.asarray(final_model.predict(V), dtype=np.float64), -30.0, 30.0
+
+    fit_group_ids, fit_pairs = build_return_rank_pairs(fit_rows)
+    calibration_group_ids, calibration_pairs = build_return_rank_pairs(calibration_rows)
+    if len(fit_pairs) < 20 or len(calibration_pairs) < 20:
+        raise RuntimeError(
+            "CATBOOST_RANKER_EARLY_STOP_PAIR_SUPPORT_INSUFFICIENT:"
+            f"{len(fit_pairs)}:{len(calibration_pairs)}"
+        )
+    fit_labels = np.asarray([
+        float(row["realized_return_pct"]) - 30.0 / 100.0
+        for row in fit_rows
+    ], dtype=np.float32)
+    calibration_labels = np.asarray([
+        float(row["realized_return_pct"]) - 30.0 / 100.0
+        for row in calibration_rows
+    ], dtype=np.float32)
+    fit_pool = Pool(
+        data=X, label=fit_labels, group_id=fit_group_ids, pairs=fit_pairs
     )
-    calibrated_scores = np.clip(raw_scores * selected_scale, -30.0, 30.0)
-    selected_calibration = pairwise_metrics(calibration_rows, calibration_raw * selected_scale)
-    return vy, calibrated_scores, {
-        **final_fit_metadata,
-        "score_scale_method": "TRAIN_ONLY_PURGED_PAIRWISE_LOGLOSS_CALIBRATION",
-        "score_scale_grid": RANKER_SCORE_SCALE_GRID,
-        "selected_score_scale": selected_scale,
-        "scale_selection_partition": "LATEST_DISJOINT_TRAIN_ONLY_BLOCK",
-        "calibration_fit_rows": len(calibration_fit_rows),
-        "calibration_purged_rows": len(calibration_purged_rows),
+    calibration_pool = Pool(
+        data=C, label=calibration_labels,
+        group_id=calibration_group_ids, pairs=calibration_pairs
+    )
+    model = CatBoostRanker(
+        iterations=700,
+        depth=6,
+        learning_rate=0.035,
+        loss_function="PairLogit",
+        eval_metric="PairLogit",
+        l2_leaf_reg=5,
+        random_seed=SEED,
+        verbose=False,
+        allow_writing_files=False,
+        thread_count=max(1, min(4, os.cpu_count() or 1)),
+    )
+    model.fit(
+        fit_pool,
+        eval_set=calibration_pool,
+        early_stopping_rounds=50,
+        use_best_model=True,
+        verbose=False,
+    )
+    raw_scores = np.asarray(model.predict(V), dtype=np.float64)
+    raw_scores = np.clip(raw_scores, -30.0, 30.0)
+    return vy, raw_scores, {
+        "training_pairs": len(fit_pairs),
+        "training_decision_groups": len(set(fit_group_ids)),
+        "early_stop_calibration_pairs": len(calibration_pairs),
+        "early_stop_calibration_decision_groups": len(set(calibration_group_ids)),
+        "fit_rows": len(fit_rows),
         "calibration_rows": len(calibration_rows),
-        "calibration_fit_pairs": calibration_fit_metadata["training_pairs"],
-        "raw_calibration_pairwise": raw_calibration_metrics,
-        "selected_calibration_pairwise": selected_calibration,
-        "score_scale_at_lower_grid_boundary": selected_scale == min(RANKER_SCORE_SCALE_GRID),
-        "score_scale_at_upper_grid_boundary": selected_scale == max(RANKER_SCORE_SCALE_GRID),
+        "full_fold_training_rows": len(train_rows),
+        "fit_end_at": max(int(row["at"]) for row in fit_rows),
+        "calibration_start_at": min(int(row["at"]) for row in calibration_rows),
+        "maximum_fit_label_resolved_at": max(int(row["resolved_at"]) for row in fit_rows),
+        "early_stopping_rounds": 50,
+        "selected_iterations": int(model.tree_count_),
+        "best_iteration": int(model.best_iteration_),
+        "best_validation_pairlogit": (
+            float(model.best_score_["validation"]["PairLogit"])
+            if "validation" in model.best_score_
+            and "PairLogit" in model.best_score_["validation"] else None
+        ),
+        "objective": "PairLogit",
+        "pair_strategy": "RETURN_EXTREMES_V1",
+        "round_trip_cost_bps": 30,
+        "minimum_return_gap_pct": 0.50,
+        "maximum_pairs_per_timestamp": 4,
+        "maximum_iterations": 700,
+        "depth": 6,
+        "learning_rate": 0.035,
+        "l2_leaf_reg": 5,
     }
 
 def fit_full_project_logistic(train_rows, score_rows, config):
