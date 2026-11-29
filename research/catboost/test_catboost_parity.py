@@ -66,16 +66,29 @@ class CatBoostParityContractTests(unittest.TestCase):
         self.assertTrue(all(abs(float(v)) <= 30 for v in rank_logits))
         self.assertEqual(fit["solver"], "FULL_BATCH_GRADIENT_DESCENT")
 
-    def test_pairwise_metrics_respect_within_timestamp_positive_negative_pairs(self):
+    def test_pairwise_metrics_match_return_extreme_pairs_after_execution_cost(self):
         rows = [
-            {"id": f"p{i}", "at": 0, "target": 1} for i in range(3)
-        ] + [
-            {"id": f"n{i}", "at": 1, "target": 0} for i in range(3)
+            {
+                "id": f"R{i:02d}",
+                "symbol": f"T{i:02d}USDT",
+                "at": 0,
+                "target": i % 2,
+                "realized_return_pct": float(i - 10),
+            }
+            for i in range(20)
         ]
-        result = pairwise_metrics(rows, [2.0, 1.0, 3.0, -1.0, -2.0, -3.0])
-        self.assertEqual(result["pair_count"], 9)
-        self.assertEqual(result["pairwise_accuracy"], 1.0)
-        self.assertLess(result["pairwise_log_loss"], 0.2)
+        # Exact same-time return-extremes policy as the production research
+        # comparator: 30 bps cost, >=0.50 pp net-return gap, max four pairs.
+        scores = [float(i - 10) for i in range(20)]
+        result = pairwise_metrics(rows, scores, round_trip_cost_bps=30,
+                                  minimum_return_gap_pct=0.50,
+                                  max_pairs_per_timestamp=4)
+        self.assertEqual(result["status"], "AVAILABLE")
+        self.assertEqual(result["comparison_pairs"], 4)
+        self.assertEqual(result["pair_strategy"], "RETURN_EXTREMES_V1")
+        self.assertEqual(result["pairwise_accuracy_pct"], 100.0)
+        self.assertLess(result["pairwise_log_loss"], 0.1)
+        self.assertEqual(result["round_trip_cost_bps"], 30)
 
 if __name__ == "__main__":
     unittest.main()
