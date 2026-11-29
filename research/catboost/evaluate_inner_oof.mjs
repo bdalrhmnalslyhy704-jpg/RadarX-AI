@@ -70,7 +70,7 @@ const bootstrap=bootstrapInnerOofUncertainty(rows,{
   topKGrid,
   roundTripCostBps,
   repetitions:bootstrapRepetitions,
-  blockLengthDays:1,
+  blockLengthDays:3,
   seed:22429,
   maxConcurrentPositions:NEURAL_CLOSURE_PORTFOLIO_POLICY.max_concurrent_positions
 });
