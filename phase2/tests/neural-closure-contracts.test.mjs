@@ -31,6 +31,26 @@ import {
   NEURAL_CLOSURE_HOLDOUT_OPENING_REQUIRED_CHECKS,
   evaluateNeuralClosureHoldoutOpeningProtocol
 } from '../core/neural-closure-contracts.mjs';
+import {
+  maskRankingScoresByPositiveNetReturnProbability,
+  INELIGIBLE_RANK_SCORE
+} from '../../research/catboost/positive_net_return_gate.mjs';
+
+test('positive net return gate masks ineligible candidates before cross-sectional ranking',()=>{
+  const scores=[1.2,0.8,-0.4,2.1];
+  const probabilities=[0.91,0.49,0.50,0.12];
+  const gate=maskRankingScoresByPositiveNetReturnProbability(scores,probabilities,0.5);
+  assert.equal(gate.eligible_rows,2);
+  assert.equal(gate.ineligible_rows,2);
+  assert.equal(gate.applied_before_top_k,true);
+  assert.equal(gate.scores[0],1.2);
+  assert.equal(gate.scores[1],INELIGIBLE_RANK_SCORE);
+  assert.equal(gate.scores[2],-0.4);
+  assert.equal(gate.scores[3],INELIGIBLE_RANK_SCORE);
+  assert.throws(()=>maskRankingScoresByPositiveNetReturnProbability(
+    [1],[1.1],0.5
+  ),/POSITIVE_NET_RETURN_GATE_INPUT_INVALID/);
+});
 
 test('holdout opening protocol fails closed unless all fourteen research checks are explicitly true',()=>{
   const locked=evaluateNeuralClosureHoldoutOpeningProtocol({});
@@ -1508,6 +1528,7 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     logistic_probabilities:logisticProbabilities,
     logistic_rank_scores:logisticScores,
     pairlogit_ranker_scores:rankerScores,
+    positive_net_return_probabilities:logisticProbabilities,
     bootstrap_repetitions:100
   };
   const directory=mkdtempSync(join(tmpdir(),'radarx-inner-oof-eval-'));
@@ -1529,6 +1550,14 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     assert.equal(report.bootstrap.sampling.block_length_days,3);
     assert.equal(report.policy.strict_frozen_score_floor,0);
     assert.equal(report.policy.fold_specific_train_only_thresholds,true);
+    assert.equal(report.policy.positive_net_return_gate.minimum_probability,0.5);
+    assert.equal(report.policy.positive_net_return_gate.applied_before_top1,true);
+    assert.equal(report.positive_net_return_gate_diagnostics.status,'AVAILABLE');
+    assert.equal(
+      report.positive_net_return_gate_diagnostics.selected_signal_positive_net_return_precision_pct,
+      100
+    );
+    assert.equal(report.isolation.profitability_gate_threshold_selected_on_oof,false);
     assert.ok(report.ranker_metrics.trade_count>=20);
     assert.ok(report.ranker_metrics.win_rate_pct>=55);
     assert.ok(report.ranker_metrics.net_pnl_pct>0);
