@@ -47,6 +47,10 @@ const positiveNetReturnGate=maskRankingScoresByPositiveNetReturnProbability(
   MIN_POSITIVE_NET_RETURN_PROBABILITY
 );
 const gatedRankerScores=positiveNetReturnGate.scores;
+const gatedLogisticScores=maskRankingScoresByPositiveNetReturnProbability(
+  logisticScores,positiveNetReturnProbabilities,
+  MIN_POSITIVE_NET_RETURN_PROBABILITY
+).scores;
 const bootstrapRepetitions=Number(input.bootstrap_repetitions??1000);
 if(!Number.isInteger(bootstrapRepetitions)||bootstrapRepetitions<100||bootstrapRepetitions>5000)
   throw new Error('INNER_OOF_BOOTSTRAP_REPETITIONS_INVALID');
@@ -54,7 +58,10 @@ const rankerSelection=topKThresholdSignals(
   rows,gatedRankerScores,1,frozenSelectionScoreFloor
 );
 const logisticMatchedSelection=topKMatchedCountSignals(
-  rows,logisticScores,rankerSelection
+  rows,gatedLogisticScores,rankerSelection
+);
+const profitabilityLogisticMatchedSelection=topKMatchedCountSignals(
+  rows,positiveNetReturnProbabilities,rankerSelection
 );
 const portfolioOptions={
   threshold:0.5,
@@ -68,17 +75,22 @@ const rankerMetrics=simulateFirstTouchPaperPortfolio(
 const logisticMetrics=simulateFirstTouchPaperPortfolio(
   rows,logisticMatchedSelection.probabilities,portfolioOptions
 );
+const profitabilityLogisticMetrics=simulateFirstTouchPaperPortfolio(
+  rows,profitabilityLogisticMatchedSelection.probabilities,portfolioOptions
+);
 
 const bootstrap=bootstrapInnerOofUncertainty(rows,{
   LOGISTIC_REGRESSION:logisticProbabilities
 },{
   executionScoresByPolicy:{
     PAIRLOGIT_RANKER:gatedRankerScores,
-    LOGISTIC_MATCHED:logisticScores
+    LOGISTIC_MATCHED:gatedLogisticScores,
+    PROFITABILITY_LOGISTIC_MATCHED:positiveNetReturnProbabilities
   },
   executionPolicyConfigurations:{
     PAIRLOGIT_RANKER:{minimum_score:frozenSelectionScoreFloor},
-    LOGISTIC_MATCHED:{match_trade_counts_with:'PAIRLOGIT_RANKER'}
+    LOGISTIC_MATCHED:{match_trade_counts_with:'PAIRLOGIT_RANKER'},
+    PROFITABILITY_LOGISTIC_MATCHED:{match_trade_counts_with:'PAIRLOGIT_RANKER'}
   },
   topKGrid,
   roundTripCostBps,
@@ -88,12 +100,17 @@ const bootstrap=bootstrapInnerOofUncertainty(rows,{
   maxConcurrentPositions:NEURAL_CLOSURE_PORTFOLIO_POLICY.max_concurrent_positions
 });
 
-const paired=bootstrap.status==='AVAILABLE'
+const pairedLogistic=bootstrap.status==='AVAILABLE'
   ?bootstrap.execution?.paired_strategy_differences?.['1']
     ?.PAIRLOGIT_RANKER_MINUS_LOGISTIC_MATCHED?.net_pnl_pct??null
   :null;
+const pairedProfitabilityLogistic=bootstrap.status==='AVAILABLE'
+  ?bootstrap.execution?.paired_strategy_differences?.['1']
+    ?.PAIRLOGIT_RANKER_MINUS_PROFITABILITY_LOGISTIC_MATCHED?.net_pnl_pct??null
+  :null;
 const complete=rankerMetrics.return_data_status==='COMPLETE'&&
-  logisticMetrics.return_data_status==='COMPLETE';
+  logisticMetrics.return_data_status==='COMPLETE'&&
+  profitabilityLogisticMetrics.return_data_status==='COMPLETE';
 
 const netReturnBoundaryPct=roundTripCostBps/100;
 const positiveNetReturnLabels=rows.map(row=>
@@ -167,13 +184,21 @@ const gates={
   max_drawdown_at_most_8:typeof rankerMetrics.max_drawdown_pct==='number'&&
     rankerMetrics.max_drawdown_pct<=8,
   paired_bootstrap_available:bootstrap.status==='AVAILABLE'&&
-    paired?.status==='AVAILABLE',
+    pairedLogistic?.status==='AVAILABLE'&&
+    pairedProfitabilityLogistic?.status==='AVAILABLE',
   paired_bootstrap_95pct_lower_bound_above_zero:
-    paired?.status==='AVAILABLE'&&Number(paired.lower_95)>0,
+    pairedLogistic?.status==='AVAILABLE'&&
+    Number(pairedLogistic.lower_95)>0&&
+    pairedProfitabilityLogistic?.status==='AVAILABLE'&&
+    Number(pairedProfitabilityLogistic.lower_95)>0,
   paired_bootstrap_probability_above_zero_at_least_95:
-    paired?.status==='AVAILABLE'&&Number(paired.probability_above_zero)>=0.95,
+    pairedLogistic?.status==='AVAILABLE'&&
+    Number(pairedLogistic.probability_above_zero)>=0.95&&
+    pairedProfitabilityLogistic?.status==='AVAILABLE'&&
+    Number(pairedProfitabilityLogistic.probability_above_zero)>=0.95,
   matched_candidate_signal_counts:
     logisticMatchedSelection.signal_count===rankerSelection.signal_count&&
+    profitabilityLogisticMatchedSelection.signal_count===rankerSelection.signal_count&&
     bootstrap.status==='AVAILABLE'&&
     bootstrap.execution?.matched_comparator_trade_counts_by_decision_bucket===true
 };
@@ -189,7 +214,7 @@ const report={
   )).size,
   policy:{
     ranker:'PAIRLOGIT_RANKER',
-    comparator:'LOGISTIC_MATCHED',
+    comparator:'LOGISTIC_AND_POSITIVE_RETURN_LOGISTIC_MATCHED',
     top_k_per_15m_group:1,
     fold_specific_train_only_thresholds:true,
     strict_frozen_score_floor:frozenSelectionScoreFloor,
@@ -206,12 +231,15 @@ const report={
     round_trip_cost_bps:roundTripCostBps,
     max_concurrent_positions:NEURAL_CLOSURE_PORTFOLIO_POLICY.max_concurrent_positions,
     initial_equity:100,
-    baseline_matches_ranker_signal_count_per_decision_bucket:true
+    baseline_matches_ranker_signal_count_per_decision_bucket:true,
+    both_logistic_controls_use_identical_positive_net_return_eligibility:true
   },
   ranker_metrics:rankerMetrics,
   logistic_matched_metrics:logisticMetrics,
+  profitability_logistic_matched_metrics:profitabilityLogisticMetrics,
   positive_net_return_gate_diagnostics:positiveNetReturnGateDiagnostics,
-  paired_net_pnl_bootstrap:paired,
+  paired_net_pnl_bootstrap:pairedLogistic,
+  paired_vs_profitability_logistic_bootstrap:pairedProfitabilityLogistic,
   bootstrap_status:bootstrap.status,
   bootstrap,
   gates,
@@ -233,8 +261,10 @@ process.stdout.write(JSON.stringify({
   utc_days:report.utc_day_count,
   ranker_metrics:report.ranker_metrics,
   logistic_matched_metrics:report.logistic_matched_metrics,
+  profitability_logistic_matched_metrics:report.profitability_logistic_matched_metrics,
   positive_net_return_gate_diagnostics:report.positive_net_return_gate_diagnostics,
   paired_net_pnl_bootstrap:report.paired_net_pnl_bootstrap,
+  paired_vs_profitability_logistic_bootstrap:report.paired_vs_profitability_logistic_bootstrap,
   gates:report.gates,
   profitability_gate_passed:report.profitability_gate_passed
 })+'\n');
