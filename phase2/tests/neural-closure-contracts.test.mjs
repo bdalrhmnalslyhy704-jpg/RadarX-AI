@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 
 // [RUN-NEURAL-REBENCHMARK] Include the frozen-threshold signal-transfer diagnostics in the immutable-cohort report.
 // [RUN-NEURAL-REBENCHMARK] Re-run the immutable run-99 cohort after adding
@@ -1488,6 +1493,51 @@ test('inner OOF paired bootstrap reports walk-forward PnL uncertainty separately
   assert.equal(result.isolation.holdout_rows_or_scores_used,false);
   assert.equal(result.isolation.parameters_refitted,false);
   assert.equal(result.isolation.thresholds_selected,false);
+});
+
+test('inner OOF execution evaluator applies frozen abstention floor and completes paired bootstrap',()=>{
+  const rows=makeRows({days:12,rowsPerDay:60});
+  const rankerScores=rows.map(row=>row.target===1?1:-1);
+  const logisticScores=rows.map(row=>row.target===1?-1:1);
+  const logisticProbabilities=rows.map(row=>row.target===1?0.7:0.3);
+  const input={
+    schema:'RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V1',
+    cohort_sha256:'f'.repeat(64),
+    fold_ids:[1,2,3],
+    rows,
+    logistic_probabilities:logisticProbabilities,
+    logistic_rank_scores:logisticScores,
+    pairlogit_ranker_scores:rankerScores,
+    bootstrap_repetitions:100
+  };
+  const directory=mkdtempSync(join(tmpdir(),'radarx-inner-oof-eval-'));
+  const inputPath=join(directory,'input.json');
+  const outputPath=join(directory,'output.json');
+  try{
+    writeFileSync(inputPath,JSON.stringify(input));
+    const evaluatorPath=fileURLToPath(new URL(
+      '../../research/catboost/evaluate_inner_oof.mjs',import.meta.url
+    ));
+    const run=spawnSync(process.execPath,[evaluatorPath,inputPath,outputPath],{
+      encoding:'utf8',timeout:120000
+    });
+    assert.equal(run.status,0,run.stderr||run.stdout);
+    const report=JSON.parse(readFileSync(outputPath,'utf8'));
+    assert.equal(report.schema,'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V1');
+    assert.equal(report.bootstrap_status,'AVAILABLE');
+    assert.equal(report.bootstrap.sampling.repetitions,100);
+    assert.equal(report.policy.strict_frozen_score_floor,0);
+    assert.equal(report.policy.fold_specific_train_only_thresholds,true);
+    assert.ok(report.ranker_metrics.trade_count>=20);
+    assert.ok(report.ranker_metrics.win_rate_pct>=55);
+    assert.ok(report.ranker_metrics.net_pnl_pct>0);
+    assert.equal(report.isolation.thresholds_selected_on_oof,false);
+    assert.equal(report.isolation.outer_validation_reused,false);
+    assert.equal(report.isolation.holdout_rows_or_scores_used,false);
+    assert.equal(report.gates.matched_candidate_signal_counts,true);
+  }finally{
+    rmSync(directory,{recursive:true,force:true});
+  }
 });
 
 test('outer bootstrap reuses frozen selective thresholds and matched per-bucket Logistic counts',()=>{
