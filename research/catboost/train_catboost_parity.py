@@ -265,6 +265,7 @@ def fit_project_logistic(train_rows, valid_rows, config):
                       + 0.5 * l2 * np.dot(weights, weights))
     valid_logits = np.clip(Vs @ weights + bias, -35.0, 35.0)
     valid_prob = np.clip(1.0 / (1.0 + np.exp(-valid_logits)), 1e-6, 1 - 1e-6)
+    valid_rank_logits = np.clip(Vs @ weights + bias, -30.0, 30.0)
     fit = {
         "l2": l2, "learning_rate": learning_rate, "epochs": epochs,
         "max_epochs": LOGISTIC_FOLD_POLICY["max_epochs"], "objective": objective,
@@ -273,7 +274,7 @@ def fit_project_logistic(train_rows, valid_rows, config):
         "solver": "FULL_BATCH_GRADIENT_DESCENT",
         "class_weighting": "NONE_UNWEIGHTED_PROPER_PROBABILITY_OBJECTIVE",
     }
-    return vy, valid_prob, fit
+    return vy, valid_prob, valid_rank_logits, fit
 
 def fit_catboost(train_rows, valid_rows):
     X, y = xy(train_rows)
@@ -317,7 +318,8 @@ def fit_full_project_logistic(train_rows, score_rows, config):
         weights -= learning_rate * gradient
     score_logits = np.clip(Vs @ weights + bias, -35.0, 35.0)
     score_probabilities = np.clip(1.0 / (1.0 + np.exp(-score_logits)), 1e-6, 1 - 1e-6)
-    return vy, score_probabilities
+    score_rank_logits = np.clip(Vs @ weights + bias, -30.0, 30.0)
+    return vy, score_probabilities, score_rank_logits
 
 def main():
     parser = argparse.ArgumentParser()
@@ -339,17 +341,16 @@ def main():
         fold_results = []
         cached_predictions = []
         for fold in folds[:LOGISTIC_FOLD_POLICY["hyperparameter_selection_folds"]]:
-            y, p, fit = fit_project_logistic(fold["train"], fold["validation"], config)
+            y, p, rank_logits, fit = fit_project_logistic(fold["train"], fold["validation"], config)
             fold_results.append({
                 "fold": fold["fold"],
                 "train_rows": len(fold["train"]),
                 "validation_rows": len(fold["validation"]),
                 "metrics": metrics(y, p),
-                "pairwise": pairwise_metrics(fold["validation"], np.log(np.clip(p, 1e-9, 1 - 1e-9) /
-                                                                      np.clip(1 - p, 1e-9, 1))),
+                "pairwise": pairwise_metrics(fold["validation"], rank_logits),
                 "fit": fit,
             })
-            cached_predictions.append((y, p))
+            cached_predictions.append((y, p, rank_logits))
         candidate_reports.append({
             "candidate_index": candidate_index,
             "l2": config["l2"],
@@ -380,8 +381,7 @@ def main():
         if not np.array_equal(y, np.asarray([int(r["target"]) for r in fold["validation"]], dtype=np.int8)):
             raise RuntimeError("CATBOOST_LABEL_ALIGNMENT_FAILURE")
         lp = candidate_predictions[selected_index][fold["fold"] - 1][1]
-        logistic_pair = pairwise_metrics(fold["validation"], np.log(np.clip(lp, 1e-9, 1 - 1e-9) /
-                                                                     np.clip(1 - lp, 1e-9, 1)))
+        logistic_pair = logistic_result["pairwise"]
         catboost_pair = pairwise_metrics(fold["validation"], np.log(np.clip(cp, 1e-9, 1 - 1e-9) /
                                                                       np.clip(1 - cp, 1e-9, 1)))
         gates = {
@@ -417,7 +417,7 @@ def main():
     # Refit the same selected official Logistic configuration and fixed
     # CatBoost specification on all outer-training rows; score outer validation
     # exactly once. This diagnostic is not used for tuning or promotion.
-    outer_y, outer_lp = fit_full_project_logistic(train, outer_validation, selected_config)
+    outer_y, outer_lp, outer_logistic_rank_logits = fit_full_project_logistic(train, outer_validation, selected_config)
     outer_cb = CatBoostClassifier(
         iterations=500, depth=6, learning_rate=0.035,
         loss_function="Logloss", eval_metric="Logloss", l2_leaf_reg=5,
@@ -470,8 +470,7 @@ def main():
             "rows": len(outer_validation),
             "logistic": metrics(outer_y, outer_lp),
             "catboost": metrics(outer_y, outer_cp),
-            "logistic_pairwise": pairwise_metrics(outer_validation, np.log(np.clip(outer_lp, 1e-9, 1 - 1e-9) /
-                                                                            np.clip(1 - outer_lp, 1e-9, 1))),
+            "logistic_pairwise": pairwise_metrics(outer_validation, outer_logistic_rank_logits),
             "catboost_pairwise": pairwise_metrics(outer_validation, np.log(np.clip(outer_cp, 1e-9, 1 - 1e-9) /
                                                                              np.clip(1 - outer_cp, 1e-9, 1))),
             "used_for_selection": False,
