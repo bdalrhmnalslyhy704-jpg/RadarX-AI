@@ -30,12 +30,12 @@ if(!ordered)throw new Error('INNER_OOF_EVALUATOR_ROWS_NOT_CHRONOLOGICAL');
 
 const roundTripCostBps=30;
 const topKGrid=[1];
-// This sentinel is deliberately below every valid rank score. It requests
-// exactly one highest-ranked candidate per complete 15-minute group; it is
-// not an expected-return floor and was not fitted on evaluation rows.
-const noAbstentionScoreFloor=-1e9;
+// Each row's score has already had its fold-specific, training-only
+// execution threshold subtracted. A strict zero floor therefore applies the
+// frozen threshold and permits genuine abstention on walk-forward OOF rows.
+const frozenSelectionScoreFloor=0;
 const rankerSelection=topKThresholdSignals(
-  rows,rankerScores,1,noAbstentionScoreFloor
+  rows,rankerScores,1,frozenSelectionScoreFloor
 );
 const logisticMatchedSelection=topKMatchedCountSignals(
   rows,logisticScores,rankerSelection
@@ -112,7 +112,8 @@ const report={
     ranker:'PAIRLOGIT_RANKER',
     comparator:'LOGISTIC_MATCHED',
     top_k_per_15m_group:1,
-    no_abstention_sentinel:noAbstentionScoreFloor,
+    fold_specific_train_only_thresholds:true,
+    strict_frozen_score_floor:frozenSelectionScoreFloor,
     round_trip_cost_bps:roundTripCostBps,
     max_concurrent_positions:NEURAL_CLOSURE_PORTFOLIO_POLICY.max_concurrent_positions,
     initial_equity:100,
