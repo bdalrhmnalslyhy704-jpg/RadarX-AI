@@ -465,16 +465,15 @@ def split_ranker_training_stages(rows):
         raise RuntimeError("RANKER_TRAINING_STAGE_PURGE_FAILURE")
     return fit_rows, early_stop_rows, selection_rows, purged_rows
 
-def fit_catboost_ranker(train_rows, valid_rows, *, logistic_config,
-                        max_iterations=700, depth=6, learning_rate=0.035,
-                        l2_leaf_reg=5, early_stopping_rounds=50):
+def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
+                        depth=6, learning_rate=0.035, l2_leaf_reg=5,
+                        early_stopping_rounds=50):
     """Fit PairLogit, early-stop, and select entry threshold on disjoint train-only stages."""
     if (not isinstance(max_iterations, int) or max_iterations < 2
             or not isinstance(depth, int) or depth < 2
             or not isinstance(early_stopping_rounds, int) or early_stopping_rounds < 1
             or not math.isfinite(float(learning_rate)) or learning_rate <= 0
-            or not math.isfinite(float(l2_leaf_reg)) or l2_leaf_reg < 0
-            or not isinstance(logistic_config, dict)):
+            or not math.isfinite(float(l2_leaf_reg)) or l2_leaf_reg < 0):
         raise RuntimeError("CATBOOST_RANKER_TRAINING_CONFIGURATION_INVALID")
     fit_rows, early_stop_rows, selection_rows, purged_rows = (
         split_ranker_training_stages(train_rows)
@@ -534,11 +533,13 @@ def fit_catboost_ranker(train_rows, valid_rows, *, logistic_config,
         np.asarray(model.predict(V), dtype=np.float64), -30.0, 30.0
     )
 
-    # The Logistic comparator used to choose this fold's execution threshold
-    # is fit only on the PairLogit fit block, never on the selection block.
-    logistic_selection_y, _, logistic_selection_scores, logistic_selection_fit = (
-        fit_project_logistic(fit_rows, selection_rows, logistic_config)
-    )
+    # Independently tune the Logistic comparator within the ranker's fit
+    # block. The policy-selection block is used only to score this frozen model;
+    # it never selects Logistic hyperparameters.
+    (
+        logistic_selection_y, _, logistic_selection_scores,
+        selection_logistic_tuning
+    ) = tune_logistic_inside_training_partition(fit_rows, selection_rows)
     if not np.array_equal(selection_y, logistic_selection_y):
         raise RuntimeError("CATBOOST_RANKER_SELECTION_LABEL_ALIGNMENT_FAILURE")
     if max(int(row["resolved_at"]) for row in selection_rows) >= min(
@@ -575,7 +576,7 @@ def fit_catboost_ranker(train_rows, valid_rows, *, logistic_config,
             if "validation" in model.best_score_
             and "PairLogit" in model.best_score_["validation"] else None
         ),
-        "selection_logistic_fit": logistic_selection_fit,
+        "selection_logistic_tuning": selection_logistic_tuning,
         "objective": "PairLogit",
         "pair_strategy": "RETURN_EXTREMES_V1",
         "round_trip_cost_bps": 30,
@@ -726,8 +727,7 @@ def main():
             policy_selection_rows, policy_selection_scores,
             policy_selection_logistic_scores
         ) = fit_catboost_ranker(
-            fold["train"], validation_rows,
-            logistic_config=logistic_tuning["selected_configuration"]
+            fold["train"], validation_rows
         )
         output_path = Path(args.output)
         output_path.parent.mkdir(parents=True, exist_ok=True)
