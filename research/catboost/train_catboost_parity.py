@@ -24,8 +24,8 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 def load_rows(path: Path):
-    # The cohort contract SHA is the canonical mapped-row digest emitted by
-    # the Node.js builder, NOT SHA256(file_bytes). Keep both values distinct.
+    # Use the exact Node contract implementation; Python JSON serialization
+    # is not byte-compatible with JSON.stringify for every numeric edge case.
     raw = path.read_bytes()
     raw_digest = sha256(raw)
     try:
@@ -34,13 +34,20 @@ def load_rows(path: Path):
         raise RuntimeError("DATASET_JSON_INVALID") from exc
     if payload.get("schema") != "RADARX_BUILD224_BINANCE_SPOT_4H_FIRST_TOUCH_DATASET_V2":
         raise RuntimeError("DATASET_SCHEMA_MISMATCH")
-    cohort_digest = payload.get("dataset_sha256")
-    if cohort_digest != EXPECTED_SHA:
-        raise RuntimeError(f"FIXED_COHORT_CANONICAL_SHA_MISMATCH:{cohort_digest}")
-    rows = payload.get("rows")
-    if not isinstance(rows, list) or len(rows) != EXPECTED_ROWS:
-        raise RuntimeError(f"ROW_COUNT_MISMATCH:{len(rows) if isinstance(rows,list) else 'invalid'}")
-    return rows, cohort_digest, raw_digest
+    verifier = Path(__file__).with_name("verify_cohort.mjs")
+    import subprocess
+    try:
+        checked = subprocess.run(
+            ["node", str(verifier), str(path), EXPECTED_SHA],
+            check=True, capture_output=True, text=True, timeout=180
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or str(exc)).strip()
+        raise RuntimeError("CANONICAL_COHORT_VERIFICATION_FAILED:" + detail) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("CANONICAL_COHORT_VERIFICATION_TIMEOUT") from exc
+    rows = payload["rows"]
+    return rows, EXPECTED_SHA, raw_digest
 
 def vector(row):
     seq = row.get("temporal_sequence")
