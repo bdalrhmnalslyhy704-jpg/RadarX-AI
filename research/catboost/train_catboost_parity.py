@@ -11,6 +11,7 @@ import math
 import os
 import platform
 import subprocess
+import time
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +50,12 @@ LOGISTIC_FOLD_POLICY = {
     "normalization": "PER_FOLD_Z_SCORE_FIT_ON_FOLD_TRAINING_ROWS_ONLY",
     "class_weighting": "NONE_UNWEIGHTED_PROPER_PROBABILITY_OBJECTIVE",
 }
+
+_PROGRESS_START = time.monotonic()
+
+def progress(message: str) -> None:
+    elapsed = time.monotonic() - _PROGRESS_START
+    print(f"TRAIN_PROGRESS elapsed_s={elapsed:.1f} {message}", flush=True)
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -542,6 +549,7 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         allow_writing_files=False,
         thread_count=max(1, min(4, os.cpu_count() or 1)),
     )
+    progress(f"PAIRLOGIT_FIT_BEGIN fit_rows={len(fit_rows)} fit_pairs={len(fit_pairs)} early_rows={len(early_stop_rows)} early_pairs={len(early_pairs)}")
     model.fit(
         fit_pool,
         eval_set=early_pool,
@@ -549,6 +557,7 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         use_best_model=True,
         verbose=False,
     )
+    progress(f"PAIRLOGIT_FIT_DONE tree_count={model.tree_count_}")
     selection_scores = np.clip(
         np.asarray(model.predict(S), dtype=np.float64), -30.0, 30.0
     )
@@ -714,7 +723,9 @@ def tune_logistic_inside_training_partition(training_rows, score_rows):
     inner_folds = build_project_logistic_folds(training_rows)
     tuning_folds = inner_folds[:LOGISTIC_FOLD_POLICY["hyperparameter_selection_folds"]]
     candidate_reports = []
+    progress(f"LOGISTIC_TUNE_BEGIN train_rows={len(training_rows)} score_rows={len(score_rows)} candidates={len(LOGISTIC_GRID)}")
     for candidate_index, config in enumerate(LOGISTIC_GRID, 1):
+        progress(f"LOGISTIC_TUNE_CANDIDATE_BEGIN index={candidate_index}/{len(LOGISTIC_GRID)} l2={config['l2']} lr={config['learning_rate']}")
         fold_results = []
         for inner_fold in tuning_folds:
             y, probabilities, _, fit = fit_project_logistic(
@@ -742,6 +753,7 @@ def tune_logistic_inside_training_partition(training_rows, score_rows):
             ])),
             "folds": fold_results,
         })
+        progress(f"LOGISTIC_TUNE_CANDIDATE_DONE index={candidate_index} mean_brier={candidate_reports[-1]['mean_fold_brier']:.8f}")
     candidate_reports.sort(key=lambda item: (
         item["mean_fold_brier"], item["mean_fold_log_loss"],
         -item["l2"], item["learning_rate"], item["candidate_index"]
@@ -754,9 +766,11 @@ def tune_logistic_inside_training_partition(training_rows, score_rows):
     }
     # Refit only on this evaluated fold's training partition. Its outer
     # validation rows are supplied solely to the final predict call.
+    progress(f"LOGISTIC_TUNE_SELECTED config={selected_config}")
     score_labels, score_probabilities, score_rank_logits = fit_full_project_logistic(
         training_rows, score_rows, selected_config
     )
+    progress(f"LOGISTIC_TUNE_DONE train_rows={len(training_rows)} score_rows={len(score_rows)}")
     return score_labels, score_probabilities, score_rank_logits, {
         "schema": "RADARX_NESTED_FOLD_TRAIN_ONLY_LOGISTIC_SELECTION_V1",
         "status": "COMPLETE",
@@ -787,9 +801,12 @@ def main():
     args = parser.parse_args()
     if len(args.source_sha) != 40:
         raise RuntimeError("SOURCE_COMMIT_SHA_INVALID")
+    progress("COHORT_VERIFICATION_BEGIN")
     rows, digest, raw_digest = load_rows(Path(args.input))
+    progress(f"COHORT_VERIFIED rows={len(rows)} digest={digest}")
     train, partition = split_outer(rows)
     folds = build_project_logistic_folds(train)
+    progress(f"PARTITION_READY train_rows={len(train)} inner_folds={len(folds)}")
 
     fold_reports = []
     all_y = []
@@ -802,13 +819,16 @@ def main():
     all_positive_net_return_probabilities = []
     for fold in folds[:3]:
         validation_rows = fold["validation"]
+        progress(f"OUTER_INNER_FOLD_BEGIN fold={fold['fold']} train_rows={len(fold['train'])} validation_rows={len(validation_rows)}")
 
         # This fold's Logistic hyperparameters are selected only inside this
         # fold's training rows, never on the fold being compared.
         logistic_y, logistic_probabilities, logistic_rank_logits, logistic_tuning = (
             tune_logistic_inside_training_partition(fold["train"], validation_rows)
         )
+        progress(f"OUTER_INNER_FOLD_LOGISTIC_DONE fold={fold['fold']}")
         y, classifier_probabilities = fit_catboost(fold["train"], validation_rows)
+        progress(f"OUTER_INNER_FOLD_CLASSIFIER_DONE fold={fold['fold']}")
         (
             rank_y, rank_scores, ranker_training,
             policy_selection_rows, policy_selection_scores,
@@ -818,6 +838,7 @@ def main():
         ) = fit_catboost_ranker(
             fold["train"], validation_rows
         )
+        progress(f"OUTER_INNER_FOLD_RANKER_DONE fold={fold['fold']}")
         output_path = Path(args.output)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         selection_input_path = output_path.with_name(
@@ -955,7 +976,9 @@ def main():
         all_positive_net_return_probabilities.extend(
             validation_profitability_probabilities.tolist()
         )
+        progress(f"OUTER_INNER_FOLD_COMPLETE fold={fold['fold']}")
 
+    progress("ALL_INNER_FOLDS_COMPLETE")
     # OOF windows are kept in strict chronology and retain complete decision groups.
     ordered = sorted(
         zip(all_validation_rows, all_logistic, all_logistic_pair_scores,
