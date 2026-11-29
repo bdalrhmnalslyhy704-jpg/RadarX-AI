@@ -1,9 +1,9 @@
 name: Build224 CatBoost vs Logistic — Inner-only
 on:
-  workflow_dispatch:
-# Push trigger is temporarily paused while the research-only profitability gate patch is assembled.
-# It is restored in the same change series before the final validation run.
-# paths:
+  push:
+    branches:
+      - experiment/build224-catboost-logistic-parity-20261129
+    paths:
       - 'research/catboost/**'
       - 'research/requirements-catboost.txt'
       - '.github/workflows/build224-catboost-inner.yml'
@@ -17,7 +17,7 @@ concurrency:
   group: build224-catboost-inner-only
   cancel-in-progress: false
 jobs:
-  # Triggered after fixing the report-generation syntax in the CatBoost runner.
+  # Research-only validation; no production or live order execution.
   compare:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -36,9 +36,11 @@ jobs:
       - name: Syntax-check and run CatBoost parity contract tests
         run: |
           python -m py_compile research/catboost/train_catboost_parity.py research/catboost/test_catboost_parity.py
+          node --check research/catboost/positive_net_return_gate.mjs
+          node --check research/catboost/select_fold_entry_threshold.mjs
           node --check research/catboost/evaluate_inner_oof.mjs
           python -m unittest discover -s research/catboost -p 'test_*.py' -v
-          node --test --test-name-pattern='inner OOF' phase2/tests/neural-closure-contracts.test.mjs
+          node --test --test-name-pattern='inner OOF|positive net return gate' phase2/tests/neural-closure-contracts.test.mjs
       - name: Download immutable fixed cohort
         uses: actions/download-artifact@v4
         with:
