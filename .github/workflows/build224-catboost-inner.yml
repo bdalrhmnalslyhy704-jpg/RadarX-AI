@@ -15,6 +15,7 @@ concurrency:
   group: build224-catboost-inner-only
   cancel-in-progress: false
 jobs:
+  # Triggered after fixing the report-generation syntax in the CatBoost runner.
   compare:
     runs-on: ubuntu-latest
     timeout-minutes: 90
