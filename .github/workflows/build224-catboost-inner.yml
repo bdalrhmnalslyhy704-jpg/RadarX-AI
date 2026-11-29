@@ -38,7 +38,7 @@ jobs:
           python -m py_compile research/catboost/train_catboost_parity.py research/catboost/test_catboost_parity.py
           node --check research/catboost/evaluate_inner_oof.mjs
           python -m unittest discover -s research/catboost -p 'test_*.py' -v
-          node --test --test-name-pattern='inner OOF paired bootstrap' phase2/tests/neural-closure-contracts.test.mjs
+          node --test --test-name-pattern='inner OOF' phase2/tests/neural-closure-contracts.test.mjs
       - name: Download immutable fixed cohort
         uses: actions/download-artifact@v4
         with:
