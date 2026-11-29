@@ -25,8 +25,12 @@ const profitabilityGate=maskRankingScoresByPositiveNetReturnProbability(
   input.ranker_scores,input.positive_net_return_probabilities,
   MIN_POSITIVE_NET_RETURN_PROBABILITY
 );
+const gatedLogisticScores=maskRankingScoresByPositiveNetReturnProbability(
+  input.logistic_scores,input.positive_net_return_probabilities,
+  MIN_POSITIVE_NET_RETURN_PROBABILITY
+);
 const report=summarizeTcnLstmRankingExecutionSelection(
-  input.rows,profitabilityGate.scores,input.logistic_scores,{
+  input.rows,profitabilityGate.scores,gatedLogisticScores.scores,{
     roundTripCostBps:30,
     minimumTrades:20,
     minimumWinRatePct:55,
@@ -61,6 +65,7 @@ const output={
     eligible_rows:profitabilityGate.eligible_rows,
     ineligible_rows:profitabilityGate.ineligible_rows,
     applied_before_top1:true,
+    same_eligibility_mask_for_logistic_anchor:true,
     probability_threshold_fixed_not_selected_on_selection_rows:true
   },
   complete_report:report
