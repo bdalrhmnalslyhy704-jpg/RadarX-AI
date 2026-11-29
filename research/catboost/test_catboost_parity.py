@@ -4,6 +4,7 @@ from train_catboost_parity import (
     DAY_MS,
     build_project_logistic_folds,
     fit_project_logistic,
+    build_return_rank_pairs,
     pairwise_metrics,
 )
 
@@ -65,6 +66,26 @@ class CatBoostParityContractTests(unittest.TestCase):
         self.assertTrue(all(0 < float(p) < 1 for p in probabilities))
         self.assertTrue(all(abs(float(v)) <= 30 for v in rank_logits))
         self.assertEqual(fit["solver"], "FULL_BATCH_GRADIENT_DESCENT")
+
+    def test_pair_builder_matches_return_extremes_policy(self):
+        rows = [
+            {
+                "id": f"R{i:02d}",
+                "symbol": f"T{i:02d}USDT",
+                "at": 0,
+                "realized_return_pct": float(i - 10),
+            }
+            for i in range(20)
+        ]
+        group_ids, pairs = build_return_rank_pairs(rows)
+        self.assertEqual(len(set(group_ids)), 1)
+        self.assertEqual(len(pairs), 4)
+        for high, low in pairs:
+            self.assertGreater(rows[high]["realized_return_pct"], rows[low]["realized_return_pct"])
+            self.assertGreaterEqual(
+                rows[high]["realized_return_pct"] - rows[low]["realized_return_pct"],
+                0.50,
+            )
 
     def test_pairwise_metrics_match_return_extreme_pairs_after_execution_cost(self):
         rows = [
