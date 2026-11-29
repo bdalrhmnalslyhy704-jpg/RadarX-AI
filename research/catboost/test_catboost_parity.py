@@ -113,7 +113,7 @@ class CatBoostParityContractTests(unittest.TestCase):
             allow_writing_files=False, thread_count=1,
         )
         ranker.fit(pool, verbose=False)
-        scores = ranker.predict(X, prediction_type="RawFormulaVal")
+        scores = ranker.predict(X)
         self.assertEqual(len(scores), len(rows))
         self.assertTrue(np.isfinite(scores).all())
 
