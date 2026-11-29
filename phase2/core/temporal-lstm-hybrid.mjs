@@ -2756,7 +2756,7 @@ export function summarizeTcnLstmExecutionHeadContextAblation(
       risk_penalty_weight:contextPolicy.selected_risk_penalty_weight??null,
       minimum_risk_adjusted_score:contextPolicy.selected_minimum_risk_adjusted_score??null,
       abstention_percentile:contextPolicy.selected_abstention_percentile??null,
-      top_k_per_timestamp:contextPolicy.selected_abstention_percentile??null
+      top_k_per_timestamp:contextPolicy.selected_top_k_per_timestamp??null
     },
     pooled_only_metrics:{
       signal_count:pooledMetrics.signal_count??0,
