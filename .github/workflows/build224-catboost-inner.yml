@@ -15,7 +15,7 @@ permissions:
   contents: read
 concurrency:
   group: build224-catboost-inner-only
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   # Research-only validation; no production or live order execution.
   compare:
