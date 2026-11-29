@@ -1313,6 +1313,40 @@ test('execution-head ablation treats a fully abstaining pooled policy as a zero-
   assert.equal(rejected.gates.drawdown_not_worse,false);
 });
 
+test('execution-head ablation records both fully abstaining policies as an evaluated failure',()=>{
+  const noExposurePolicy={
+    status:'ABSTAIN_NO_SELECTIVE_EXECUTION_POLICY_PASSED',
+    passed:false,threshold_frozen_before_outer_validation:true,
+    selected_trial:{
+      logistic_anchor_trade_counts_matched:true,
+      model_metrics:{
+        signal_count:0,trade_count:0,win_rate_pct:null,
+        net_pnl_pct:0,max_drawdown_pct:0,return_data_status:'COMPLETE'
+      }
+    }
+  };
+  const evaluated=summarizeTcnLstmExecutionHeadContextAblation(
+    noExposurePolicy,noExposurePolicy
+  );
+  assert.equal(evaluated.status,'EVALUATED');
+  assert.equal(evaluated.pooled_only_no_exposure,true);
+  assert.equal(evaluated.context_no_exposure,true);
+  assert.equal(evaluated.comparison_reference_mode,
+    'BOTH_POLICIES_ABSTAINED_ZERO_EXPOSURE');
+  assert.equal(evaluated.pooled_only_metrics.trade_count,0);
+  assert.equal(evaluated.context_metrics.trade_count,0);
+  assert.equal(evaluated.delta.win_rate_percentage_points,null);
+  assert.equal(evaluated.delta.drawdown_percentage_points,null);
+  assert.equal(evaluated.gates.context_policy_absolute_gates,false);
+  assert.equal(evaluated.gates.net_pnl_strictly_improved,false);
+  assert.equal(evaluated.gates.win_rate_not_worse,false);
+  assert.equal(evaluated.gates.drawdown_not_worse,false);
+  assert.equal(evaluated.passed,false);
+  assert.equal(evaluated.reason,
+    'BOTH_EXECUTION_HEADS_ABSTAINED_NO_POSITIVE_RISK_ADJUSTED_OPPORTUNITIES');
+  assert.equal(evaluated.holdout_values_used,false);
+});
+
 test('rank execution policy selects an inner-only abstention threshold instead of forcing one trade per bucket',()=>{
   const groupCount=50;
   const rows=Array.from({length:groupCount*2},(_,index)=>{
