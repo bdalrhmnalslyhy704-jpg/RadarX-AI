@@ -431,25 +431,13 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
             or not math.isfinite(float(learning_rate)) or learning_rate <= 0
             or not math.isfinite(float(l2_leaf_reg)) or l2_leaf_reg < 0):
         raise RuntimeError("CATBOOST_RANKER_EARLY_STOP_CONFIGURATION_INVALID")
-    days = sorted({(int(row["at"]) // DAY_MS) * DAY_MS for row in train_rows})
-    if len(days) < 8:
-        raise RuntimeError("CATBOOST_RANKER_TRAINING_CHRONOLOGY_TOO_SHORT")
-    calibration_day_index = max(3, min(len(days) - 2, int(len(days) * 0.80)))
-    calibration_start = days[calibration_day_index]
-    fit_rows = [
-        row for row in train_rows
-        if int(row["at"]) < calibration_start - DAY_MS
-    ]
-    calibration_rows = [
-        row for row in train_rows
-        if int(row["at"]) >= calibration_start
-    ]
-    if not fit_rows or not calibration_rows:
-        raise RuntimeError("CATBOOST_RANKER_EARLY_STOP_SPLIT_EMPTY")
-    if max(int(row["resolved_at"]) for row in fit_rows) >= min(
-        int(row["at"]) for row in calibration_rows
+    fit_rows, calibration_rows, purged_rows = split_ranker_calibration_rows(
+        train_rows, calibration_fraction=0.20
+    )
+    if max(int(row["resolved_at"]) for row in train_rows) >= min(
+        int(row["at"]) for row in valid_rows
     ):
-        raise RuntimeError("CATBOOST_RANKER_EARLY_STOP_LABEL_MATURITY_FAILURE")
+        raise RuntimeError("CATBOOST_RANKER_OUTER_VALIDATION_MATURITY_FAILURE")
 
     X, _ = xy(fit_rows)
     C, _ = xy(calibration_rows)
@@ -505,10 +493,13 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         "early_stop_calibration_decision_groups": len(set(calibration_group_ids)),
         "fit_rows": len(fit_rows),
         "calibration_rows": len(calibration_rows),
+        "purged_rows": len(purged_rows),
         "full_fold_training_rows": len(train_rows),
         "fit_end_at": max(int(row["at"]) for row in fit_rows),
         "calibration_start_at": min(int(row["at"]) for row in calibration_rows),
         "maximum_fit_label_resolved_at": max(int(row["resolved_at"]) for row in fit_rows),
+        "maximum_full_training_label_resolved_at": max(int(row["resolved_at"]) for row in train_rows),
+        "outer_validation_start_at": min(int(row["at"]) for row in valid_rows),
         "early_stopping_rounds": early_stopping_rounds,
         "selected_iterations": int(model.tree_count_),
         "best_iteration": int(model.best_iteration_),
