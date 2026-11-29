@@ -1526,6 +1526,7 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     assert.equal(report.schema,'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V1');
     assert.equal(report.bootstrap_status,'AVAILABLE');
     assert.equal(report.bootstrap.sampling.repetitions,100);
+    assert.equal(report.bootstrap.sampling.block_length_days,3);
     assert.equal(report.policy.strict_frozen_score_floor,0);
     assert.equal(report.policy.fold_specific_train_only_thresholds,true);
     assert.ok(report.ranker_metrics.trade_count>=20);
