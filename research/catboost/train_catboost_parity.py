@@ -97,32 +97,56 @@ def vector(row):
     return out
 
 def split_outer(rows):
-    days = sorted({(int(r["at"]) // DAY_MS) * DAY_MS for r in rows})
+    """Materialize only the outer-training rows; validation/holdout values stay sealed."""
+    days = sorted({(int(row["at"]) // DAY_MS) * DAY_MS for row in rows})
     if len(days) < 8:
         raise RuntimeError("INSUFFICIENT_UTC_DAYS")
     train_end = int(len(days) * 0.60)
     validation_end = int(len(days) * 0.80)
     train_days = set(days[:train_end])
     validation_days = set(days[train_end + 1:validation_end])
-    # Only day boundaries are read for the sealed partition. Holdout row
-    # features, labels and returns are never materialized or scored.
-    holdout_day_count = len(days[validation_end + 1:])
+    holdout_days = set(days[validation_end + 1:])
     purge_days = days[train_end:train_end + 1] + days[validation_end:validation_end + 1]
-    train = [r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in train_days]
-    validation = [r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in validation_days]
-    if not train or not validation or holdout_day_count < 1 or len(purge_days) != 2:
+    if not train_days or not validation_days or not holdout_days or len(purge_days) != 2:
         raise RuntimeError("EMPTY_PURGED_PARTITION")
-    if max(int(r["resolved_at"]) for r in train) >= min(int(r["at"]) for r in validation):
+    validation_start = min(validation_days)
+    train = [
+        row for row in rows
+        if (int(row["at"]) // DAY_MS) * DAY_MS in train_days
+    ]
+    # Count validation and holdout rows from timestamps only. Their features,
+    # outcomes and returns are not materialized, scored, or used.
+    validation_row_count = sum(
+        1 for row in rows
+        if (int(row["at"]) // DAY_MS) * DAY_MS in validation_days
+    )
+    holdout_row_count = sum(
+        1 for row in rows
+        if (int(row["at"]) // DAY_MS) * DAY_MS in holdout_days
+    )
+    if not train or validation_row_count < 1 or holdout_row_count < 1:
+        raise RuntimeError("EMPTY_PURGED_PARTITION")
+    maximum_training_resolved_at = max(int(row["resolved_at"]) for row in train)
+    maximum_training_at = max(int(row["at"]) for row in train)
+    if maximum_training_resolved_at >= validation_start:
         raise RuntimeError("OUTER_TRAIN_LABEL_MATURITY_FAILURE")
-    if min(int(r["at"]) for r in validation) - max(int(r["at"]) for r in train) < DAY_MS:
+    if validation_start - maximum_training_at < DAY_MS:
         raise RuntimeError("OUTER_PURGE_BOUNDARY_FAILURE")
-    return train, validation, {
+    partition = {
         "total_days": len(days),
         "train_days": len(train_days),
         "validation_days": len(validation_days),
         "purged_days": len(purge_days),
-        "holdout_days": holdout_day_count,
+        "holdout_days": len(holdout_days),
+        "training_rows": len(train),
+        "validation_rows_counted_from_timestamps_only": validation_row_count,
+        "holdout_rows_counted_from_timestamps_only": holdout_row_count,
+        "validation_values_materialized": False,
+        "holdout_values_materialized": False,
+        "maximum_training_label_resolved_at": maximum_training_resolved_at,
+        "validation_start_at": validation_start,
     }
+    return train, partition
 
 def build_project_logistic_folds(rows):
     """Faithful port of buildPurgedExpandingLogisticFolds() defaults."""
@@ -629,7 +653,7 @@ def main():
     if len(args.source_sha) != 40:
         raise RuntimeError("SOURCE_COMMIT_SHA_INVALID")
     rows, digest, raw_digest = load_rows(Path(args.input))
-    train, outer_validation, partition = split_outer(rows)
+    train, partition = split_outer(rows)
     folds = build_project_logistic_folds(train)
 
     fold_reports = []
