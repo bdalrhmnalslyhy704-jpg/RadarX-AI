@@ -61,7 +61,7 @@ const bootstrap=bootstrapInnerOofUncertainty(rows,{
     LOGISTIC_MATCHED:logisticScores
   },
   executionPolicyConfigurations:{
-    PAIRLOGIT_RANKER:{minimum_score:noAbstentionScoreFloor},
+    PAIRLOGIT_RANKER:{minimum_score:frozenSelectionScoreFloor},
     LOGISTIC_MATCHED:{match_trade_counts_with:'PAIRLOGIT_RANKER'}
   },
   topKGrid,
