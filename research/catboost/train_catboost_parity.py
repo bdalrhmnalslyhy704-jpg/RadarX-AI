@@ -196,36 +196,99 @@ def metrics(y, probabilities):
         "average_precision": float(average_precision_score(y, p)),
     }
 
-def pairwise_metrics(rows, probabilities):
-    if len(rows) != len(probabilities):
-        raise RuntimeError("PAIRWISE_SCORE_ROW_COUNT_MISMATCH")
+def pairwise_metrics(rows, logits, round_trip_cost_bps=30,
+                    minimum_return_gap_pct=0.50, max_pairs_per_timestamp=4):
+    """Port summarizeTcnLstmPairwiseLogitRanking() and its exact pair builder."""
+    if len(rows) != len(logits) or len(rows) < 20:
+        return {"status": "UNAVAILABLE", "reason": "ROWS_OR_LOGITS_INVALID",
+                "comparison_pairs": 0, "pairwise_accuracy_pct": None,
+                "pairwise_log_loss": None}
+    cost_pct = float(round_trip_cost_bps) / 100.0
     groups = {}
-    scores = np.asarray(probabilities, dtype=np.float64)
     for index, row in enumerate(rows):
-        key = int(row["at"]) // RANKING_BUCKET_MS
-        groups.setdefault(key, []).append((int(row["target"]), float(scores[index])))
-    pair_differences = []
-    for items in groups.values():
-        positive = [score for label, score in items if label == 1]
-        negative = [score for label, score in items if label == 0]
-        if positive and negative:
-            for pos in positive:
-                for neg in negative:
-                    pair_differences.append(pos - neg)
-    if not pair_differences:
-        return {"decision_groups": sum(len(v) >= 2 for v in groups.values()), "pair_count": 0,
-                "pairwise_accuracy": None, "pairwise_log_loss": None}
-    diff = np.asarray(pair_differences, dtype=np.float64)
-    accuracy = np.mean((diff > 0).astype(float) + 0.5 * (diff == 0).astype(float))
-    # Stable softplus(-difference), averaged across all within-timestamp
-    # positive/negative pairs. Lower is better.
-    pair_loss = np.maximum(-diff, 0) + np.log1p(np.exp(-np.abs(diff)))
+        realized = row.get("realized_return_pct")
+        if not isinstance(realized, (int, float)) or isinstance(realized, bool) or not math.isfinite(float(realized)):
+            return {"status": "UNAVAILABLE", "reason": "REALIZED_RETURN_EVIDENCE_INVALID",
+                    "comparison_pairs": 0, "pairwise_accuracy_pct": None,
+                    "pairwise_log_loss": None}
+        if not math.isfinite(float(logits[index])) or abs(float(logits[index])) > 30:
+            return {"status": "UNAVAILABLE", "reason": "MODEL_LOGIT_INVALID",
+                    "comparison_pairs": 0, "pairwise_accuracy_pct": None,
+                    "pairwise_log_loss": None}
+        bucket = int(row["at"]) // RANKING_BUCKET_MS
+        groups.setdefault(bucket, []).append({
+            "index": index,
+            "id": str(row.get("id", "")),
+            "symbol": str(row.get("symbol", "")).upper(),
+            "net_return_pct": float(realized) - cost_pct,
+        })
+
+    pairs = []
+    positive_opportunity_groups = 0
+    mixed_decision_groups = 0
+    for bucket, items in groups.items():
+        positive = [item for item in items if item["net_return_pct"] > 0]
+        non_positive = [item for item in items if item["net_return_pct"] <= 0]
+        if positive:
+            positive_opportunity_groups += 1
+        if positive and non_positive:
+            mixed_decision_groups += 1
+
+        ranked = sorted(items, key=lambda item: (
+            -item["net_return_pct"], item["symbol"], item["id"]
+        ))
+        edges = max(1, min(4, len(ranked) // 4))
+        candidates = []
+        for high_edge in range(edges):
+            for low_edge in range(edges):
+                better = ranked[high_edge]
+                worse = ranked[len(ranked) - 1 - low_edge]
+                gap = better["net_return_pct"] - worse["net_return_pct"]
+                if better["index"] != worse["index"] and gap >= minimum_return_gap_pct:
+                    candidates.append({
+                        "high_index": better["index"],
+                        "low_index": worse["index"],
+                        "high_id": better["id"],
+                        "low_id": worse["id"],
+                        "return_gap_pct": round(gap, 8),
+                        "decision_at": bucket * RANKING_BUCKET_MS,
+                    })
+        candidates.sort(key=lambda pair: (
+            -pair["return_gap_pct"], pair["high_id"], pair["low_id"]
+        ))
+        count = min(max_pairs_per_timestamp, len(candidates))
+        for index in range(count):
+            selected = math.floor((index + 0.5) * len(candidates) / count)
+            pairs.append(candidates[selected])
+
+    if not pairs:
+        return {
+            "status": "UNAVAILABLE",
+            "reason": "NO_MATURED_WITHIN_TIMESTAMP_RETURN_PAIRS",
+            "decision_group_count": len(groups),
+            "comparison_pairs": 0,
+            "pairwise_accuracy_pct": None,
+            "pairwise_log_loss": None,
+        }
+
+    loss = 0.0
+    correct = 0.0
+    for pair in pairs:
+        margin = float(logits[pair["high_index"]]) - float(logits[pair["low_index"]])
+        loss += max(0.0, -margin) + math.log1p(math.exp(-abs(margin)))
+        correct += 1.0 if margin > 0 else 0.5 if margin == 0 else 0.0
     return {
-        "decision_groups": sum(1 for values in groups.values()
-                               if any(x[0] == 1 for x in values) and any(x[0] == 0 for x in values)),
-        "pair_count": int(diff.size),
-        "pairwise_accuracy": float(accuracy),
-        "pairwise_log_loss": float(np.mean(pair_loss)),
+        "status": "AVAILABLE",
+        "decision_group_count": len(groups),
+        "comparison_pairs": len(pairs),
+        "pairwise_accuracy_pct": round(100.0 * correct / len(pairs), 4),
+        "pairwise_log_loss": round(loss / len(pairs), 8),
+        "pair_strategy": "RETURN_EXTREMES_V1",
+        "round_trip_cost_bps": round_trip_cost_bps,
+        "minimum_return_gap_pct": minimum_return_gap_pct,
+        "maximum_pairs_per_timestamp": max_pairs_per_timestamp,
+        "positive_opportunity_groups": positive_opportunity_groups,
+        "mixed_decision_groups": mixed_decision_groups,
     }
 
 def fit_project_logistic(train_rows, valid_rows, config):
@@ -388,8 +451,8 @@ def main():
             "brier_better": metrics(y, cp)["brier"] < logistic_result["metrics"]["brier"],
             "log_loss_better": metrics(y, cp)["log_loss"] < logistic_result["metrics"]["log_loss"],
             "pairwise_accuracy_better": (
-                catboost_pair["pairwise_accuracy"] is not None and logistic_pair["pairwise_accuracy"] is not None
-                and catboost_pair["pairwise_accuracy"] > logistic_pair["pairwise_accuracy"]
+                catboost_pair["status"] == "AVAILABLE" and logistic_pair["status"] == "AVAILABLE"
+                and catboost_pair["pairwise_accuracy_pct"] > logistic_pair["pairwise_accuracy_pct"]
             ),
             "pairwise_log_loss_better": (
                 catboost_pair["pairwise_log_loss"] is not None and logistic_pair["pairwise_log_loss"] is not None
