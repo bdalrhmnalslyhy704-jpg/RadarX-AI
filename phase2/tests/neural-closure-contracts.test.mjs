@@ -1568,6 +1568,18 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
       report.ranker_metrics.trade_count
     );
     assert.equal(
+      report.profitability_logistic_matched_eligibility.all_selected_meet_fixed_probability_gate,
+      true
+    );
+    assert.equal(
+      report.profitability_logistic_matched_eligibility.minimum_selected_probability>=0.5,
+      true
+    );
+    assert.equal(
+      report.profitability_logistic_matched_eligibility.selected_signal_count,
+      report.ranker_metrics.trade_count
+    );
+    assert.equal(
       report.paired_vs_profitability_logistic_bootstrap.status,
       'AVAILABLE'
     );
