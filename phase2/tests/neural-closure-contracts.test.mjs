@@ -1466,7 +1466,7 @@ test('inner OOF paired bootstrap reports walk-forward PnL uncertainty separately
       LOGISTIC_MATCHED:logisticScores
     },
     executionPolicyConfigurations:{
-      PAIRLOGIT_RANKER:{minimum_score:-1e9},
+      PAIRLOGIT_RANKER:{minimum_score:0},
       LOGISTIC_MATCHED:{match_trade_counts_with:'PAIRLOGIT_RANKER'}
     },
     topKGrid:[1],roundTripCostBps:30,
