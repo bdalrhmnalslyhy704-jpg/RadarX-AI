@@ -61,6 +61,7 @@ import {createOrderedTemporalRankerArtifact,verifyOrderedTemporalRankerArtifact,
 const DAY=86400000;
 const BASE=1_780_000_000_000;
 
+// [RUN-HURDLE-INNER-ONLY] verify artifact selector and ranker maximin ordering stay identical before retraining.
 test('artifact candidate ordering matches the ranker maximin dual-metric selector',()=>{
   const accuracyLed={minimum_fold_pairwise_accuracy_improvement_pct:0.40,
     minimum_fold_pairwise_log_loss_improvement:0.0025,
