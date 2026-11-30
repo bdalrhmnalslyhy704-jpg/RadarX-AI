@@ -1074,9 +1074,14 @@ test('Pre-Move deep scan keeps a low-volume symbol non-actionable and records th
     strategyEvaluator:evaluator
   });
   const result=await scanner.scanPreMoveSymbol({
-    symbol:'BTCUSDT',lastPrice:100,priceChange24h:1,highPrice24h:102,lowPrice24h:98,
-    quoteVolume24h:18000,tradeCount24h:420,quoteAsset:'USDT'
+    symbol:'EULUSDT',lastPrice:100,priceChange24h:1,highPrice24h:102,lowPrice24h:98,
+    quoteVolume24h:18000,tradeCount24h:420,quoteAsset:'USDT',
+    ticker_activity_priority_selected:true,low_volume_watch_priority_selected:true
   },1,{});
+  assert.equal(result.ticker_activity_priority_selected,true,
+    'the selected activity-priority bit must survive into the deep-scan row');
+  assert.equal(result.low_volume_watch_priority_selected,true,
+    'the low-volume priority bit must survive into the deep-scan row');
   assert.equal(result.data_status.volume_gate_pass,false);
   assert.equal(rest.calls.find(call=>call.type==='depth')?.limit,20,
     'the broad Pre-Move pass should fetch only the 20 closest book levels, sufficient for near-spread liquidity checks');
