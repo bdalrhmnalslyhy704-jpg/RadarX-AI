@@ -72,7 +72,7 @@ test('positive net return gate applies frozen per-row training-only cutoffs',()=
   ),/POSITIVE_NET_RETURN_GATE_INPUT_INVALID/);
 });
 
-test('train-only profitability cutoff chooses strictest grid value with 20 eligible decision groups',()=>{
+test('positive net return gate train-only cutoff chooses strictest grid value with 20 eligible decision groups',()=>{
   const rows=makeRows({days:12,rowsPerDay:60})
     .filter((row,index)=>index%15===0).slice(0,25);
   const probabilities=[
@@ -106,6 +106,10 @@ test('train-only profitability cutoff chooses strictest grid value with 20 eligi
     const gate=report.profitability_gate;
     assert.equal(report.status,'SELECTED_FROM_TRAINING_ONLY_POLICY_BLOCK');
     assert.equal(gate.minimum_probability,0.40);
+    assert.equal(gate.schema,'RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V3');
+    assert.equal(
+      report.schema,'RADARX_BUILD224_RANKER_TRAIN_ONLY_ENTRY_POLICY_SELECTION_V3'
+    );
     assert.equal(gate.threshold_selection_method,
       'STRICTEST_PREDECLARED_CUTOFF_WITH_MINIMUM_ELIGIBLE_DECISION_GROUP_SUPPORT');
     assert.equal(gate.threshold_selected_on_policy_selection_rows,true);
