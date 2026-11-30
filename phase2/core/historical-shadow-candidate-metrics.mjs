@@ -1,11 +1,11 @@
 const pct=(value,total)=>total>0?Number((100*value/total).toFixed(2)):null;
 const validCase=row=>row&&row.status==='COMPLETE'&&typeof row.positive_event_label==='boolean'&&
-  typeof row.candidate_shadow?.detected_before_anchor==='boolean';
+  typeof row.candidate_shadow?.candidate_detected_before_anchor==='boolean';
 
 function cohortConfusion(rows){
   const positive=rows.filter(row=>row.positive_event_label===true);
   const negative=rows.filter(row=>row.positive_event_label===false);
-  const tp=positive.filter(row=>row.candidate_shadow.detected_before_anchor).length;
+  const tp=positive.filter(row=>row.candidate_shadow.candidate_detected_before_anchor).length;
   const fn=positive.length-tp;
   const fp=negative.filter(row=>row.candidate_shadow.detected_before_anchor).length;
   const tn=negative.length-fp;
