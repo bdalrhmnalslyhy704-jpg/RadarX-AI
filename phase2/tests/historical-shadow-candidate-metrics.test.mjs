@@ -10,16 +10,17 @@ const record=(case_id,cohort,positive,detected,status='COMPLETE',extra={})=>({
     raw_detected_steps:detected?20:0,
     core_trigger_detected_steps:0,
     accepted_before_anchor:false,
+    strict_candidate_detected_before_anchor:false,
     ...extra
   }
 });
 
 test('candidate shadow metrics separate event detection from accepted alerts',()=>{
   const report=buildShadowCandidateMetrics([
-    record('p1','USER_SCREENSHOT_CANDIDATE',true,true),
-    record('p2','USER_SCREENSHOT_CANDIDATE',true,false),
-    record('n1','CONTROL',false,true),
-    record('n2','CONTROL',false,false),
+    record('p1','USER_SCREENSHOT_CANDIDATE',true,true,'COMPLETE',{strict_candidate_detected_before_anchor:true}),
+    record('p2','USER_SCREENSHOT_CANDIDATE',true,false,'COMPLETE',{strict_candidate_detected_before_anchor:false}),
+    record('n1','CONTROL',false,true,'COMPLETE',{strict_candidate_detected_before_anchor:false}),
+    record('n2','CONTROL',false,false,'COMPLETE',{strict_candidate_detected_before_anchor:false}),
     record('n3','CONTROL',false,true,'INCOMPLETE_REPLAY')
   ]);
   assert.equal(report.complete_cases,4);
@@ -35,6 +36,10 @@ test('candidate shadow metrics separate event detection from accepted alerts',()
   assert.equal(report.candidate_shadow_steps,8);
   assert.equal(report.raw_candidate_steps,40);
   assert.equal(report.accepted_decision_cases,0);
+  assert.equal(report.strict_candidate_metrics.true_positive_cases,1);
+  assert.equal(report.strict_candidate_metrics.false_negative_cases,1);
+  assert.equal(report.strict_candidate_metrics.false_positive_cases,0);
+  assert.equal(report.strict_candidate_metrics.negative_case_false_positive_rate_pct,0);
   assert.equal(report.limitations.shadow_mode_does_not_simulate_accepted_notifications,true);
 });
 
