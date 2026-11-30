@@ -106,6 +106,92 @@ function evaluateMovingAverages(rows,intervalMs,asOf){
  * completed candles strictly before each lead-time cutoff. It never changes
  * RadarX detector gates or emits a prediction.
  */
+function confusion(rows,patternKey){
+  const positive=rows.filter(row=>row.positive_event===true);
+  const negative=rows.filter(row=>row.positive_event===false);
+  const tp=positive.filter(row=>row.patterns[patternKey]===true).length;
+  const fn=positive.length-tp;
+  const fp=negative.filter(row=>row.patterns[patternKey]===true).length;
+  const tn=negative.length-fp;
+  const pct=(n,d)=>d?Number((100*n/d).toFixed(2)):null;
+  return {
+    cases:rows.length,positive_events:positive.length,negative_cases:negative.length,
+    pattern_positive_cases:tp+fp,true_positive_cases:tp,false_positive_cases:fp,
+    false_negative_cases:fn,true_negative_cases:tn,
+    positive_event_recall_pct:pct(tp,positive.length),
+    negative_case_specificity_pct:pct(tn,negative.length),
+    negative_case_false_positive_rate_pct:pct(fp,negative.length),
+    event_precision_pct:pct(tp,tp+fp)
+  };
+}
+
+/**
+ * Small-sample exploratory test of a source-motivated MA transition:
+ * 5m close above SMA7 and SMA25 while 1h and 4h closes remain below SMA99.
+ * This is a research descriptor, not an approved detector gate.
+ */
+export function buildPreEventMovingAveragePatternAudit(cases=[],{leadMinutes=[240,60,30,15,5]}={}){
+  const leads=[...new Set((Array.isArray(leadMinutes)?leadMinutes:[])
+    .map(Number).filter(value=>Number.isFinite(value)&&value>0&&value<=24*60))].sort((a,b)=>b-a);
+  const complete=(Array.isArray(cases)?cases:[]).filter(row=>
+    row?.forensics?.outcomes?.complete_24h===true&&
+    typeof row?.anchorMarker==='string'&&
+    typeof row?.cohort==='string');
+  const labeled=complete.map(row=>({
+    symbol:String(row.symbol??'').toUpperCase(),
+    cohort:String(row.cohort).toUpperCase(),
+    positive_event:row.anchorMarker==='FIRST_4PCT_RANGE_BREAK_WITH_8PCT_24H_FOLLOW_THROUGH',
+    snapshots:row.forensics?.moving_average_audit?.snapshots??[]
+  }));
+  const byLead={};
+  for(const lead of leads){
+    const rows=labeled.map(row=>{
+      const snap=row.snapshots.find(item=>item.lead_minutes===lead);
+      const frames=snap?.timeframes??{};
+      const five=frames['5m'],hour=frames['1h'],four=frames['4h'];
+      const required=[
+        five?.ready===true,hour?.ready===true,four?.ready===true,
+        five?.periods?.ma7?.ready===true,five?.periods?.ma25?.ready===true,
+        hour?.periods?.ma99?.ready===true,four?.periods?.ma99?.ready===true
+      ].every(Boolean);
+      const pattern=required&&
+        five.periods.ma7.price_above===true&&five.periods.ma25.price_above===true&&
+        hour.periods.ma99.price_above===false&&four.periods.ma99.price_above===false;
+      return {...row,ready:required,patterns:{mtf_short_reclaim_while_1h_4h_below_sma99:pattern}};
+    }).filter(row=>row.ready);
+    const patternKey='mtf_short_reclaim_while_1h_4h_below_sma99';
+    const byCohort={};
+    for(const cohort of [...new Set(rows.map(row=>row.cohort))].sort())
+      byCohort[cohort]=confusion(rows.filter(row=>row.cohort===cohort),patternKey);
+    byLead[String(lead)]={
+      lead_minutes_before_ex_post_anchor:lead,
+      ready_cases:rows.length,
+      pattern:'5m close > SMA7 and SMA25; 1h close < SMA99; 4h close < SMA99',
+      all_cases:confusion(rows,patternKey),
+      by_cohort:byCohort,
+      examples:rows.filter(row=>row.patterns[patternKey]).map(row=>({
+        symbol:row.symbol,cohort:row.cohort,positive_event:row.positive_event
+      }))
+    };
+  }
+  return {
+    schema_version:'RADARX_PRE_EVENT_MA_PATTERN_AUDIT_V1',
+    interpretation:'EXPLORATORY_CASE_LEVEL_DIAGNOSTIC_NOT_AN_OUT_OF_SAMPLE_TEST',
+    sample_cases:complete.length,
+    label:'first 4% range break with at least 8% 24h follow-through; exact trade-crossing timestamp unavailable',
+    leads:byLead,
+    limitations:{
+      selected_from_small_research_cohort:true,
+      screenshot_capture_time_unknown:true,
+      source_ma_type_not_specified:true,
+      timeframe_for_most_screenshots_not_specified:true,
+      simple_moving_average_used_as_research_proxy:true,
+      no_detector_gate_or_neural_training_label_changed:true,
+      not_trade_precision_or_profitability:true
+    }
+  };
+}
+
 export function buildPreEventMovingAverageAudit({
   fiveMinuteCandles=[],
   hourlyCandles=[],
