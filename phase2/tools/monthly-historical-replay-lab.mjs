@@ -144,7 +144,7 @@ async function main(){
   }
 
   const records=[],reports=[],expectedCaseIds=[];
-  let processed=0,coverageComplete=0,replayFailures=0,positiveAnchors=0,positiveAnchorsWithCandidate=0,positiveAnchorsAccepted=0;
+  let processed=0,coverageComplete=0,replayFailures=0,positiveAnchors=0,positiveAnchorsWithCandidate=0,positiveAnchorsWithStrictCandidate=0,positiveAnchorsAccepted=0;
   for(let index=0;index<allCases.length;index++){
     const row=allCases[index]??{};
     const symbol=String(row.symbol??'').toUpperCase();
@@ -196,9 +196,12 @@ async function main(){
     const replaySteps=Array.isArray(replayResult.steps)?replayResult.steps:[];
     const candidateSteps=replaySteps.filter(step=>step?.candidate_detected===true)
       .sort((a,b)=>Number(a.timestamp)-Number(b.timestamp));
+    const strictCandidateSteps=replaySteps.filter(step=>step?.strict_candidate_detected===true)
+      .sort((a,b)=>Number(a.timestamp)-Number(b.timestamp));
     const acceptedSteps=replaySteps.filter(step=>step?.decision==='ACCEPTED')
       .sort((a,b)=>Number(a.timestamp)-Number(b.timestamp));
     const firstCandidateAt=Number(candidateSteps[0]?.timestamp);
+    const firstStrictCandidateAt=Number(strictCandidateSteps[0]?.timestamp);
     const firstAcceptedAt=Number(acceptedSteps[0]?.timestamp);
     baseRecord.candidate_shadow={
       detected_steps:Number.isFinite(Number(replaySummary.candidate_detections))?Number(replaySummary.candidate_detections):candidateSteps.length,
@@ -208,6 +211,9 @@ async function main(){
         Number(replaySummary.core_trigger_candidate_detections):replaySteps.filter(step=>step?.core_trigger_candidate_detected===true).length,
       first_candidate_detected_at:Number.isFinite(firstCandidateAt)?firstCandidateAt:null,
       candidate_detected_before_anchor:Number.isFinite(firstCandidateAt)&&firstCandidateAt<anchorAt,
+      strict_detected_steps:strictCandidateSteps.length,
+      first_strict_candidate_detected_at:Number.isFinite(firstStrictCandidateAt)?firstStrictCandidateAt:null,
+      strict_candidate_detected_before_anchor:Number.isFinite(firstStrictCandidateAt)&&firstStrictCandidateAt<anchorAt,
       first_accepted_at:Number.isFinite(firstAcceptedAt)?firstAcceptedAt:null,
       accepted_before_anchor:Number.isFinite(firstAcceptedAt)&&firstAcceptedAt<anchorAt
     };
@@ -251,6 +257,7 @@ async function main(){
     reports.push(report);
     if(eventPositive)positiveAnchors++;
     if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.candidate_detected_before_anchor)positiveAnchorsWithCandidate++;
+    if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.strict_candidate_detected_before_anchor)positiveAnchorsWithStrictCandidate++;
     if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.accepted_before_anchor)positiveAnchorsAccepted++;
     process.stdout.write('[MONTHLY_REPLAY] '+(index+1)+'/'+allCases.length+' '+cohort+' '+symbol+
       ' '+baseRecord.status+' steps='+(report.results?.[0]?.summary?.replay_steps??0)+'\n');
@@ -298,6 +305,7 @@ async function main(){
       failed_or_skipped_cases:replayFailures,missing_or_failed_case_ids:records.filter(x=>x.status!=='COMPLETE').map(x=>x.case_id),
       positive_anchor_cases:positiveAnchors,
       positive_anchors_with_candidate_shadow_before_anchor:positiveAnchorsWithCandidate,
+      positive_anchors_with_strict_candidate_before_anchor:positiveAnchorsWithStrictCandidate,
       positive_anchors_with_accepted_decision_before_anchor:positiveAnchorsAccepted,
       regime_counts:records.reduce((m,x)=>{const k=x.market_regime??'UNKNOWN';m[k]=(m[k]||0)+1;return m;},{}),
       complete:allCasesComplete
