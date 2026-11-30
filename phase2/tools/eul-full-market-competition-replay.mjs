@@ -17,11 +17,14 @@ const DAY=24*60*MINUTE;
 const SCAN_LIMIT=MARKET_RADAR_DEFAULTS.preMoveCycleScanLimit;
 const PINNED_FRACTION=SCAN_LIMIT>1?0.10:0;
 const ACTIVITY_PRIORITY_LIMIT=8;
-const SNAPSHOT_TIMES=[
-  Date.parse('2026-11-29T22:10:00Z'),
-  Date.parse('2026-11-29T23:30:00Z'),
-  Date.parse('2026-11-29T23:45:00Z')
-];
+const FIRST_SNAPSHOT=Date.parse('2026-11-29T22:10:00Z');
+const EVENT_ONSET=Date.parse('2026-11-30T00:00:00Z');
+// Evaluate every minute before the first reference impulse candle.
+// The event-onset timestamp itself is excluded to avoid including any post-onset observation.
+const SNAPSHOT_TIMES=Array.from(
+  {length:(EVENT_ONSET-FIRST_SNAPSHOT)/MINUTE},
+  (_,index)=>FIRST_SNAPSHOT+index*MINUTE
+);
 const FETCH_START=SNAPSHOT_TIMES[0]-DAY-2*MINUTE;
 const FETCH_END=SNAPSHOT_TIMES.at(-1)-MINUTE;
 const OUTPUT=resolve(process.argv[2]||'artifacts/eul-historical-replay/market-competition.json');
@@ -322,18 +325,69 @@ async function main(){
     symbols_with_history:marketCandles.size,fetch_failed:failed.length,
     no_historical_data:noHistory.length,integrity_issues:integrityIssues.length
   }));
-  const snapshots=SNAPSHOT_TIMES.map(at=>buildMarketRankingAtTime({at,universe,marketCandles}));
+  const snapshots=SNAPSHOT_TIMES.map((at,index)=>{
+    const snapshot=buildMarketRankingAtTime({at,universe,marketCandles});
+    if((index+1)%10===0)console.log('MARKET_COMPETITION_RANK_PROGRESS '+JSON.stringify({
+      completed:index+1,total:SNAPSHOT_TIMES.length,at:snapshot.at,
+      eul_qualifies:snapshot.eul.qualifies_activity_priority,
+      eul_low_volume_rank:snapshot.eul.rank_in_low_volume_activity_competitors,
+      eul_reserved_lane:snapshot.eul.selected_in_reserved_low_volume_lane
+    }));
+    return snapshot;
+  });
   const pointInTimeTotals=snapshots.map(snapshot=>({
     at:snapshot.at,universe:snapshot.universe_symbol_total,
     metrics_ready:snapshot.historical_ticker_metrics_ready_total,
     coverage_ratio:snapshot.universe_symbol_total?
       snapshot.historical_ticker_metrics_ready_total/snapshot.universe_symbol_total:0
   }));
+  const eulActivityWindows=snapshots.filter(x=>x.eul.qualifies_activity_priority);
+  const eulReservedLaneWindows=snapshots.filter(x=>x.eul.selected_in_reserved_low_volume_lane);
+  const eulAnyPriorityWindows=snapshots.filter(x=>x.eul.selected_in_any_activity_priority_lane);
+  const eulDeepScanOffsetZeroWindows=snapshots.filter(x=>x.eul.selected_in_deep_scan_at_rotation_offset_zero);
+  const eulRankedLowVolumeWindows=snapshots.filter(x=>
+    Number.isFinite(x.eul.rank_in_low_volume_activity_competitors)
+  );
+  const bestEulLowVolumeRank=eulRankedLowVolumeWindows.length
+    ?Math.min(...eulRankedLowVolumeWindows.map(x=>x.eul.rank_in_low_volume_activity_competitors))
+    :null;
+  const eulMinuteSummary={
+    minutes_evaluated:snapshots.length,
+    window_start_utc:iso(FIRST_SNAPSHOT),
+    window_end_utc:iso(EVENT_ONSET-MINUTE),
+    event_onset_utc:iso(EVENT_ONSET),
+    eul_activity_qualified_minutes:eulActivityWindows.length,
+    eul_activity_first_utc:eulActivityWindows[0]?.at??null,
+    eul_activity_last_utc:eulActivityWindows.at(-1)?.at??null,
+    eul_low_volume_ranked_minutes:eulRankedLowVolumeWindows.length,
+    best_low_volume_activity_rank:bestEulLowVolumeRank,
+    eul_reserved_low_volume_lane_minutes:eulReservedLaneWindows.length,
+    eul_any_activity_priority_lane_minutes:eulAnyPriorityWindows.length,
+    eul_selected_in_deep_scan_at_rotation_offset_zero_minutes:eulDeepScanOffsetZeroWindows.length,
+    first_reserved_lane_utc:eulReservedLaneWindows[0]?.at??null,
+    first_any_activity_priority_utc:eulAnyPriorityWindows[0]?.at??null,
+    first_deep_scan_offset_zero_utc:eulDeepScanOffsetZeroWindows[0]?.at??null,
+    qualification_timeline:eulActivityWindows.map(x=>({
+      at:x.at,price_usdt:x.eul.price_usdt,
+      quote_volume_24h_usdt:x.eul.quote_volume_24h_usdt,
+      activity_score:x.eul.activity_score,
+      volume_acceleration_ratio:x.eul.volume_acceleration_ratio,
+      trade_acceleration_ratio:x.eul.trade_acceleration_ratio,
+      low_volume_competitor_rank:x.eul.rank_in_low_volume_activity_competitors,
+      selected_reserved_lane:x.eul.selected_in_reserved_low_volume_lane,
+      selected_any_activity_lane:x.eul.selected_in_any_activity_priority_lane,
+      deep_scan_offset_zero:x.eul.selected_in_deep_scan_at_rotation_offset_zero
+    }))
+  };
   const eulAtAllTimes=snapshots.every(x=>x.eul.present_in_point_in_time_rows);
   const fetchCoverageComplete=failed.length===0&&integrityIssues.length===0;
   const report={
     schema:'RADARX_BUILD224_EUL_FULL_MARKET_COMPETITION_REPLAY_V1',
-    status:fetchCoverageComplete&&eulAtAllTimes?'FULL_CURRENT_UNIVERSE_CANDIDATE_REPLAY':'INCOMPLETE_OR_EUL_NOT_PRESENT',
+    status:fetchCoverageComplete&&eulAtAllTimes&&noHistory.length===0
+      ?'FULL_CURRENT_UNIVERSE_CANDIDATE_REPLAY'
+      :fetchCoverageComplete&&eulAtAllTimes
+        ?'RECONSTRUCTED_WITH_SYMBOLS_WITHOUT_HISTORICAL_CANDLES'
+        :'INCOMPLETE_OR_EUL_NOT_PRESENT',
     decision:'NO_PRODUCTION_OR_PROFITABILITY_CLAIM',
     market:'BINANCE_SPOT_USDT',
     data_source:'BINANCE_PUBLIC_SPOT_EXCHANGE_INFO_AND_1M_KLINES',
@@ -364,9 +418,11 @@ async function main(){
       activity_priority_limit:ACTIVITY_PRIORITY_LIMIT,
       rotation_offset:0,
       rotation_cursor_history:'NOT_ARCHIVED; ACTIVITY_AND_PINNED_SELECTIONS_ARE_CURSOR_INDEPENDENT',
+      market_competition_temporal_resolution:'EVERY_MINUTE_FROM_22_10_UTC_TO_23_59_UTC_BEFORE_EVENT_ONSET',
       price_inputs:'CLOSED_1M_CANDLES_ONLY',
       orderbook:'NOT_RECONSTRUCTED; THIS TEST EVALUATES_DISCOVERY_PRIORITY_ONLY'
     },
+    eul_minute_by_minute_summary:eulMinuteSummary,
     snapshots,
     limits:{
       historical_exchange_info:'Binance does not provide an archived point-in-time exchangeInfo response here; symbols delisted before retrieval cannot be recovered, and current listed symbols are projected back.',
@@ -383,7 +439,12 @@ async function main(){
   const {dirname}=await import('node:path');
   await mkdir(dirname(OUTPUT),{recursive:true});
   await writeFile(OUTPUT,JSON.stringify(report,null,2)+'\n','utf8');
-  console.log('EUL_MARKET_COMPETITION_DETAIL='+JSON.stringify(report));
+  console.log('EUL_MARKET_COMPETITION_SUMMARY='+JSON.stringify({
+    status:report.status,
+    collection:report.collection,
+    eul_minute_by_minute_summary:eulMinuteSummary,
+    raw_market_candle_sha256:report.raw_market_candle_sha256
+  }));
   console.log('EUL_MARKET_COMPETITION_REPORT='+OUTPUT);
 }
 
