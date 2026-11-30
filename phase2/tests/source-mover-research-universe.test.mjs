@@ -25,8 +25,8 @@ test('matched controls require 45 daily candles, directional crypto, volume floo
     coin('STABLEUSDT','XUSD',1_050_000,0,75),
     coin('PLATFORMUSDT','RWUSD',1_050_000,0,75),
     coin('LOWQVUSDT','LOWQV',100_000,0,75),
-    coin('MOVERUSDT','MOVER',1_050_000,8,75),
-    coin('DUMPUSDT','DUMP',1_050_000,-7,75),
+    coin('MOVERUSDT','MOVER',1_050_000,11,75),
+    coin('DUMPUSDT','DUMP',1_050_000,-11,75),
     coin('CANDIDATEUSDT','CANDIDATE',1_050_000,0,75)
   ],{
     excludedSymbols:['CANDIDATEUSDT'],
@@ -43,5 +43,7 @@ test('control sample cap and documented policy are fixed',()=>{
   const selected=selectMatchedResearchControls(coins,{maxControls:RESEARCH_CONTROL_POLICY.max_controls});
   assert.equal(selected.length,24);
   assert.equal(RESEARCH_CONTROL_POLICY.min_daily_history_candles,45);
+  assert.equal(RESEARCH_CONTROL_POLICY.min_monthly_return_pct,-10);
+  assert.equal(RESEARCH_CONTROL_POLICY.max_monthly_return_pct,10);
   assert.equal(RESEARCH_CONTROL_POLICY.min_quote_volume_usdt,750_000);
 });
