@@ -5,7 +5,7 @@ import {buildShadowCandidateMetrics} from '../core/historical-shadow-candidate-m
 const record=(case_id,cohort,positive,detected,status='COMPLETE',extra={})=>({
   case_id,cohort,positive_event_label:positive,status,
   candidate_shadow:{
-    detected_before_anchor:detected,
+    candidate_detected_before_anchor:detected,
     detected_steps:detected?4:0,
     raw_detected_steps:detected?20:0,
     core_trigger_detected_steps:0,
