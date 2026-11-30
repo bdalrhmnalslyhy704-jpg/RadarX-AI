@@ -12,7 +12,7 @@ Status: historical research replay only. No production promotion, no live orders
 - Retrieved 1,771 EUL 1m candles, 207 EUL 15m candles, and 207 BTC 15m candles.
 - EUL 1m coverage: 2026-11-28 20:00 UTC through 2026-11-30 01:30 UTC.
 - EUL/BTC 15m coverage: 2026-11-27 22:00 UTC through 2026-11-30 01:30 UTC.
-- The replay uses completed candles only. Rolling 24h quote volume and trade count are reconstructed from the preceding 1,440 closed one-minute candles; activity baselines are separated by 60 seconds.
+- The replay uses completed candles only and verifies exact one-minute/fifteen-minute candle continuity over each requested interval. Rolling 24h quote volume and trade count are reconstructed at minute boundaries from the preceding 1,440 closed one-minute candles; activity baselines are separated by 60 seconds. This is minute-aligned, not sub-minute ticker precision.
 
 ## Observed results
 
@@ -64,6 +64,7 @@ With no historical order-book snapshot, the strict replay retained a low-liquidi
 
 - The exact live full-market universe and competing activity candidates at each historical scan cycle were not reconstructed. Therefore the replay does not prove the historical scanner actually selected EUL in real time.
 - Historical bid/ask depth and the liquidity-quality score are not present in Binance klines. The special buyer-absorption flag at 23:45 is counterfactual only.
+- The reconstructed 24h ticker values are minute-aligned from closed candles, not exact sub-minute ticker snapshots.
 - This is a specific EUL case study, not evidence of general recall, profitability, or model superiority.
 - The Smart Trader fixed training cohort did not include EUL; this replay does not validate that ML model.
 - The change remains on an isolated experiment branch. It has not been merged or deployed.
