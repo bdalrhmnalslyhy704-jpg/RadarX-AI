@@ -46,6 +46,22 @@ test('pre-event SMA audit exposes 7/25/99 states on 5m, 1h and 4h closed candles
   assert.equal(report.limits.no_future_candle_used,true);
 });
 
+test('direct 4h warmup candles can establish SMA99 without synthetic hourly aggregation',()=>{
+  const FOUR_HOUR=4*HOUR;
+  const eventAt=150*FOUR_HOUR;
+  const five=makeRows({count:150*48,intervalMs:FIVE,base:10,step:0.0001});
+  const hourly=makeRows({count:50,intervalMs:HOUR,base:10,step:0.001});
+  const fourHour=makeRows({count:150,intervalMs:FOUR_HOUR,base:10,step:0.01});
+  const report=buildPreEventMovingAverageAudit({
+    fiveMinuteCandles:five,hourlyCandles:hourly,fourHourCandles:fourHour,
+    eventAt,leadMinutes:[60]
+  });
+  const frames=report.snapshots[0].timeframes;
+  assert.equal(frames['4h'].periods.ma99.ready,true);
+  assert.equal(frames['1h'].periods.ma99.ready,false);
+  assert.equal(frames['4h'].no_future_data_used,true);
+});
+
 test('future candles and gaps are excluded rather than filled for SMA readiness',()=>{
   const eventAt=500*HOUR;
   const hourly=makeRows({count:502,intervalMs:HOUR,base:5,step:0.01});
