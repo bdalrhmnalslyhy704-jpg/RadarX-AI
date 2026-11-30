@@ -6,10 +6,11 @@ Status: historical research replay only. No production promotion, no live orders
 
 - Experiment branch: `experiment/build224-eul-low-volume-watch-priority-20261130`
 - Replay script: `phase2/tools/eul-historical-pre-move-replay.mjs`
-- Replay workflow: [Build224 EUL historical early-watch replay](https://github.com/bdalrhmnalslyhy704-jpg/RadarX-AI/actions/runs/46432756997)
+- Replay workflow: [Build224 EUL historical early-watch replay](https://github.com/bdalrhmnalslyhy704-jpg/RadarX-AI/actions/runs/46433084233)
 - Data source: Binance public Spot REST klines.
 - Raw normalized replay SHA-256: `0e54a6ddad35b35339871c647e72bc917ab6dbe77985ffc1c0212a72016bd272`
-- Retrieved 1,771 EUL 1m candles, 207 EUL 15m candles, and 207 BTC 15m candles.
+- Retrieved 1,771 EUL 1m candles, 207 EUL 15m candles, and 207 BTC 15m candles; all three windows passed exact interval continuity checks with no missing bars.
+- Focused scanner validation: [58/58 tests passed](https://github.com/bdalrhmnalslyhy704-jpg/RadarX-AI/actions/runs/46433084264).
 - EUL 1m coverage: 2026-11-28 20:00 UTC through 2026-11-30 01:30 UTC.
 - EUL/BTC 15m coverage: 2026-11-27 22:00 UTC through 2026-11-30 01:30 UTC.
 - The replay uses completed candles only and verifies exact one-minute/fifteen-minute candle continuity over each requested interval. Rolling 24h quote volume and trade count are reconstructed at minute boundaries from the preceding 1,440 closed one-minute candles; activity baselines are separated by 60 seconds. This is minute-aligned, not sub-minute ticker precision.
