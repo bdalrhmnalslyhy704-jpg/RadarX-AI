@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - experiment/build224-eul-low-volume-watch-priority-20261130
+      - experiment/build224-independent-random-controls-20261130
     paths:
       - research/experiments/USER_SUPPLIED_MOVER_SCREENSHOTS_20261130.json
       - phase2/tools/monthly-move-forensics.mjs
@@ -13,6 +14,7 @@ on:
       - phase2/tests/historical-replay.test.mjs
       - phase2/core/historical-shadow-candidate-metrics.mjs
       - phase2/core/source-mover-research-universe.mjs
+      - phase2/tests/source-mover-research-universe.test.mjs
       - phase2/core/screenshot-snapshot-matcher.mjs
       - phase2/tests/screenshot-snapshot-matcher.test.mjs
       - phase2/tests/source-mover-research-universe.test.mjs
@@ -32,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: radarx-user-supplied-mover-study
+  group: radarx-user-supplied-mover-study-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -170,7 +172,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Require complete replay coverage and expose detector NO-GO separately
+      - name: Require complete replay coverage and 20 independent random-time controls
         if: always()
         run: |
           node --input-type=module <<'NODE'
@@ -179,7 +181,8 @@ jobs:
           const path='reports/radarx-user-supplied-mover-study/pre-move-replay/monthly-learning-summary.json';
           if(!fs.existsSync(path)) throw new Error('MONTHLY_REPLAY_SUMMARY_MISSING');
           const report=JSON.parse(fs.readFileSync(path,'utf8'));
-          const readiness=evaluateHistoricalStudyReadiness(report,{minimumCandidateCases:27,minimumControlCases:8});
+          const readiness=evaluateHistoricalStudyReadiness(report,{minimumCandidateCases:27,minimumControlCases:20});
           console.log(JSON.stringify(readiness,null,2));
+          if((report.coverage?.independent_control_anchor_cases??0)<20) throw new Error('FEWER_THAN_20_INDEPENDENT_RANDOM_TIME_CONTROL_ANCHORS');
           if(!readiness.study_integrity.passed) throw new Error('HISTORICAL_REPLAY_COVERAGE_GATE_FAILED');
           NODE
