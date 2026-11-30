@@ -8,6 +8,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {isTokenizedSecurityCandidateSymbol} from '../core/market-wide-light-scan.mjs';
+import {buildPreEventMovingAverageAudit} from '../core/pre-event-moving-average-audit.mjs';
 
 const HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
 const DAY = 86400000, HOUR = 3600000, M5 = 300000;
@@ -138,7 +139,7 @@ function summarizeWindow(rows,baseline,at){
     taker_buy_share:rnd(q>0?buy/q:null,4),mean_close_location:rnd(avg(locs)),green_candle_pct:rnd(100*a.filter(c=>c.close>c.open).length/a.length,2),
     range_vs_baseline:rnd(ratio(med(ranges),br)),phase_return_pct:rnd(pct(a.at(-1).close,a[0].open))};
 }
-function forensics(raw,at,symbol){
+function forensics(raw,at,symbol,hourlyRows=[]){
   const a=klines(raw,M5),base=a.filter(c=>c.openTime>=at-48*HOUR&&c.closeTime<at-24*HOUR),wins={};
   // Match the live Radar 8 transition lane: last 12 closed 5m bars vs preceding 36.
   const beforeAnchor=a.filter(c=>c.openTime<at&&c.closeTime<at);
@@ -184,7 +185,9 @@ function forensics(raw,at,symbol){
   const start=bar?.open??a.find(c=>c.closeTime>=at)?.close??null;
   const next=(rows,field,fn)=>rows.length&&start>0?rnd(fn(rows.map(c=>c[field]))/start-1)*100:null;
   const baseQuote=med(base.map(c=>c.quoteVolume)),baseTrades=med(base.map(c=>c.trades));
-  return {symbol,anchor_time:time(at),anchor_candle:bar?{open:bar.open,high:bar.high,low:bar.low,close:bar.close,return_pct:rnd(pct(bar.close,bar.open)),
+  return {symbol,anchor_time:time(at),
+    moving_average_audit:buildPreEventMovingAverageAudit({fiveMinuteCandles:a,hourlyCandles:hourlyRows,eventAt:at,leadMinutes:[240,60,30,15,5]}),
+    anchor_candle:bar?{open:bar.open,high:bar.high,low:bar.low,close:bar.close,return_pct:rnd(pct(bar.close,bar.open)),
       volume_vs_baseline:rnd(ratio(bar.quoteVolume,baseQuote)),trades_vs_baseline:rnd(ratio(bar.trades,baseTrades)),taker_buy_share:rnd(taker(bar),4),close_location:rnd(loc(bar)),range_pct:rnd(rangePct(bar),4)}:null,
     baseline_24h:{bars:base.length,median_quote_volume_5m:rnd(baseQuote),median_trades_5m:rnd(baseTrades),median_range_pct:rnd(med(base.map(rangePct).filter(Number.isFinite)),4),
       taker_buy_share:rnd(base.reduce((s,c)=>s+c.buyQuote,0)/Math.max(1,base.reduce((s,c)=>s+c.quoteVolume,0)),4),
@@ -211,6 +214,23 @@ function aggregate(cases,cohort){
     out.transition[key]=rnd(med(a.map(c=>c.forensics.transition_snapshot?.[key]).filter(Number.isFinite)),4);
   for(const key of ['next_4h_mfe_pct','next_4h_mae_pct','next_24h_mfe_pct','next_24h_mae_pct'])
     out.outcomes[key]=rnd(med(a.map(c=>c.forensics.outcomes[key]).filter(Number.isFinite)));
+  out.moving_average_audit={};
+  for(const lead of [240,60,30,15,5]){
+    out.moving_average_audit[String(lead)]={};
+    for(const timeframe of ['5m','1h','4h']){
+      const frames=a.map(c=>c.forensics.moving_average_audit?.snapshots?.find(x=>x.lead_minutes===lead)?.timeframes?.[timeframe]).filter(Boolean);
+      const ready=frames.filter(frame=>frame.ready);
+      const summary={ready_cases:ready.length,available_cases:frames.length,bullish_sma_stack_pct:null,periods:{}};
+      summary.bullish_sma_stack_pct=ready.length?rnd(100*ready.filter(frame=>frame.bullish_sma_7_25_99_stack===true).length/ready.length,2):null;
+      for(const period of [7,25,99]){
+        const key='ma'+period,valid=ready.filter(frame=>frame.periods?.[key]?.ready===true);
+        summary.periods[key]={ready_cases:valid.length,price_above_pct:valid.length?
+          rnd(100*valid.filter(frame=>frame.periods[key].price_above===true).length/valid.length,2):null,
+          median_distance_pct:med(valid.map(frame=>frame.periods[key].distance_pct).filter(Number.isFinite))};
+      }
+      out.moving_average_audit[String(lead)][timeframe]=summary;
+    }
+  }
   return out;
 }
 function markdown(report){
@@ -220,6 +240,7 @@ function markdown(report){
     '- Deep cases in selected research cohorts: '+report.cases.filter(c=>c.forensics).length+'; failures: '+report.cases.filter(c=>c.error).length,
     '- Data: closed Binance Spot daily, hourly and 5m klines. No account endpoints, keys, fabricated candles or unfinished candles.',
     '- Kline taker-buy ratio is an aggressor-flow proxy. Historical order-book depth/imbalance cannot be reconstructed from the standard kline endpoint.',
+    '- Moving-average audit computes SMA(7/25/99) on completed 5m/1h/4h candles before each ex-post event marker; the source PDF does not specify MA type or chart timeframe for most rows, so these values are research proxies, not a literal recreation of every screenshot.',
     '- Anchor is an ex-post event alignment only; it is not a model alert or proof of predictiveness. Only outcomes observed after the anchor are reported.','',
     '## Cohort comparison','','| Cohort | Cases | Pre-6h volume ratio | Pre-6h trade ratio | Pre-6h taker-buy share | Median next-24h MFE | Median next-24h MAE |','|---|---:|---:|---:|---:|---:|---:|'];
   for(const c of report.cohort_summary)lines.push('| '+c.cohort+' | '+c.cases+' | '+(c.phases.pre_6h.volume_median_ratio??'n/a')+' | '+(c.phases.pre_6h.trades_median_ratio??'n/a')+' | '+(c.phases.pre_6h.taker_buy_share??'n/a')+' | '+(c.outcomes.next_24h_mfe_pct??'n/a')+'% | '+(c.outcomes.next_24h_mae_pct??'n/a')+'% |');
@@ -228,6 +249,12 @@ function markdown(report){
     if(!c.forensics){lines.push('| '+c.cohort+' | '+c.symbol+' | '+fmt(c.monthlyReturnPct)+' | '+Math.round(c.quoteVolume24h||0)+' | n/a | FAILED | n/a | n/a | n/a | n/a | n/a |');continue;}
     const w=c.forensics.windows.pre_3h,o=c.forensics.outcomes;
     lines.push('| '+c.cohort+' | '+c.symbol+' | '+fmt(c.monthlyReturnPct)+' | '+Math.round(c.quoteVolume24h||0)+' | '+c.forensics.anchor_time+' | '+c.anchorMarker+' | '+(w.volume_median_ratio??'n/a')+' | '+(w.trades_median_ratio??'n/a')+' | '+(w.taker_buy_share??'n/a')+' | '+(o.next_24h_mfe_pct??'n/a')+'% | '+(o.next_24h_mae_pct??'n/a')+'% |');
+  }
+  lines.push('','## Closed-candle SMA alignment before the event marker','','| Cohort | Lead minutes | Timeframe | Ready cases | SMA7 above % | SMA25 above % | SMA99 above % | Bullish SMA stack % |','|---|---:|---|---:|---:|---:|---:|---:|');
+  for(const c of report.cohort_summary)for(const lead of ['240','60','30','15','5'])for(const timeframe of ['5m','1h','4h']){
+    const ma=c.moving_average_audit?.[lead]?.[timeframe];
+    if(!ma)continue;
+    lines.push('| '+c.cohort+' | '+lead+' | '+timeframe+' | '+ma.ready_cases+' | '+(ma.periods.ma7.price_above_pct??'n/a')+' | '+(ma.periods.ma25.price_above_pct??'n/a')+' | '+(ma.periods.ma99.price_above_pct??'n/a')+' | '+(ma.bullish_sma_stack_pct??'n/a')+' |');
   }
   lines.push('','## Timeline feature summary','','| Cohort | Window before anchor | Volume ratio | Trade ratio | Taker-buy share | Close-location | Green candles % | Range ratio | Return % |','|---|---|---:|---:|---:|---:|---:|---:|---:|');
   for(const c of report.cohort_summary)for(const p of ['pre_24h','pre_12h','pre_6h','pre_3h','pre_1h','pre_30m']){
@@ -294,7 +321,7 @@ async function main(){
     const anchor=findAnchor(hourly);
     if(!anchor.rows.length)throw new Error('NO_CLOSED_HOURLY_CANDLES');
     const five=await getJson('/api/v3/klines',{symbol:coin.symbol,interval:'5m',startTime:Math.max(start-2*DAY,anchor.at-48*HOUR),endTime:Math.min(END,anchor.at+DAY+M5),limit:1000});
-    return {anchorMarker:anchor.marker,anchorDiagnostics:{rise_pct:rnd(anchor.rise),follow_through_pct:rnd(anchor.follow)},forensics:forensics(five,anchor.at,coin.symbol)};
+    return {anchorMarker:anchor.marker,anchorDiagnostics:{rise_pct:rnd(anchor.rise),follow_through_pct:rnd(anchor.follow)},forensics:forensics(five,anchor.at,coin.symbol,anchor.rows)};
   });
   const cases=selected.map((coin,i)=>({symbol:coin.symbol,baseAsset:coin.baseAsset,cohort:coin.cohort,monthlyReturnPct:rnd(coin.monthlyReturnPct),
     quoteVolume24h:rnd(coin.quoteVolume24h,0),trades24h:coin.trades24h,monthStart:time(coin.monthStart),monthEnd:time(coin.monthEnd),
