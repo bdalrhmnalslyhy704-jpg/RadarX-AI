@@ -123,3 +123,26 @@ test('multiple time anchors remain clustered under one control symbol',()=>{
   assert.equal(report.limitations.repeated_random_time_windows_must_be_clustered_by_symbol,true);
   assert.equal(report.limitations.case_level_precision_is_not_an_estimate_of_live_alert_precision,true);
 });
+
+test('screenshot cohort membership never declares a positive event',()=>{
+  const report=buildShadowCandidateMetrics([
+    record('candidate-positive','USER_SCREENSHOT_CANDIDATE',true,true,'COMPLETE',{
+      nearest_candidate_lead_minutes:20,nearest_strict_lead_minutes:20,
+      strict_candidate_detected_before_anchor:true
+    }),
+    record('candidate-negative','USER_SCREENSHOT_CANDIDATE',false,false,'COMPLETE',{
+      nearest_candidate_lead_minutes:null,nearest_strict_lead_minutes:null,
+      strict_candidate_detected_before_anchor:false
+    }),
+    record('control-negative','CONTROL',false,false,'COMPLETE',{
+      nearest_candidate_lead_minutes:null,nearest_strict_lead_minutes:null,
+      strict_candidate_detected_before_anchor:false
+    })
+  ]);
+  assert.equal(report.by_cohort.USER_SCREENSHOT_CANDIDATE.positive_cases,1);
+  assert.equal(report.by_cohort.USER_SCREENSHOT_CANDIDATE.negative_cases,1);
+  assert.equal(report.control_sample_design.screenshot_membership_does_not_assign_event_labels,true);
+  assert.equal(report.control_sample_design.candidate_and_control_anchors_are_both_outcome_blind,true);
+  assert.equal(report.limitations.screenshot_membership_is_not_used_as_a_positive_event_label,true);
+  assert.equal(report.limitations.both_cohorts_use_outcome_blind_random_time_anchors,true);
+});
