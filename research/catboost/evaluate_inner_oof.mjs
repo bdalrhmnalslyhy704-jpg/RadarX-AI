@@ -72,7 +72,7 @@ const gatedLogisticScores=maskRankingScoresByPositiveNetReturnProbability(
   positiveNetReturnProbabilityThresholds
 ).scores;
 const gatedProfitabilityLogistic=maskRankingScoresByPositiveNetReturnProbability(
-  positiveNetReturnProbabilities,positiveNetReturnProbabilities,
+  positiveNetReturnLogisticProbabilities,positiveNetReturnProbabilities,
   positiveNetReturnProbabilityThresholds
 );
 const bootstrapRepetitions=Number(input.bootstrap_repetitions??1000);
@@ -388,7 +388,7 @@ const gates={
     bootstrap.execution?.matched_comparator_trade_counts_by_decision_bucket===true
 };
 const report={
-  schema:'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V3',
+  schema:'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V4',
   status:'EVALUATED_DIAGNOSTIC_ONLY',
   evaluation_partition:'INNER_OOF_VALIDATION_ONLY',
   cohort_sha256:input.cohort_sha256,
