@@ -2,12 +2,12 @@ const pct=(value,total)=>total>0?Number((100*value/total).toFixed(2)):null;
 const validCase=row=>row&&row.status==='COMPLETE'&&typeof row.positive_event_label==='boolean'&&
   typeof row.candidate_shadow?.candidate_detected_before_anchor==='boolean';
 
-function cohortConfusion(rows){
+function cohortConfusion(rows,detectedField='candidate_detected_before_anchor'){
   const positive=rows.filter(row=>row.positive_event_label===true);
   const negative=rows.filter(row=>row.positive_event_label===false);
-  const tp=positive.filter(row=>row.candidate_shadow.candidate_detected_before_anchor).length;
+  const tp=positive.filter(row=>row.candidate_shadow[detectedField]===true).length;
   const fn=positive.length-tp;
-  const fp=negative.filter(row=>row.candidate_shadow.candidate_detected_before_anchor).length;
+  const fp=negative.filter(row=>row.candidate_shadow[detectedField]===true).length;
   const tn=negative.length-fp;
   const detected=tp+fp;
   return {
@@ -38,6 +38,12 @@ export function buildShadowCandidateMetrics(records=[]){
     byCohort[cohort]=cohortConfusion(complete.filter(row=>String(row.cohort??'UNKNOWN')===cohort));
   }
   const overall=cohortConfusion(complete);
+  const strictComplete=complete.filter(row=>typeof row.candidate_shadow?.strict_candidate_detected_before_anchor==='boolean');
+  const strictByCohort={};
+  for(const cohort of [...new Set(strictComplete.map(row=>String(row.cohort??'UNKNOWN')))].sort()){
+    strictByCohort[cohort]=cohortConfusion(strictComplete.filter(row=>String(row.cohort??'UNKNOWN')===cohort),'strict_candidate_detected_before_anchor');
+  }
+  const strictOverall=cohortConfusion(strictComplete,'strict_candidate_detected_before_anchor');
   return {
     schema_version:'RADARX_SHADOW_CANDIDATE_CASE_METRICS_V1',
     interpretation:'CASE_LEVEL_CANDIDATE_DETECTION_ONLY_NOT_PUSH_OR_TRADE_PERFORMANCE',
@@ -45,6 +51,12 @@ export function buildShadowCandidateMetrics(records=[]){
     incomplete_case_ids:incomplete.map(row=>row.case_id),
     ...overall,
     by_cohort:byCohort,
+    strict_candidate_metrics:{
+      cases_with_strict_gate_audit:strictComplete.length,
+      ...strictOverall,
+      by_cohort:strictByCohort,
+      definition:'Closed-candle score/band/data/risk gates plus live micro-fingerprint eligibility and the 750,000 USDT quote-volume floor; historical order-book/push delivery remain unavailable.'
+    },
     limitations:{
       shadow_mode_does_not_simulate_accepted_notifications:true,
       orderbook_and_push_delivery_not_replayed:true,
