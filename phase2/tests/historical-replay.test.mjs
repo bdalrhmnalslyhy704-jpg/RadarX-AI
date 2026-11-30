@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {aggregateFiveMinuteCandles, normalizeHistoricalCandles, runHistoricalReplay} from '../core/historical-replay.mjs';
-import {fetchAggregateTrades, withHistoricalRateLimitRetry, historicalProfileRequirements, assessHistoricalProfileCoverage, buildCandidateShadowResult, buildRadar8StrictShadowGate, attachHistoricalMoveOutcomeAnalysis, countExpectedClosedMinuteCandles, HISTORICAL_DETECTOR_PROFILES, qualifiesHighActivityStructurePendingShadow} from '../tools/historical-replay.mjs';
+import {fetchAggregateTrades, withHistoricalRateLimitRetry, historicalProfileRequirements, assessHistoricalProfileCoverage, buildCandidateShadowResult, buildRadar8StrictShadowGate, attachHistoricalMoveOutcomeAnalysis, countExpectedClosedMinuteCandles, HISTORICAL_DETECTOR_PROFILES, qualifiesHighActivityStructurePendingShadow, shouldFetchHistoricalAggTrades} from '../tools/historical-replay.mjs';
 
 
 const MINUTE = 60_000;
@@ -784,4 +784,10 @@ test('Radar 8 strict shadow gate fails closed when the micro fingerprint is inco
   assert.equal(incompleteMicro.micro_fingerprint_eligible,false);
   assert.equal(incompleteMicro.radar_alert_and_micro_gate_eligible,false);
   assert.equal(incompleteMicro.eligible,false);
+});
+
+test('candle-only Radar 8 replay skips aggregate-trade archive and REST retrieval',()=>{
+  assert.equal(shouldFetchHistoricalAggTrades('RADAR8_PREMOVE_SHADOW'),false);
+  assert.equal(shouldFetchHistoricalAggTrades('EARLY_EXPANSION_RADAR'),false);
+  assert.equal(shouldFetchHistoricalAggTrades('WHALE_ACCUMULATION_RADAR'),true);
 });
