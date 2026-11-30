@@ -1,5 +1,6 @@
 const pct=(value,total)=>total>0?Number((100*value/total).toFixed(2)):null;
-const validCase=row=>row&&row.status==='COMPLETE'&&typeof row.candidate_shadow?.detected_before_anchor==='boolean';
+const validCase=row=>row&&row.status==='COMPLETE'&&typeof row.positive_event_label==='boolean'&&
+  typeof row.candidate_shadow?.detected_before_anchor==='boolean';
 
 function cohortConfusion(rows){
   const positive=rows.filter(row=>row.positive_event_label===true);
