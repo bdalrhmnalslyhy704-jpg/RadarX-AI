@@ -17,6 +17,9 @@ on:
       - phase2/tests/screenshot-snapshot-matcher.test.mjs
       - phase2/tests/source-mover-research-universe.test.mjs
       - phase2/tests/historical-shadow-candidate-metrics.test.mjs
+      - phase2/core/historical-study-readiness.mjs
+      - phase2/tests/historical-study-readiness.test.mjs
+      - research/experiments/USER_MOVER_RADAR8_REPLAY_AUDIT_20261130.md
       - phase2/tests/monthly-historical-replay-lab-regression.test.mjs
       - phase2/tests/monthly-move-forensics-network-failover.test.mjs
       - phase2/core/pre-event-moving-average-audit.mjs
@@ -57,7 +60,7 @@ jobs:
       - name: Verify source manifest and research scripts
         run: |
           set -euo pipefail
-          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs phase2/tests/monthly-historical-replay-lab-regression.test.mjs phase2/tests/monthly-move-forensics-network-failover.test.mjs phase2/tests/historical-replay.test.mjs phase2/tests/source-mover-research-universe.test.mjs phase2/tests/screenshot-snapshot-matcher.test.mjs
+          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs phase2/tests/historical-study-readiness.test.mjs phase2/tests/monthly-historical-replay-lab-regression.test.mjs phase2/tests/monthly-move-forensics-network-failover.test.mjs phase2/tests/historical-replay.test.mjs phase2/tests/source-mover-research-universe.test.mjs phase2/tests/screenshot-snapshot-matcher.test.mjs
           node --check phase2/core/screenshot-snapshot-matcher.mjs
           node --check phase2/core/source-mover-research-universe.mjs
           node --check phase2/core/pre-event-moving-average-audit.mjs
@@ -127,7 +130,6 @@ jobs:
 
       - name: Replay Radar 8 Pre-Move candidate decisions before event anchors
         id: detector_replay
-        continue-on-error: true
         run: |
           node phase2/tools/monthly-historical-replay-lab.mjs \
             --input "$FORENSICS_JSON_PATH" \
@@ -168,41 +170,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Require all 27 candidate replays and at least 8 complete controls
+      - name: Require complete replay coverage and expose detector NO-GO separately
         if: always()
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
+          import {evaluateHistoricalStudyReadiness} from './phase2/core/historical-study-readiness.mjs';
           const path='reports/radarx-user-supplied-mover-study/pre-move-replay/monthly-learning-summary.json';
           if(!fs.existsSync(path)) throw new Error('MONTHLY_REPLAY_SUMMARY_MISSING');
           const report=JSON.parse(fs.readFileSync(path,'utf8'));
-          const coverage=report.coverage||{};
-          const audit=report.candidate_shadow_metrics||{};
-          const candidates=audit.by_cohort?.USER_SCREENSHOT_CANDIDATE;
-          const controls=audit.by_cohort?.CONTROL;
-          const strict=audit.strict_candidate_metrics||{};
-          const result={
-            replay_complete:coverage.complete===true,
-            complete_replays:coverage.complete_replays,
-            expected_cases:coverage.expected_case_ids,
-            incomplete_case_ids:coverage.missing_or_failed_case_ids,
-            complete_candidate_cases:candidates?.cases??0,
-            complete_control_cases:controls?.cases??0,
-            candidate_event_precision_pct:audit.candidate_event_precision_pct,
-            positive_event_recall_pct:audit.positive_event_recall_pct,
-            negative_case_false_positive_rate_pct:audit.negative_case_false_positive_rate_pct,
-            strict_candidate_cases:strict.cases_with_strict_gate_audit,
-            strict_candidate_precision_pct:strict.candidate_event_precision_pct,
-            strict_candidate_positive_recall_pct:strict.positive_event_recall_pct,
-            strict_candidate_negative_false_positive_rate_pct:strict.negative_case_false_positive_rate_pct,
-            positive_anchors_with_candidate_shadow:coverage.positive_anchors_with_candidate_shadow_before_anchor,
-            positive_anchors_with_strict_candidate:coverage.positive_anchors_with_strict_candidate_before_anchor,
-            positive_anchors_with_accepted_decision:coverage.positive_anchors_with_accepted_decision_before_anchor,
-            note:'Research data readiness only; shadow candidates are not accepted pushes or trades.'
-          };
-          console.log(JSON.stringify(result,null,2));
-          if((candidates?.cases??0)!==27) throw new Error('NOT_ALL_27_USER_CANDIDATE_REPLAYS_COMPLETE');
-          if((controls?.cases??0)<8) throw new Error('FEWER_THAN_8_COMPLETE_CONTROL_REPLAYS');
-          if(audit.complete_cases!==coverage.complete_replays) throw new Error('CANDIDATE_METRIC_CASE_COUNT_MISMATCH');
-          if(!Array.isArray(coverage.missing_or_failed_case_ids)) throw new Error('MISSING_EXPLICIT_REPLAY_GAP_LIST');
+          const readiness=evaluateHistoricalStudyReadiness(report,{minimumCandidateCases:27,minimumControlCases:8});
+          console.log(JSON.stringify(readiness,null,2));
+          if(!readiness.study_integrity.passed) throw new Error('HISTORICAL_REPLAY_COVERAGE_GATE_FAILED');
           NODE
