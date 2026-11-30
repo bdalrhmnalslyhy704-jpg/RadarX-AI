@@ -227,7 +227,15 @@ async function main(){
     const sample=summarizeContext(ticker,pre,bottom,at,activity);
     sample.historical_orderbook='UNAVAILABLE';
     sample.strict_watch_with_unknown_book=strictWatch.length>0;
+    sample.strict_watch_stage=strictWatch[0]?.pre_move_context?.stage??null;
+    sample.strict_watch_actionable=strictWatch[0]?.pre_move_context?.actionable??null;
+    sample.strict_watch_alert_eligible=strictWatch[0]?.alert_eligible??null;
+    sample.strict_watch_reasons=strictWatch[0]?.watch_reason_codes??[];
+    sample.strict_watch_special_absorption=strictWatch[0]?.pre_move_context?.strong_buyer_absorption_monitor_only===true;
     sample.counterfactual_watch_if_book_quality_ge_65=counterfactual.length>0;
+    sample.counterfactual_special_absorption=counterfactual.some(row=>
+      row.pre_move_context?.strong_buyer_absorption_monitor_only===true
+    );
     sample.counterfactual_watch_reasons=counterfactual[0]?.watch_reason_codes??[];
     fifteenSamples.push(sample);
     if(counterfactual.length&&!firstCounterfactualWatch)firstCounterfactualWatch=sample;
@@ -235,6 +243,15 @@ async function main(){
   }
   const beforeOnset=minuteSamples.filter(x=>Date.parse(x.at)<ONSET);
   const atOrAfterOnset=minuteSamples.filter(x=>Date.parse(x.at)>=ONSET);
+  const firstLowVolumeActivityAt=Date.parse(firstLowVolumeActivity?.at||'');
+  const firstWatchAfterLowVolumeActivity=fifteenSamples.find(x=>
+    Number.isFinite(firstLowVolumeActivityAt)&&Date.parse(x.at)>=firstLowVolumeActivityAt&&
+    x.strict_watch_with_unknown_book===true
+  )??null;
+  const firstSpecialAbsorptionAfterLowVolumeActivity=fifteenSamples.find(x=>
+    Number.isFinite(firstLowVolumeActivityAt)&&Date.parse(x.at)>=firstLowVolumeActivityAt&&
+    x.counterfactual_special_absorption===true
+  )??null;
   const report={
     schema:'RADARX_BUILD224_EUL_HISTORICAL_PREMOVE_REPLAY_V1',
     status:'METRICS_ONLY_NO_PROMOTION',
@@ -263,8 +280,10 @@ async function main(){
     },
     candle_replay:{
       sample_count:fifteenSamples.length,
-      first_counterfactual_watch_if_book_quality_ge_65:firstCounterfactualWatch,
-      first_strict_watch_with_unknown_historical_book:firstStrictWatch,
+      first_counterfactual_any_watch_if_book_quality_ge_65:firstCounterfactualWatch,
+      first_watch_without_historical_book:firstStrictWatch,
+      first_watch_after_low_volume_activity_priority:firstWatchAfterLowVolumeActivity,
+      first_counterfactual_special_absorption_after_low_volume_activity:firstSpecialAbsorptionAfterLowVolumeActivity,
       samples:fifteenSamples
     },
     historical_orderbook:{
