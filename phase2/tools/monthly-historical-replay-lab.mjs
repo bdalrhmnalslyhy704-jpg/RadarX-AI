@@ -309,7 +309,8 @@ async function main(){
     label_definitions:{
       moderate_move_pct:5,strong_move_pct:15,outcome_horizon_hours:outcomeHorizonHours,
       positive_external_event:'Confirmed 4% range-break marker with at least 8% follow-through in a complete 24h observation; the label applies to candidate and control cases and does not use the source screenshot return as a label.',
-      control_policy:'CONTROL symbols are selected using quote-volume matching and history completeness only, with no monthly-return screen. Their hourly anchor is chosen by deterministic symbol hash independently of OHLC values; the event label is evaluated from the subsequent 24h and may be positive or negative.',
+      control_policy:'CONTROL symbols are selected using quote-volume matching, at least 45 closed daily candles, and explicit tokenized-security exclusion; no monthly-return screen is applied. Five deterministic non-overlapping hourly anchor windows per symbol are ranked from timestamps only, then labeled from the subsequent 24h price outcomes. Multiple windows from one symbol are clustered and are not independent asset samples.',
+      positive_candidate_cohort:'User screenshot candidates are outcome-selected examples. Their observed recall is not a representative sample of all positive market events.',
       exact_event_time:'The ex-post hourly anchor is not an exact trade-crossing timestamp.',
       thresholds_updated:false
     },
