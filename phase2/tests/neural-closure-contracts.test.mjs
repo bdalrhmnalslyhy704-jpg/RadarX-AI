@@ -1646,7 +1646,7 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     );
     assert.equal(report.positive_net_return_gate_diagnostics.status,'AVAILABLE');
     assert.equal(
-      report.positive_net_return_gate_diagnostics.model_source,
+      report.policy.positive_net_return_gate.model_source,
       'NESTED_PURGED_CATBOOST_CLASSIFIER_ON_REALIZED_NET_RETURN_GT_30_BPS'
     );
     assert.equal(
