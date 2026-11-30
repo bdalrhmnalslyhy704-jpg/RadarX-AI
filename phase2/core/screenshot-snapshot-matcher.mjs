@@ -127,17 +127,33 @@ export function matchUserScreenshotCapture(capture,candles,{topMatches=5,maxScor
   const snapshots=rollingWindowSnapshots(candles);
   const matches=snapshots.map(row=>scoreSnapshot(row,capture)).filter(Boolean)
     .sort((a,b)=>a.score-b.score);
-  const best=matches[0]||null;
+  const bestRanked=matches[0]||null;
+  // Choose the best individually eligible observation, not an ineligible near-score.
+  const eligibleMatches=matches.filter(row=>row.eligible&&row.score<=maxScore);
+  const best=eligibleMatches[0]||null;
+  // Rolling 24h windows overlap heavily. Compare only observations >=6h apart so
+  // adjacent windows do not manufacture ambiguity, while repeated flat regimes do.
+  const ambiguitySeparationMs=6*60*60_000;
+  const ambiguityScoreMargin=0.25;
+  const alternative=best?eligibleMatches.find(row=>
+    Math.abs(row.close_at-best.close_at)>=ambiguitySeparationMs&&
+    row.score<=best.score+ambiguityScoreMargin
+  )||null:null;
+  const timestampAmbiguous=Boolean(alternative);
   return {
     source_row:Number(capture?.source_row)||null,
     symbol:String(capture?.pair??capture?.symbol??'').toUpperCase()||null,
-    best_match:best&&best.eligible&&best.score<=maxScore?best:null,
-    best_ranked_match:best&&best.score<=maxScore?best:null,
-    high_confidence_match:Boolean(best?.eligible&&best.score<=1.25),
+    best_match:best,
+    best_ranked_match:bestRanked&&bestRanked.score<=maxScore?bestRanked:null,
+    best_alternative_match:alternative,
+    timestamp_ambiguous:timestampAmbiguous,
+    high_confidence_match:Boolean(best&&best.score<=1.25&&!timestampAmbiguous),
     top_matches:matches.slice(0,Math.max(1,Math.min(20,Math.trunc(topMatches)||5))),
     evaluated_rolling_windows:snapshots.length,
     source_capture_timestamp_known:false,
-    interpretation:'MATCHED_TIMESTAMP_IS_A_HYPOTHESIS_NOT_A_VERIFIED_SCREENSHOT_TIMESTAMP',
+    interpretation:timestampAmbiguous
+      ?'MULTIPLE_SEPARATED_TIME_WINDOWS_MATCH_SIMILARLY_TIMESTAMP_REMAINS_AMBIGUOUS'
+      :'MATCHED_TIMESTAMP_IS_A_HYPOTHESIS_NOT_A_VERIFIED_SCREENSHOT_TIMESTAMP',
     training_label:false
   };
 }
@@ -151,6 +167,8 @@ export const SCREENSHOT_MATCH_POLICY=Object.freeze({
   high_low_tolerance_pct:2.5,
   base_and_quote_volume_log_tolerance:0.30,
   high_confidence_max_score:1.25,
+  ambiguity_separation_hours:6,
+  ambiguity_score_margin:0.25,
   event_label:false,
   model_training_input:false
 });
