@@ -8,7 +8,7 @@ const STABLE_BASE_ASSETS=new Set([
 const NON_CRYPTO_BASE_ASSETS=new Set([
   'KSTRB','RE',
   // Binance Earn balance/receipt products rather than comparable public altcoins.
-  'RWUSD','LDUSDT'
+  'RWUSD','LDUSDT','AVGOB','SPCXB'
 ]);
 
 export function isDirectionalResearchBaseAsset(baseAsset){
