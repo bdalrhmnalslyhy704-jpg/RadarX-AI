@@ -35,6 +35,8 @@ LOGISTIC_GRID = [
     {"l2": 1.0, "learning_rate": 0.03},
 ]
 RANKER_SCORE_SCALE_GRID = [0.05, 0.10, 0.15, 0.20, 0.30, 0.40, 0.50, 0.65, 0.80, 1.00]
+PROFITABILITY_GATE_THRESHOLD_GRID = [0.50, 0.45, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05]
+MIN_PROFITABILITY_ELIGIBLE_DECISION_GROUPS = 20
 LOGISTIC_FOLD_POLICY = {
     "fold_count": 5,
     "initial_training_fraction": 0.32,
@@ -846,6 +848,7 @@ def main():
     all_ranker_pair_scores = []
     all_ranker_execution_scores = []
     all_positive_net_return_probabilities = []
+    all_positive_net_return_probability_thresholds = []
     for fold in folds[:3]:
         validation_rows = fold["validation"]
         progress(f"OUTER_INNER_FOLD_BEGIN fold={fold['fold']} train_rows={len(fold['train'])} validation_rows={len(validation_rows)}")
@@ -885,6 +888,8 @@ def main():
             "positive_net_return_probabilities": [
                 float(value) for value in policy_selection_profitability_probabilities
             ],
+            "profitability_probability_threshold_grid": PROFITABILITY_GATE_THRESHOLD_GRID,
+            "minimum_eligible_decision_groups": MIN_PROFITABILITY_ELIGIBLE_DECISION_GROUPS,
         }, separators=(",", ":")))
         selector = Path(__file__).with_name("select_fold_entry_threshold.mjs")
         try:
@@ -904,6 +909,12 @@ def main():
         policy_selection = json.loads(selection_output_path.read_text())
         selection_input_path.unlink(missing_ok=True)
         selection_output_path.unlink(missing_ok=True)
+        fold_profitability_gate_threshold = float(
+            policy_selection["profitability_gate"]["minimum_probability"]
+        )
+        if (not math.isfinite(fold_profitability_gate_threshold)
+                or not 0.0 <= fold_profitability_gate_threshold <= 1.0):
+            raise RuntimeError("TRAIN_ONLY_PROFITABILITY_GATE_THRESHOLD_INVALID")
         frozen_entry_threshold = float(policy_selection["threshold"])
         if not math.isfinite(frozen_entry_threshold):
             raise RuntimeError("RANKER_ENTRY_THRESHOLD_NON_FINITE")
@@ -985,6 +996,7 @@ def main():
                 "selection_gates": policy_selection["selection_gates"],
                 "selection_passed": policy_selection["selection_passed"],
                 "profitability_gate": policy_selection.get("profitability_gate"),
+                "profitability_probability_threshold": fold_profitability_gate_threshold,
             },
             "classifier_gates": {
                 key: "PASS" if value else "FAIL"
@@ -1007,6 +1019,9 @@ def main():
         all_positive_net_return_probabilities.extend(
             validation_profitability_probabilities.tolist()
         )
+        all_positive_net_return_probability_thresholds.extend(
+            [fold_profitability_gate_threshold] * len(validation_rows)
+        )
         progress(f"OUTER_INNER_FOLD_COMPLETE fold={fold['fold']}")
 
     progress("ALL_INNER_FOLDS_COMPLETE")
@@ -1014,7 +1029,8 @@ def main():
     ordered = sorted(
         zip(all_validation_rows, all_logistic, all_logistic_pair_scores,
             all_ranker_pair_scores, all_ranker_execution_scores,
-            all_positive_net_return_probabilities),
+            all_positive_net_return_probabilities,
+            all_positive_net_return_probability_thresholds),
         key=lambda item: (
             int(item[0]["at"]), str(item[0].get("symbol", "")), str(item[0].get("id", ""))
         )
@@ -1025,6 +1041,7 @@ def main():
     oof_ranker_pair_scores = [float(item[3]) for item in ordered]
     oof_ranker_execution_scores = [float(item[4]) for item in ordered]
     oof_positive_net_return_probabilities = [float(item[5]) for item in ordered]
+    oof_positive_net_return_probability_thresholds = [float(item[6]) for item in ordered]
 
     # Run the exact project-native paper simulator and paired moving-block
     # bootstrap on the chronologically ordered walk-forward OOF windows only.
@@ -1057,6 +1074,7 @@ def main():
         "logistic_rank_scores": oof_logistic_scores,
         "pairlogit_ranker_scores": oof_ranker_execution_scores,
         "positive_net_return_probabilities": oof_positive_net_return_probabilities,
+        "positive_net_return_probability_thresholds": oof_positive_net_return_probability_thresholds,
     }
     execution_input_path.write_text(json.dumps(execution_input, separators=(",", ":")) + "\n")
     evaluator = Path(__file__).with_name("evaluate_inner_oof.mjs")
@@ -1108,8 +1126,11 @@ def main():
             "model": "PROJECT_LOGISTIC_FULL_BATCH_GD_NESTED_ON_RANKER_FIT_STAGE",
             "target": "REALIZED_RETURN_PCT_GT_30_BPS",
             "round_trip_cost_bps": 30,
-            "fixed_minimum_probability": 0.50,
+            "threshold_selection_method": "TRAIN_ONLY_PREDECLARED_GRID_WITH_MINIMUM_ELIGIBLE_DECISION_GROUP_SUPPORT",
+            "threshold_grid": PROFITABILITY_GATE_THRESHOLD_GRID,
+            "minimum_eligible_decision_groups": MIN_PROFITABILITY_ELIGIBLE_DECISION_GROUPS,
             "threshold_selected_on_oof": False,
+            "fold_specific_thresholds_frozen_before_oof": True,
             "shared_eligibility_applied_to_ranker_and_both_logistic_controls": True,
             "additional_control": "POSITIVE_NET_RETURN_LOGISTIC_PROBABILITY_RANKING_MATCHED",
         },
@@ -1177,7 +1198,7 @@ def main():
             "The CatBoost classifier remains a probability diagnostic; the primary pairwise challenger is a CatBoost Ranker trained with PairLogit.",
             "Ranker training pairs use realized net return after 30 bps, a 0.50 percentage-point gap, and at most four return-extreme pairs per 15-minute decision group.",
             "Ranker tree count is selected by PairLogit early stopping on the latest 20% of each fold's training chronology, with a full UTC-day purge and resolved-label maturity check.",
-            "The independent positive-net-return probability gate predicts realized return above 30 bps, is tuned only inside each ranker fit block, and applies its fixed 0.50 cutoff before Top-1 selection.",
+            "The independent positive-net-return probability gate predicts realized return above 30 bps; each fold selects the strictest cutoff from a predeclared grid that preserves at least 20 eligible 15-minute decision groups, using predictions only in its training-only policy-selection block, then freezes it before OOF.",
             "The three non-overlapping validation windows are evaluated with the project-native event-driven paper simulator at 30 bps, Top-1 per 15-minute group, and 1,000 paired three-day moving-block bootstrap repetitions.",
             "Both Logistic controls use the exact same positive-net-return eligibility mask as PairLogit: the original-target Logistic ranker and the standalone positive-net-return Logistic probability ranker. Each is matched to the PairLogit selected count in every 15-minute decision bucket.",
             "The PairLogit challenger must show positive paired PnL improvement over both Logistic controls; an advantage over only the ungated baseline is not sufficient.",
