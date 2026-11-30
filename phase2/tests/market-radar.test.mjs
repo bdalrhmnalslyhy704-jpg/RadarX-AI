@@ -1501,7 +1501,9 @@ test('Pre-Move diagnostic audit exposes blocker evidence but never promotes audi
 
 test('Pre-Move scan removes already-extended coins before limiting actionable results',async()=>{
   const scanNow=stablePreMoveTestTime();
-  const cursorRows=new Map();
+  const cursorRows=new Map([['RADARX:PRE_MOVE_ROTATION_CURSOR:V1:USDT',{
+    next_cycle:0,next_rotation_offset:0,next_low_volume_watch_rotation_offset:3,version:3
+  }]]);
   const rotationStateStore={
     async getDedupKey(key){return cursorRows.get(key)||null;},
     async putDedupKey(key,value){cursorRows.set(key,value);}
@@ -1540,7 +1542,10 @@ test('Pre-Move scan removes already-extended coins before limiting actionable re
   assert.equal(firstCursor.next_low_volume_watch_rotation_offset,
     result.universe.low_volume_watch_rotation_offset+result.universe.low_volume_watch_rotation_advance_count,
     'the low-volume activity cursor is persisted independently after a completed scan');
-  assert.equal(result.universe.low_volume_watch_rotation_offset,0);
+  assert.equal(result.universe.low_volume_watch_rotation_offset,3,
+    'the independent low-volume activity cursor is loaded from durable state');
+  assert.equal(firstCursor.next_low_volume_watch_rotation_offset,3,
+    'without a qualified low-volume burst the cursor is preserved rather than advanced');
   assert.equal(cursorRows.size,2,'a completed scan persists both the rotation cursor and ticker activity baseline');
   assert.ok(cursorRows.has('RADARX:PRE_MOVE_ROTATION_CURSOR:V1:USDT'));
   assert.ok(cursorRows.has('RADARX:PRE_MOVE_TICKER_ACTIVITY_BASELINE:V1:USDT'));
