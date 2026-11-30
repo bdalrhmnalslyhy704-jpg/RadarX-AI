@@ -54,12 +54,14 @@ jobs:
       - name: Verify source manifest and research scripts
         run: |
           set -euo pipefail
-          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs phase2/tests/monthly-historical-replay-lab-regression.test.mjs phase2/tests/monthly-move-forensics-network-failover.test.mjs phase2/tests/source-mover-research-universe.test.mjs phase2/tests/screenshot-snapshot-matcher.test.mjs
+          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs phase2/tests/monthly-historical-replay-lab-regression.test.mjs phase2/tests/monthly-move-forensics-network-failover.test.mjs phase2/tests/historical-replay.test.mjs phase2/tests/source-mover-research-universe.test.mjs phase2/tests/screenshot-snapshot-matcher.test.mjs
           node --check phase2/core/screenshot-snapshot-matcher.mjs
           node --check phase2/core/source-mover-research-universe.mjs
           node --check phase2/core/pre-event-moving-average-audit.mjs
           node --check phase2/tools/monthly-move-forensics.mjs
           node --check phase2/tools/monthly-historical-replay-lab.mjs
+          node --check phase2/tools/historical-replay.mjs
+          node --check phase2/core/historical-replay.mjs
 
       - name: Build explicit research-only crypto candidate list
         shell: bash
@@ -175,6 +177,7 @@ jobs:
           const audit=report.candidate_shadow_metrics||{};
           const candidates=audit.by_cohort?.USER_SCREENSHOT_CANDIDATE;
           const controls=audit.by_cohort?.CONTROL;
+          const strict=audit.strict_candidate_metrics||{};
           const result={
             replay_complete:coverage.complete===true,
             complete_replays:coverage.complete_replays,
@@ -185,7 +188,12 @@ jobs:
             candidate_event_precision_pct:audit.candidate_event_precision_pct,
             positive_event_recall_pct:audit.positive_event_recall_pct,
             negative_case_false_positive_rate_pct:audit.negative_case_false_positive_rate_pct,
+            strict_candidate_cases:strict.cases_with_strict_gate_audit,
+            strict_candidate_precision_pct:strict.candidate_event_precision_pct,
+            strict_candidate_positive_recall_pct:strict.positive_event_recall_pct,
+            strict_candidate_negative_false_positive_rate_pct:strict.negative_case_false_positive_rate_pct,
             positive_anchors_with_candidate_shadow:coverage.positive_anchors_with_candidate_shadow_before_anchor,
+            positive_anchors_with_strict_candidate:coverage.positive_anchors_with_strict_candidate_before_anchor,
             positive_anchors_with_accepted_decision:coverage.positive_anchors_with_accepted_decision_before_anchor,
             note:'Research data readiness only; shadow candidates are not accepted pushes or trades.'
           };
