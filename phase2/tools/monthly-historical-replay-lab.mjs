@@ -340,7 +340,6 @@ async function main(){
     '- Case-level positive-event recall: '+(candidateShadowMetrics.positive_event_recall_pct??'n/a')+'%',
     '- Case-level negative-case false-positive rate: '+(candidateShadowMetrics.negative_case_false_positive_rate_pct??'n/a')+'%',
     '- These are candidate-shadow case metrics, not push-notification or trade performance.',
-    '- Positive anchors with an accepted detector decision before anchor: '+positiveAnchorsCaptured,
     '- Accepted decisions / candidate detections: '+metrics.accepted_decisions,
     detectorSpec.live_notification_simulated
       ?'- Successful alerts on fully matured 5%/15% target labels: '+metrics.successful_alerts
