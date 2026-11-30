@@ -346,8 +346,11 @@ async function main(){
     '- Positive anchors with an accepted decision: '+positiveAnchorsAccepted,
     '- Case-level candidate-event precision: '+(candidateShadowMetrics.candidate_event_precision_pct??'n/a')+'%',
     '- Case-level positive-event recall: '+(candidateShadowMetrics.positive_event_recall_pct??'n/a')+'%',
-    '- Case-level negative-case false-positive rate: '+(candidateShadowMetrics.negative_case_false_positive_rate_pct??'n/a')+'%',
-    '- These are candidate-shadow case metrics, not push-notification or trade performance.',
+    '- Broad watch-candidate negative-case false-positive rate: '+(candidateShadowMetrics.negative_case_false_positive_rate_pct??'n/a')+'%',
+    '- Strict Radar 8 gate precision: '+(candidateShadowMetrics.strict_candidate_metrics?.candidate_event_precision_pct??'n/a')+'%',
+    '- Strict Radar 8 gate positive-event recall: '+(candidateShadowMetrics.strict_candidate_metrics?.positive_event_recall_pct??'n/a')+'%',
+    '- Strict Radar 8 gate negative-case false-positive rate: '+(candidateShadowMetrics.strict_candidate_metrics?.negative_case_false_positive_rate_pct??'n/a')+'%',
+    '- Broad watch candidates and strict gate candidates are separate. Neither is a delivered push or a trade.',
     '- Accepted decisions / candidate detections: '+metrics.accepted_decisions,
     detectorSpec.live_notification_simulated
       ?'- Successful alerts on fully matured 5%/15% target labels: '+metrics.successful_alerts
