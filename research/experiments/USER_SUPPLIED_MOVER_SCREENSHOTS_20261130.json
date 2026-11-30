@@ -568,7 +568,8 @@
       "quote_volume_24h_usdt": 31210000,
       "note": "ارتفاع مضاعف حاد من 0.11779 إلى 0.33193 مع بقاء الزخم فوق MA(7) عند 0.23673.",
       "base_volume_asset_24h": "INIT",
-      "base_volume_24h": 146100000
+      "base_volume_24h": 146100000,
+      "chart_timeframe": "1h"
     },
     {
       "source_row": 38,
