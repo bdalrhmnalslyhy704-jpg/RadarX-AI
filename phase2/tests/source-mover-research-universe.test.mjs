@@ -17,7 +17,7 @@ test('stablecoins, USD earn receipts, tokenized securities and leveraged tokens 
     assert.equal(isDirectionalResearchBaseAsset(base),true,base);
 });
 
-test('matched controls require 45 daily candles, directional crypto, volume floor and flat 30d return',()=>{
+test('matched controls require 45 daily candles, directional crypto, volume floor and a bounded ±10% monthly return',()=>{
   const selected=selectMatchedResearchControls([
     coin('GOODAUSDT','GOODA',1_000_000,0,75),
     coin('GOODBUSDT','GOODB',1_300_000,4.9,72),
