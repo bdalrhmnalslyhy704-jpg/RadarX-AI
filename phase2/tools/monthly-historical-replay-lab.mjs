@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {CONFIG} from '../config.mjs';
 import {RestClient} from '../market/binance-rest.mjs';
 import {classifyBtcMarketRegime} from '../core/historical-replay-matrix.mjs';
+import {buildShadowCandidateMetrics} from '../core/historical-shadow-candidate-metrics.mjs';
 import {
   buildHistoricalLearningDataset,evaluateHistoricalLearningMetrics,splitHistoricalLearningRows
 } from '../core/historical-learning-lab.mjs';
@@ -143,7 +144,7 @@ async function main(){
   }
 
   const records=[],reports=[],expectedCaseIds=[];
-  let processed=0,coverageComplete=0,replayFailures=0,positiveAnchors=0,positiveAnchorsCaptured=0;
+  let processed=0,coverageComplete=0,replayFailures=0,positiveAnchors=0,positiveAnchorsWithCandidate=0,positiveAnchorsAccepted=0;
   for(let index=0;index<allCases.length;index++){
     const row=allCases[index]??{};
     const symbol=String(row.symbol??'').toUpperCase();
@@ -190,6 +191,26 @@ async function main(){
       replayFailures++;continue;
     }
     const coverage=candleCoverage(report,outcomeHorizonHours,detectorSpec);
+    const replayResult=report.results?.[0]??{};
+    const replaySummary=replayResult.summary??{};
+    const replaySteps=Array.isArray(replayResult.steps)?replayResult.steps:[];
+    const candidateSteps=replaySteps.filter(step=>step?.candidate_detected===true)
+      .sort((a,b)=>Number(a.timestamp)-Number(b.timestamp));
+    const acceptedSteps=replaySteps.filter(step=>step?.decision==='ACCEPTED')
+      .sort((a,b)=>Number(a.timestamp)-Number(b.timestamp));
+    const firstCandidateAt=Number(candidateSteps[0]?.timestamp);
+    const firstAcceptedAt=Number(acceptedSteps[0]?.timestamp);
+    baseRecord.candidate_shadow={
+      detected_steps:Number.isFinite(Number(replaySummary.candidate_detections))?Number(replaySummary.candidate_detections):candidateSteps.length,
+      raw_detected_steps:Number.isFinite(Number(replaySummary.candidate_raw_detections))?Number(replaySummary.candidate_raw_detections):
+        replaySteps.filter(step=>step?.candidate_raw_detected===true).length,
+      core_trigger_detected_steps:Number.isFinite(Number(replaySummary.core_trigger_candidate_detections))?
+        Number(replaySummary.core_trigger_candidate_detections):replaySteps.filter(step=>step?.core_trigger_candidate_detected===true).length,
+      first_candidate_detected_at:Number.isFinite(firstCandidateAt)?firstCandidateAt:null,
+      candidate_detected_before_anchor:Number.isFinite(firstCandidateAt)&&firstCandidateAt<anchorAt,
+      first_accepted_at:Number.isFinite(firstAcceptedAt)?firstAcceptedAt:null,
+      accepted_before_anchor:Number.isFinite(firstAcceptedAt)&&firstAcceptedAt<anchorAt
+    };
     baseRecord.coverage={...coverage,process_exit_code:child.exitCode,timed_out:child.timedOut};
     if(!coverage.complete||child.exitCode!==0||child.timedOut){
       baseRecord.status='INCOMPLETE_REPLAY';
@@ -229,7 +250,8 @@ async function main(){
     await writeFile(replayPath,JSON.stringify(report,null,2)+'\n',{encoding:'utf8'});
     reports.push(report);
     if(eventPositive)positiveAnchors++;
-    if(eventPositive&&baseRecord.status==='COMPLETE'&&report.results?.[0]?.summary?.first_accepted_at!==null&&report.results?.[0]?.summary?.first_accepted_at<anchorAt)positiveAnchorsCaptured++;
+    if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.detected_before_anchor)positiveAnchorsWithCandidate++;
+    if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.accepted_before_anchor)positiveAnchorsAccepted++;
     process.stdout.write('[MONTHLY_REPLAY] '+(index+1)+'/'+allCases.length+' '+cohort+' '+symbol+
       ' '+baseRecord.status+' steps='+(report.results?.[0]?.summary?.replay_steps??0)+'\n');
   }
@@ -243,6 +265,7 @@ async function main(){
     trainFraction:0.6,validationFraction:0.2,embargoMs:outcomeHorizonHours*HOUR
   });
   const allCasesComplete=records.length===allCases.length&&records.every(x=>x.status==='COMPLETE');
+  const candidateShadowMetrics=buildShadowCandidateMetrics(records);
   const summary={
     schema_version:'RADARX_MONTHLY_HISTORICAL_REPLAY_LAB_V1',
     generated_at:new Date().toISOString(),
@@ -264,7 +287,7 @@ async function main(){
     },
     label_definitions:{
       moderate_move_pct:5,strong_move_pct:15,outcome_horizon_hours:outcomeHorizonHours,
-      positive_external_event:'STRONG/MEDIUM monthly cohort + confirmed 4% range-break marker + complete 24h monthly-forensics outcome',
+      positive_external_event:'Confirmed 4% range-break marker with at least 8% follow-through in a complete 24h observation; the label applies to candidate and control cases and does not use the source screenshot return as a label.',
       control_policy:'CONTROL anchors are not positive events; their replayed alerts contribute to cohort-specific false-alert analysis only.',
       exact_event_time:'The ex-post hourly anchor is not an exact trade-crossing timestamp.',
       thresholds_updated:false
@@ -273,12 +296,15 @@ async function main(){
       source_cases:allCases.length,expected_case_ids:expectedCaseIds.length,
       processed_cases:processed,complete_replays:coverageComplete,
       failed_or_skipped_cases:replayFailures,missing_or_failed_case_ids:records.filter(x=>x.status!=='COMPLETE').map(x=>x.case_id),
-      positive_anchor_cases:positiveAnchors,positive_anchors_captured_before_anchor:positiveAnchorsCaptured,
+      positive_anchor_cases:positiveAnchors,
+      positive_anchors_with_candidate_shadow_before_anchor:positiveAnchorsWithCandidate,
+      positive_anchors_with_accepted_decision_before_anchor:positiveAnchorsAccepted,
       regime_counts:records.reduce((m,x)=>{const k=x.market_regime??'UNKNOWN';m[k]=(m[k]||0)+1;return m;},{}),
       complete:allCasesComplete
     },
     dataset_summary:dataset.dataset_summary,
     metrics,
+    candidate_shadow_metrics:candidateShadowMetrics,
     walk_forward:{
       status:split.status,temporal_order_enforced:split.temporal_order_enforced===true,no_random_split:split.no_random_split===true,
       boundaries:split.boundaries,purged_rows:split.purged_rows,embargo_ms:split.embargo_ms,
@@ -308,6 +334,12 @@ async function main(){
     '- Evaluation mode: '+detectorSpec.mode,
     '- Live notification delivery simulated: '+detectorSpec.live_notification_simulated,
     '- Confirmed positive ex-post anchors: '+positiveAnchors,
+    '- Positive anchors with a pre-anchor shadow candidate: '+positiveAnchorsWithCandidate,
+    '- Positive anchors with an accepted decision: '+positiveAnchorsAccepted,
+    '- Case-level candidate-event precision: '+(candidateShadowMetrics.candidate_event_precision_pct??'n/a')+'%',
+    '- Case-level positive-event recall: '+(candidateShadowMetrics.positive_event_recall_pct??'n/a')+'%',
+    '- Case-level negative-case false-positive rate: '+(candidateShadowMetrics.negative_case_false_positive_rate_pct??'n/a')+'%',
+    '- These are candidate-shadow case metrics, not push-notification or trade performance.',
     '- Positive anchors with an accepted detector decision before anchor: '+positiveAnchorsCaptured,
     '- Accepted decisions / candidate detections: '+metrics.accepted_decisions,
     detectorSpec.live_notification_simulated
