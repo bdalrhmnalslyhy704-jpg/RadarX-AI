@@ -112,10 +112,10 @@ jobs:
             --input "$FORENSICS_JSON_PATH" \
             --detector-profile RADAR8_PREMOVE_SHADOW \
             --output-dir "$REPORT_DIR/pre-move-replay" \
-            --max-trade-pages 20 \
-            --max-trades 20000 \
+            --max-trade-pages 1 \
+            --max-trades 1000 \
             --outcome-horizon-hours 24 \
-            --case-timeout-ms 1800000 \
+            --case-timeout-ms 300000 \
             --max-cases 100 \
             --max-input-cases 100
 
