@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {
   isDirectionalResearchBaseAsset,
   selectMatchedResearchControls,
-  RESEARCH_CONTROL_POLICY
+  RESEARCH_CONTROL_POLICY,
+  selectIndependentResearchControls,
+  selectDeterministicRandomControlAnchor,
+  INDEPENDENT_RESEARCH_CONTROL_POLICY
 } from '../core/source-mover-research-universe.mjs';
 
 const coin=(symbol,baseAsset,quoteVolume24h,monthlyReturnPct=0,dailyHistoryCandles=75)=>({
@@ -46,4 +49,67 @@ test('control sample cap and documented policy are fixed',()=>{
   assert.equal(RESEARCH_CONTROL_POLICY.monthly_return_pct_min,-10);
   assert.equal(RESEARCH_CONTROL_POLICY.monthly_return_pct_max,10);
   assert.equal(RESEARCH_CONTROL_POLICY.min_quote_volume_usdt,750_000);
+});
+
+
+test('independent control selection never filters symbols by realized monthly return', () => {
+  const rows = [
+    coin('WINNERUSDT','WINNER',1_000_000,80,90),
+    coin('LOSERUSDT','LOSER',1_000_000,-55,90),
+    coin('FLATUSDT','FLAT',1_020_000,0,90),
+    coin('EXCLUDEUSDT','EXCLUDE',1_000_000,2,90),
+    coin('LOWQVUSDT','LOWQV',100_000,0,90),
+    coin('SHORTUSDT','SHORT',1_000_000,0,20),
+    coin('USDUSDT','USDC',1_000_000,0,90)
+  ];
+  const selected = selectIndependentResearchControls(rows, {
+    excludedSymbols:['EXCLUDEUSDT'], targetQuoteVolume:1_000_000,
+    minQuoteVolume:750_000, minDailyHistoryCandles:45,
+    maxControls:24, seed:'CONTROL-SEED-1'
+  });
+  const symbols = selected.map(row=>row.symbol);
+  assert.ok(symbols.includes('WINNERUSDT'));
+  assert.ok(symbols.includes('LOSERUSDT'));
+  assert.ok(!symbols.includes('EXCLUDEUSDT'));
+  assert.ok(!symbols.includes('LOWQVUSDT'));
+  assert.ok(!symbols.includes('SHORTUSDT'));
+  assert.ok(!symbols.includes('USDUSDT'));
+  assert.equal(INDEPENDENT_RESEARCH_CONTROL_POLICY.monthly_return_filter_applied,false);
+});
+
+test('random-time control anchor is deterministic and its index ignores candle prices', () => {
+  const candles = Array.from({length:120},(_,index)=>({
+    openTime:index*60*60_000, closeTime:(index+1)*60*60_000-1,
+    open:100,high:101,low:99,close:100
+  }));
+  const changedPrices = candles.map((row,index)=>({
+    ...row,open:100+index*0.01,high:102+index*0.02,
+    low:98+index*0.01,close:101+index*0.015
+  }));
+  const first = selectDeterministicRandomControlAnchor(candles,{symbol:'ALTUSDT',seed:'FIXED-SEED'});
+  const second = selectDeterministicRandomControlAnchor(changedPrices,{symbol:'ALTUSDT',seed:'FIXED-SEED'});
+  assert.equal(first.anchorSelectionType,'DETERMINISTIC_RANDOM_TIME');
+  assert.equal(first.index,second.index);
+  assert.equal(first.at,second.at);
+  assert.ok(first.index>=24&&first.index<120-24);
+  assert.equal(first.diagnostics.anchor_time_selected_without_price_inputs,true);
+});
+
+test('random-time control label is computed only after the independent timestamp selection', () => {
+  const baseline = Array.from({length:120},(_,index)=>({
+    openTime:index*60*60_000, closeTime:(index+1)*60*60_000-1,
+    open:100,high:101,low:99,close:100
+  }));
+  const selected = selectDeterministicRandomControlAnchor(baseline,{symbol:'MOVEUSDT',seed:'POST-LABEL-SEED'});
+  const positive = baseline.map(row=>({...row}));
+  const i = selected.index;
+  positive[i] = {...positive[i],open:104.8,high:106,low:104,close:105};
+  for(let k=i+1;k<=i+24;k++) positive[k] = {
+    ...positive[k],open:105,high:114,low:105,close:113
+  };
+  const labeled = selectDeterministicRandomControlAnchor(positive,{symbol:'MOVEUSDT',seed:'POST-LABEL-SEED'});
+  assert.equal(labeled.index,selected.index);
+  assert.equal(labeled.at,selected.at);
+  assert.equal(labeled.marker,'FIRST_4PCT_RANGE_BREAK_WITH_8PCT_24H_FOLLOW_THROUGH');
+  assert.ok(labeled.follow>=8);
 });
