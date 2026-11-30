@@ -22,8 +22,8 @@ export function selectMatchedResearchControls(coins,{
   excludedSymbols=[],
   targetQuoteVolume=750_000,
   minQuoteVolume=750_000,
-  minMonthlyReturnPct=-5,
-  maxMonthlyReturnPct=5,
+  minMonthlyReturnPct=-10,
+  maxMonthlyReturnPct=10,
   minDailyHistoryCandles=45,
   maxControls=24
 }={}){
@@ -52,8 +52,8 @@ export function selectMatchedResearchControls(coins,{
 export const RESEARCH_CONTROL_POLICY=Object.freeze({
   quote_asset:'USDT',
   min_quote_volume_usdt:750_000,
-  monthly_return_pct_min:-5,
-  monthly_return_pct_max:5,
+  monthly_return_pct_min:-10,
+  monthly_return_pct_max:10,
   min_daily_history_candles:45,
   max_controls:24,
   exclude_stable_and_usd_yield_products:true,
