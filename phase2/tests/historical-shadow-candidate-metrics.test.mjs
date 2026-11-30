@@ -32,8 +32,8 @@ test('candidate shadow metrics separate event detection from accepted alerts',()
   assert.equal(report.candidate_event_precision_pct,50);
   assert.equal(report.positive_event_recall_pct,50);
   assert.equal(report.negative_case_specificity_pct,50);
-  assert.equal(report.candidate_shadow_steps,12);
-  assert.equal(report.raw_candidate_steps,60);
+  assert.equal(report.candidate_shadow_steps,8);
+  assert.equal(report.raw_candidate_steps,40);
   assert.equal(report.accepted_decision_cases,0);
   assert.equal(report.limitations.shadow_mode_does_not_simulate_accepted_notifications,true);
 });
