@@ -1,0 +1,42 @@
+name: Build224 EUL historical early-watch replay
+
+on:
+  push:
+    branches:
+      - experiment/build224-eul-low-volume-watch-priority-20261130
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build224-eul-historical-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact experiment commit
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+        timeout-minutes: 5
+      - name: Syntax-check historical replay
+        run: node --check phase2/tools/eul-historical-pre-move-replay.mjs
+      - name: Replay EUL from closed Binance Spot candles
+        run: node --expose-gc phase2/tools/eul-historical-pre-move-replay.mjs artifacts/eul-historical-replay/report.json
+        timeout-minutes: 12
+      - name: Upload point-in-time EUL replay report
+        uses: actions/upload-artifact@v4
+        with:
+          name: radarx-build224-eul-historical-replay-${{ github.sha }}
+          path: artifacts/eul-historical-replay/report.json
+          if-no-files-found: error
+          retention-days: 30
