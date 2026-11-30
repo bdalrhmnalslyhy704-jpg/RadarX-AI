@@ -219,6 +219,56 @@ test('Pre-Move reserves one deep-scan activity slot for a real low-volume watch 
     'the second activity slot remains available for the strongest general burst');
 });
 
+test('Pre-Move rotates the reserved low-volume watch slot across the strongest four eligible bursts',()=>{
+  const names=[
+    ...Array.from({length:14},(_,i)=>'BASE'+String(i).padStart(2,'0')+'USDT'),
+    'LOWAUSDT','LOWBUSDT','LOWCUSDT','EULUSDT','LOWEUSDT','FASTUSDT'
+  ];
+  const symbols=names.map(symbol=>({
+    symbol,baseAsset:symbol.slice(0,-4),quoteAsset:'USDT',status:'TRADING'
+  }));
+  const rows=names.map((symbol,index)=>{
+    const isLow=symbol.startsWith('LOW')||symbol==='EULUSDT';
+    const isFast=symbol==='FASTUSDT';
+    return {
+      symbol,lastPrice:'1',highPrice:'1.2',lowPrice:'0.8',
+      quoteVolume:String(isLow?450_000:isFast?2_000_000:12_000_000+index*100_000),
+      count:isLow?35_000:isFast?90_000:160_000+index*1_000,
+      priceChangePercent:'1'
+    };
+  });
+  const activitySignals=new Map([
+    ['LOWAUSDT',{score:20,volume_acceleration_ratio:10,trade_acceleration_ratio:10}],
+    ['LOWBUSDT',{score:19,volume_acceleration_ratio:9,trade_acceleration_ratio:9}],
+    ['LOWCUSDT',{score:18,volume_acceleration_ratio:8,trade_acceleration_ratio:8}],
+    ['EULUSDT',{score:17,volume_acceleration_ratio:7,trade_acceleration_ratio:7}],
+    ['LOWEUSDT',{score:16,volume_acceleration_ratio:6,trade_acceleration_ratio:6}],
+    ['FASTUSDT',{score:15,volume_acceleration_ratio:5,trade_acceleration_ratio:5}]
+  ]);
+  const selectedReserved=[];
+  for(let offset=0;offset<5;offset++){
+    const selected=rankPreMoveTickerRows(rows,symbols,{
+      minQuoteVolume24h:750_000,limit:8,rotationOffset:0,
+      activitySignals,pinnedFraction:0.10,activityPriorityLimit:8,
+      lowVolumeWatchRotationOffset:offset
+    });
+    assert.equal(selected.length,8,'the deep-scan batch must not grow');
+    assert.equal(selected.filter(row=>row.low_volume_watch_priority_selected).length,1,
+      'exactly one existing slot is reserved for the low-volume watch lane');
+    assert.equal(selected.low_volume_watch_rotation_pool_size,4,
+      'the rotation pool is capped at the strongest four low-volume candidates');
+    assert.equal(selected.low_volume_watch_rotation_advance_count,1,
+      'the separate low-volume cursor advances by one only when a qualified row is selected');
+    const picked=selected.find(row=>row.low_volume_watch_priority_selected);
+    assert.ok(picked);
+    assert.ok(picked.quoteVolume24h>=PRE_MOVE_LOW_VOLUME_WATCH_PRIORITY_MIN_QUOTE_VOLUME);
+    assert.ok(picked.quoteVolume24h<750_000);
+    selectedReserved.push(picked.symbol);
+  }
+  assert.deepEqual(selectedReserved,['LOWAUSDT','LOWBUSDT','LOWCUSDT','EULUSDT','LOWAUSDT'],
+    'four completed cycles cover the strongest four eligible bursts before the lane wraps');
+});
+
 test('Pre-Move low-volume buyer absorption remains watch-only below the independent entry volume floor',()=>{
   const candidate={
     symbol:'EULUSDT',last_price:0.69,price_change_24h:1.1,quote_volume_24h:450_000,
@@ -1477,16 +1527,20 @@ test('Pre-Move scan removes already-extended coins before limiting actionable re
   assert.equal(result.meta.real_order_execution,false);
   assert.ok(result.universe.valid_data>0);
   assert.equal(result.universe.extended_excluded,result.universe.observed_candle_data,'extended_exclusion counts all fresh observed symbols, including those below the alert-liquidity gate');
-  assert.equal(result.universe.coverage_mode,'PINNED_PLUS_ROTATING_V1');
+  assert.equal(result.universe.coverage_mode,'PINNED_PLUS_ROTATING_V2');
   assert.equal(result.universe.rotation_cursor_source,'DURABLE_STORE');
   assert.equal(result.universe.rotation_cursor_persisted,true);
   assert.equal(result.universe.rotation_sequence,'COMPLETED_SCAN_CURSOR_V1');
   assert.equal(result.universe.rotation_cycle,0);
   assert.equal(result.universe.rotation_offset,0);
   const firstCursor=cursorRows.get('RADARX:PRE_MOVE_ROTATION_CURSOR:V1:USDT');
-  assert.equal(firstCursor.version,2);
+  assert.equal(firstCursor.version,3);
   assert.equal(firstCursor.next_rotation_offset,result.universe.rotation_offset+result.universe.rotation_advance_count,
     'the persisted cursor advances by every stable-ring position visited, including pinned and priority skips');
+  assert.equal(firstCursor.next_low_volume_watch_rotation_offset,
+    result.universe.low_volume_watch_rotation_offset+result.universe.low_volume_watch_rotation_advance_count,
+    'the low-volume activity cursor is persisted independently after a completed scan');
+  assert.equal(result.universe.low_volume_watch_rotation_offset,0);
   assert.equal(cursorRows.size,2,'a completed scan persists both the rotation cursor and ticker activity baseline');
   assert.ok(cursorRows.has('RADARX:PRE_MOVE_ROTATION_CURSOR:V1:USDT'));
   assert.ok(cursorRows.has('RADARX:PRE_MOVE_TICKER_ACTIVITY_BASELINE:V1:USDT'));
