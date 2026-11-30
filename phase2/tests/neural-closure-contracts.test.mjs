@@ -86,6 +86,7 @@ test('train-only profitability cutoff chooses strictest grid value with 20 eligi
     ranker_scores:rows.map((_,index)=>0.5+index/100),
     logistic_scores:rows.map((_,index)=>0.5-index/100),
     positive_net_return_probabilities:probabilities,
+    logistic_positive_net_return_probabilities:probabilities.map(value=>value-0.05),
     profitability_probability_threshold_grid:[0.50,0.40,0.30,0.20],
     minimum_eligible_decision_groups:20
   };
@@ -113,6 +114,13 @@ test('train-only profitability cutoff chooses strictest grid value with 20 eligi
     assert.equal(gate.threshold_support_passed,true);
     assert.equal(gate.eligible_decision_groups,20);
     assert.equal(gate.eligible_rows,20);
+    assert.equal(
+      gate.logistic_reference_at_same_probability_cutoff.eligible_rows,0
+    );
+    assert.equal(
+      gate.logistic_reference_at_same_probability_cutoff.cutoff_source,
+      'CATBOOST_HEAD_TRAIN_ONLY_SUPPORT_SELECTION'
+    );
     assert.deepEqual(gate.threshold_grid.map(item=>item.minimum_probability),
       [0.50,0.40,0.30,0.20]);
   }finally{
@@ -1597,6 +1605,7 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     logistic_rank_scores:logisticScores,
     pairlogit_ranker_scores:rankerScores,
     positive_net_return_probabilities:logisticProbabilities,
+    positive_net_return_logistic_probabilities:logisticProbabilities,
     positive_net_return_probability_thresholds:Array(rows.length).fill(0.5),
     bootstrap_repetitions:100
   };
@@ -1632,6 +1641,23 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
       true
     );
     assert.equal(report.positive_net_return_gate_diagnostics.status,'AVAILABLE');
+    assert.equal(
+      report.positive_net_return_gate_diagnostics.model_source,
+      'NESTED_PURGED_CATBOOST_CLASSIFIER_ON_REALIZED_NET_RETURN_GT_30_BPS'
+    );
+    assert.equal(
+      report.positive_net_return_logistic_reference_diagnostics
+        .applied_same_catboost_selected_cutoff,
+      true
+    );
+    assert.equal(
+      report.positive_net_return_logistic_reference_diagnostics
+        .threshold_selection_used_logistic_reference,
+      false
+    );
+    assert.ok(Number.isFinite(
+      report.positive_net_return_logistic_reference_diagnostics.brier
+    ));
     const gateDiagnostics=report.positive_net_return_gate_diagnostics;
     assert.equal(
       gateDiagnostics.fixed_gate_confusion_matrix.true_positive+
