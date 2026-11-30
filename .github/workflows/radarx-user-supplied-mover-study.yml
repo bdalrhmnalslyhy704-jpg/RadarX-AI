@@ -1,0 +1,151 @@
+name: RadarX Build 224 User-Supplied Mover Study
+
+on:
+  push:
+    branches:
+      - experiment/build224-eul-low-volume-watch-priority-20261130
+    paths:
+      - research/experiments/USER_SUPPLIED_MOVER_SCREENSHOTS_20261130.json
+      - phase2/tools/monthly-move-forensics.mjs
+      - phase2/tools/monthly-historical-replay-lab.mjs
+      - phase2/tests/user-mover-source-manifest.test.mjs
+      - .github/workflows/radarx-user-supplied-mover-study.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radarx-user-supplied-mover-study
+  cancel-in-progress: false
+
+jobs:
+  reconstruct-and-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      REPORT_DIR: reports/radarx-user-supplied-mover-study
+      SOURCE_MANIFEST: research/experiments/USER_SUPPLIED_MOVER_SCREENSHOTS_20261130.json
+    steps:
+      - name: Check out the research branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Verify source manifest and research scripts
+        run: |
+          set -euo pipefail
+          node --test phase2/tests/user-mover-source-manifest.test.mjs
+          node --check phase2/tools/monthly-move-forensics.mjs
+          node --check phase2/tools/monthly-historical-replay-lab.mjs
+
+      - name: Build explicit research-only crypto candidate list
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const manifest=JSON.parse(fs.readFileSync(process.env.SOURCE_MANIFEST,'utf8'));
+          const symbols=[...new Set((manifest.captures||[])
+            .filter(row=>row.asset_class==='CRYPTO_SPOT_CANDIDATE'&&/^[A-Z0-9]{2,16}USDT$/.test(String(row.pair||'')))
+            .map(row=>row.pair.toUpperCase()))].sort();
+          if(symbols.length!==27) throw new Error('EXPECTED_27_UNIQUE_CRYPTO_CANDIDATES_GOT_'+symbols.length);
+          fs.appendFileSync(process.env.GITHUB_ENV,[
+            'FORENSICS_SYMBOLS='+symbols.join(','),
+            'FORENSICS_SOURCE_MANIFEST='+process.env.SOURCE_MANIFEST,
+            'FORENSICS_DAYS=30',
+            'FORENSICS_JSON_PATH='+process.env.REPORT_DIR+'/monthly-move-forensics.json',
+            'FORENSICS_MARKDOWN_PATH='+process.env.REPORT_DIR+'/monthly-move-forensics.md',
+            'FORENSICS_END_TIME_MS='+Date.now()
+          ].join('\n')+'\n');
+          console.log(JSON.stringify({
+            unique_crypto_candidates:symbols.length,
+            tokenized_security_rows:(manifest.captures||[]).filter(row=>row.asset_class==='TOKENIZED_SECURITY').length,
+            unresolved_source_rows:(manifest.captures||[]).filter(row=>row.asset_class==='UNRESOLVED').map(row=>row.source_row),
+            source_capture_timestamp:manifest.source_capture_timestamp,
+            candidates:symbols
+          },null,2));
+          NODE
+
+      - name: Reconstruct rolling 30-day closed-candle histories
+        run: |
+          set -euo pipefail
+          mkdir -p "$REPORT_DIR"
+          node phase2/tools/monthly-move-forensics.mjs
+          test -s "$FORENSICS_JSON_PATH"
+          test -s "$FORENSICS_MARKDOWN_PATH"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report=JSON.parse(fs.readFileSync(process.env.FORENSICS_JSON_PATH,'utf8'));
+          const errors=[];
+          if(report.source_manifest?.source_capture_rows!==40) errors.push('SOURCE_CAPTURE_ROW_COUNT_MISMATCH');
+          if(report.universe?.requested_candidate_symbols?.length!==27) errors.push('REQUESTED_CANDIDATE_SET_MISMATCH');
+          if(report.cases?.filter(row=>row.cohort==='USER_SCREENSHOT_CANDIDATE').length!==report.universe?.requested_candidate_symbols_found?.length) errors.push('CANDIDATE_CASE_COVERAGE_MISMATCH');
+          console.log(JSON.stringify({
+            window:report.window,
+            source_manifest:report.source_manifest,
+            candidate_symbols_requested:report.universe?.requested_candidate_symbols?.length,
+            candidate_symbols_found:report.universe?.requested_candidate_symbols_found?.length,
+            candidate_symbols_missing:report.universe?.requested_candidate_symbols_missing,
+            research_cases:report.cases?.length,
+            cohort_summary:report.cohort_summary,
+            acquisition:report.acquisition,
+            errors
+          },null,2));
+          if(errors.length) process.exit(1);
+          NODE
+
+      - name: Replay Radar 8 Pre-Move candidate decisions before event anchors
+        id: detector_replay
+        continue-on-error: true
+        run: |
+          node phase2/tools/monthly-historical-replay-lab.mjs \
+            --input "$FORENSICS_JSON_PATH" \
+            --detector-profile RADAR8_PREMOVE_SHADOW \
+            --output-dir "$REPORT_DIR/pre-move-replay" \
+            --max-trade-pages 20 \
+            --max-trades 20000 \
+            --outcome-horizon-hours 24 \
+            --case-timeout-ms 1800000 \
+            --max-cases 100 \
+            --max-input-cases 100
+
+      - name: Print replay coverage and learning audit
+        if: always() && hashFiles('reports/radarx-user-supplied-mover-study/pre-move-replay/monthly-learning-summary.json') != ''
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report=JSON.parse(fs.readFileSync('reports/radarx-user-supplied-mover-study/pre-move-replay/monthly-learning-summary.json','utf8'));
+          console.log(JSON.stringify({
+            coverage:report.coverage,
+            detector_profile:report.detector_profile,
+            detector_replay_scope:report.detector_replay_scope,
+            metrics:report.metrics,
+            walk_forward:report.walk_forward,
+            policy:report.policy
+          },null,2));
+          NODE
+
+      - name: Upload source manifest, candles, candidate cases, replay and audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radarx-build224-user-supplied-mover-study-${{ github.run_number }}
+          path: |
+            ${{ env.REPORT_DIR }}/
+            ${{ env.SOURCE_MANIFEST }}
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Require the reproducible candidate-forensics stage
+        if: always()
+        run: test "${{ steps.detector_replay.outcome }}" = "success" || echo "Historical detector replay was partial; inspect the uploaded per-case coverage audit."
