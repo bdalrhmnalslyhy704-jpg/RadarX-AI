@@ -1,7 +1,7 @@
 /* Bottom Radar v2 regression coverage: live flow, squeeze, structure, whale heuristic. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MarketUniverseScanner, PRE_MOVE_MAX_CONCURRENT_DEEP_SCANS, buildSpotUniverse, rankTickerRows, rankBottomTickerRows, boundedMap, normalizeRadarLimit, normalizeTickerRow, buildBottomMarketContext, buildPreMoveContext, rankPreMoveTickerRows, buildPreMoveTickerActivitySignals, buildPreMoveWatchCandidates, aggregateClosed15mIntoHourly, buildPreMoveTargetPlan, scorePreMoveComponents, awaitPreMoveScanOperation} from '../market/universe-scanner.mjs';
+import {MarketUniverseScanner, PRE_MOVE_MAX_CONCURRENT_DEEP_SCANS, PRE_MOVE_LOW_VOLUME_WATCH_PRIORITY_MIN_QUOTE_VOLUME, buildSpotUniverse, rankTickerRows, rankBottomTickerRows, boundedMap, normalizeRadarLimit, normalizeTickerRow, buildBottomMarketContext, buildPreMoveContext, rankPreMoveTickerRows, buildPreMoveTickerActivitySignals, buildPreMoveWatchCandidates, aggregateClosed15mIntoHourly, buildPreMoveTargetPlan, scorePreMoveComponents, awaitPreMoveScanOperation} from '../market/universe-scanner.mjs';
 
 function candle(t, close=100, tfMs=900000) {
   return {
@@ -178,6 +178,69 @@ test('Pre-Move discovery promotes accelerating ticker volume and trades before c
   assert.equal(ordinary[0].symbol,'ABASEUSDT','ordinary liquidity ranking should prefer the larger steady pair');
   assert.equal(accelerated[0].symbol,'ZFASTUSDT','market-wide activity acceleration should promote the early mover');
   assert.ok(accelerated[0].pre_move_activity_score>=10);
+});
+
+test('Pre-Move reserves one deep-scan activity slot for a real low-volume watch burst',()=>{
+  const names=[
+    ...Array.from({length:14},(_,i)=>'BASE'+String(i).padStart(2,'0')+'USDT'),
+    'EULUSDT','FASTUSDT','FAST2USDT'
+  ];
+  const symbols=names.map(symbol=>({
+    symbol,baseAsset:symbol.slice(0,-4),quoteAsset:'USDT',status:'TRADING'
+  }));
+  const rows=names.map((symbol,index)=>{
+    const isEul=symbol==='EULUSDT';
+    return {
+      symbol,lastPrice:'1',highPrice:'1.2',lowPrice:'0.8',
+      quoteVolume:String(isEul?450_000:12_000_000+index*100_000),
+      count:isEul?35_000:160_000+index*1_000,
+      priceChangePercent:'1'
+    };
+  });
+  const activitySignals=new Map([
+    ['EULUSDT',{score:3.5,volume_acceleration_ratio:1.55,trade_acceleration_ratio:1.42}],
+    ['FASTUSDT',{score:18,volume_acceleration_ratio:3.4,trade_acceleration_ratio:2.8}],
+    ['FAST2USDT',{score:16,volume_acceleration_ratio:3.0,trade_acceleration_ratio:2.5}]
+  ]);
+  const selected=rankPreMoveTickerRows(rows,symbols,{
+    minQuoteVolume24h:750_000,limit:8,rotationOffset:0,
+    activitySignals,pinnedFraction:0.10,activityPriorityLimit:8
+  });
+  assert.equal(selected.length,8);
+  const eul=selected.find(row=>row.symbol==='EULUSDT');
+  assert.ok(eul,'a lower-volume but independently accelerating Spot pair gets a deep-scan slot');
+  assert.equal(eul.low_volume_watch_priority_selected,true);
+  assert.equal(eul.ticker_activity_priority_selected,true);
+  assert.ok(eul.quoteVolume24h>=PRE_MOVE_LOW_VOLUME_WATCH_PRIORITY_MIN_QUOTE_VOLUME);
+  assert.ok(eul.quoteVolume24h<750_000);
+  assert.equal(selected.filter(row=>row.low_volume_watch_priority_selected).length,1,
+    'one existing activity slot is reserved; the scan batch is not enlarged');
+  assert.equal(selected.filter(row=>row.ticker_activity_priority_selected).length,2,
+    'the second activity slot remains available for the strongest general burst');
+});
+
+test('Pre-Move low-volume buyer absorption remains watch-only below the independent entry volume floor',()=>{
+  const candidate={
+    symbol:'EULUSDT',last_price:0.69,price_change_24h:1.1,quote_volume_24h:450_000,
+    liquidity_quality:72,data_quality:90,risk_flags:[],
+    data_status:{candle_data_valid:true,data_stale:false,data_valid:false,volume_gate_pass:false,last_error:null},
+    pre_move_context:{
+      score:60,evidence_complete:true,closed_candles_only:true,session_return_pct:0.5,
+      one_hour_return_pct:0.2,volume_acceleration:0.60,trade_acceleration:0.80,
+      taker_buy_ratio:0.62,taker_buy_acceleration:0.06,mean_close_location:0.57,
+      relative_strength_vs_btc_pct:0.1,
+      components:{squeeze:50,structure:60,buying_pressure:80},
+      flow_transition_confirmed:false,price_window_valid:false,structure_confirmed:false,
+      already_moved:false,stage:'NO_SETUP',reasons:['BUYER_ABSORPTION']
+    }
+  };
+  const rows=buildPreMoveWatchCandidates([candidate]);
+  assert.equal(rows.length,1,'fresh 300k–750k buyer absorption should be observable');
+  assert.equal(rows[0].symbol,'EULUSDT');
+  assert.equal(rows[0].watch_only,true);
+  assert.equal(rows[0].alert_eligible,false);
+  assert.equal(rows[0].pre_move_context.strong_buyer_absorption_monitor_only,true);
+  assert.equal(rows[0].pre_move_context.actionable,false);
 });
 
 test('Pre-Move ticker activity acceleration ignores absent, stale, or future baselines',()=>{
