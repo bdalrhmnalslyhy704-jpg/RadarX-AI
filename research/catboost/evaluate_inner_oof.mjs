@@ -22,6 +22,16 @@ const logisticProbabilities=input.logistic_probabilities;
 const logisticScores=input.logistic_rank_scores;
 const rankerScores=input.pairlogit_ranker_scores;
 const positiveNetReturnProbabilities=input.positive_net_return_probabilities;
+const positiveNetReturnProbabilityThresholds=
+  input.positive_net_return_probability_thresholds??MIN_POSITIVE_NET_RETURN_PROBABILITY;
+const probabilityThresholdIsPerRow=Array.isArray(
+  positiveNetReturnProbabilityThresholds
+);
+const probabilityThresholdValues=probabilityThresholdIsPerRow
+  ?positiveNetReturnProbabilityThresholds:[positiveNetReturnProbabilityThresholds];
+const probabilityThresholdForRow=index=>probabilityThresholdIsPerRow
+  ?Number(positiveNetReturnProbabilityThresholds[index])
+  :Number(positiveNetReturnProbabilityThresholds);
 
 if(input.schema!=='RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V1'||
   !Array.isArray(rows)||!rows.length||
@@ -29,7 +39,11 @@ if(input.schema!=='RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V1'||
   !Array.isArray(logisticScores)||logisticScores.length!==rows.length||
   !Array.isArray(rankerScores)||rankerScores.length!==rows.length||
   !Array.isArray(positiveNetReturnProbabilities)||
-  positiveNetReturnProbabilities.length!==rows.length)
+  positiveNetReturnProbabilities.length!==rows.length||
+  (probabilityThresholdIsPerRow&&
+    positiveNetReturnProbabilityThresholds.length!==rows.length)||
+  probabilityThresholdValues.some(value=>typeof value!=='number'||
+    !Number.isFinite(value)||value<0||value>1))
   throw new Error('INNER_OOF_EVALUATOR_INPUT_ALIGNMENT_INVALID');
 
 const ordered=rows.every((row,index)=>index===0||
@@ -44,16 +58,16 @@ const topKGrid=[1];
 const frozenSelectionScoreFloor=0;
 const positiveNetReturnGate=maskRankingScoresByPositiveNetReturnProbability(
   rankerScores,positiveNetReturnProbabilities,
-  MIN_POSITIVE_NET_RETURN_PROBABILITY
+  positiveNetReturnProbabilityThresholds
 );
 const gatedRankerScores=positiveNetReturnGate.scores;
 const gatedLogisticScores=maskRankingScoresByPositiveNetReturnProbability(
   logisticScores,positiveNetReturnProbabilities,
-  MIN_POSITIVE_NET_RETURN_PROBABILITY
+  positiveNetReturnProbabilityThresholds
 ).scores;
 const gatedProfitabilityLogistic=maskRankingScoresByPositiveNetReturnProbability(
   positiveNetReturnProbabilities,positiveNetReturnProbabilities,
-  MIN_POSITIVE_NET_RETURN_PROBABILITY
+  positiveNetReturnProbabilityThresholds
 );
 const bootstrapRepetitions=Number(input.bootstrap_repetitions??1000);
 if(!Number.isInteger(bootstrapRepetitions)||bootstrapRepetitions<100||bootstrapRepetitions>5000)
@@ -130,7 +144,7 @@ for(let index=0;index<rows.length;index++){
     Number(positiveNetReturnProbabilities[index])));
   if(label===1)actualPositiveCount++;
   if(Number(positiveNetReturnProbabilities[index])>=
-      MIN_POSITIVE_NET_RETURN_PROBABILITY)predictedPositiveCount++;
+      probabilityThresholdForRow(index))predictedPositiveCount++;
   positiveNetReturnBrier+=(Number(positiveNetReturnProbabilities[index])-label)**2;
   positiveNetReturnLogLoss+=-(label*Math.log(probability)+
     (1-label)*Math.log(1-probability));
@@ -139,7 +153,7 @@ positiveNetReturnBrier/=rows.length;
 positiveNetReturnLogLoss/=rows.length;
 const predictedPositiveTrue=positiveNetReturnLabels.reduce((sum,label,index)=>
   sum+(label===1&&Number(positiveNetReturnProbabilities[index])>=
-    MIN_POSITIVE_NET_RETURN_PROBABILITY?1:0),0
+    probabilityThresholdForRow(index)?1:0),0
 );
 const probabilitySortedIndexes=positiveNetReturnProbabilities
   .map((probability,index)=>({probability:Number(probability),index}))
@@ -156,7 +170,7 @@ const probabilityQuantile=p=>{
 let truePositive=0,falsePositive=0,trueNegative=0,falseNegative=0;
 for(let index=0;index<rows.length;index++){
   const predicted=Number(positiveNetReturnProbabilities[index])>=
-    MIN_POSITIVE_NET_RETURN_PROBABILITY;
+    probabilityThresholdForRow(index);
   const actual=positiveNetReturnLabels[index]===1;
   if(predicted&&actual)truePositive++;
   else if(predicted&&!actual)falsePositive++;
@@ -212,7 +226,8 @@ const profitabilityLogisticSelectedProbabilities=selectedProfitabilityLogisticIn
   index=>Number(positiveNetReturnProbabilities[index])
 );
 const profitabilityLogisticAllSelectedEligible=profitabilityLogisticSelectedProbabilities.every(
-  probability=>probability>=MIN_POSITIVE_NET_RETURN_PROBABILITY
+  (probability,index)=>probability>=
+    probabilityThresholdForRow(selectedProfitabilityLogisticIndexes[index])
 );
 const selectedPositiveNetReturns=selectedSignalIndexes.map(index=>
   Number(rows[index].realized_return_pct)-netReturnBoundaryPct
@@ -224,7 +239,14 @@ const positiveNetReturnGateDiagnostics={
   target:POSITIVE_NET_RETURN_TARGET,
   target_boundary_pct:netReturnBoundaryPct,
   round_trip_cost_bps:roundTripCostBps,
-  minimum_probability:MIN_POSITIVE_NET_RETURN_PROBABILITY,
+  minimum_probability:positiveNetReturnGate.minimum_probability,
+  minimum_probability_min:positiveNetReturnGate.minimum_probability_min,
+  minimum_probability_max:positiveNetReturnGate.minimum_probability_max,
+  unique_minimum_probabilities:positiveNetReturnGate.unique_minimum_probabilities,
+  threshold_mode:positiveNetReturnGate.threshold_mode,
+  threshold_selection_source:probabilityThresholdIsPerRow
+    ?'FOLD_SPECIFIC_TRAIN_ONLY_POLICY_SELECTION_BLOCK'
+    :'PREDECLARED_SCALAR_DEFAULT',
   probability_threshold_fixed_before_oof:true,
   row_count:rows.length,
   actual_positive_count:actualPositiveCount,
@@ -324,10 +346,20 @@ const report={
       schema:positiveNetReturnGate.schema,
       target:positiveNetReturnGate.target,
       minimum_probability:positiveNetReturnGate.minimum_probability,
+      minimum_probability_min:positiveNetReturnGate.minimum_probability_min,
+      minimum_probability_max:positiveNetReturnGate.minimum_probability_max,
+      unique_minimum_probabilities:positiveNetReturnGate.unique_minimum_probabilities,
+      threshold_mode:positiveNetReturnGate.threshold_mode,
+      threshold_selection_source:probabilityThresholdIsPerRow
+        ?'FOLD_SPECIFIC_TRAIN_ONLY_POLICY_SELECTION_BLOCK'
+        :'PREDECLARED_SCALAR_DEFAULT',
       eligible_rows:positiveNetReturnGate.eligible_rows,
       ineligible_rows:positiveNetReturnGate.ineligible_rows,
       applied_before_top1:true,
-      threshold_source:'FIXED_PREDECLARED_0_50_NOT_SELECTED_ON_OOF',
+      threshold_source:probabilityThresholdIsPerRow
+        ?'FOLD_SPECIFIC_TRAIN_ONLY_POLICY_SELECTION_BLOCK'
+        :'PREDECLARED_SCALAR_DEFAULT',
+      threshold_selection_used_oof:false,
       model_source:'NESTED_TRAIN_ONLY_LOGISTIC_ON_REALIZED_NET_RETURN_GT_30_BPS'
     },
     round_trip_cost_bps:roundTripCostBps,
@@ -343,12 +375,19 @@ const report={
     schema:gatedProfitabilityLogistic.schema,
     target:gatedProfitabilityLogistic.target,
     minimum_probability:gatedProfitabilityLogistic.minimum_probability,
+    minimum_probability_min:gatedProfitabilityLogistic.minimum_probability_min,
+    minimum_probability_max:gatedProfitabilityLogistic.minimum_probability_max,
+    unique_minimum_probabilities:gatedProfitabilityLogistic.unique_minimum_probabilities,
+    threshold_mode:gatedProfitabilityLogistic.threshold_mode,
+    threshold_selection_source:probabilityThresholdIsPerRow
+      ?'FOLD_SPECIFIC_TRAIN_ONLY_POLICY_SELECTION_BLOCK'
+      :'PREDECLARED_SCALAR_DEFAULT',
     eligible_rows:gatedProfitabilityLogistic.eligible_rows,
     ineligible_rows:gatedProfitabilityLogistic.ineligible_rows,
     selected_signal_count:selectedProfitabilityLogisticIndexes.length,
     minimum_selected_probability:profitabilityLogisticSelectedProbabilities.length
       ?Math.min(...profitabilityLogisticSelectedProbabilities):null,
-    all_selected_meet_fixed_probability_gate:profitabilityLogisticAllSelectedEligible
+    all_selected_meet_frozen_probability_gate:profitabilityLogisticAllSelectedEligible
   },
   positive_net_return_gate_diagnostics:positiveNetReturnGateDiagnostics,
   paired_net_pnl_bootstrap:pairedLogistic,
