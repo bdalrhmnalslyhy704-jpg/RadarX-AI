@@ -141,6 +141,68 @@ const predictedPositiveTrue=positiveNetReturnLabels.reduce((sum,label,index)=>
   sum+(label===1&&Number(positiveNetReturnProbabilities[index])>=
     MIN_POSITIVE_NET_RETURN_PROBABILITY?1:0),0
 );
+const probabilitySortedIndexes=positiveNetReturnProbabilities
+  .map((probability,index)=>({probability:Number(probability),index}))
+  .sort((a,b)=>a.probability-b.probability||a.index-b.index);
+const probabilityQuantile=p=>{
+  const position=(probabilitySortedIndexes.length-1)*p;
+  const lower=Math.floor(position),upper=Math.ceil(position);
+  if(lower===upper)return probabilitySortedIndexes[lower].probability;
+  const fraction=position-lower;
+  return probabilitySortedIndexes[lower].probability+
+    (probabilitySortedIndexes[upper].probability-
+      probabilitySortedIndexes[lower].probability)*fraction;
+};
+let truePositive=0,falsePositive=0,trueNegative=0,falseNegative=0;
+for(let index=0;index<rows.length;index++){
+  const predicted=Number(positiveNetReturnProbabilities[index])>=
+    MIN_POSITIVE_NET_RETURN_PROBABILITY;
+  const actual=positiveNetReturnLabels[index]===1;
+  if(predicted&&actual)truePositive++;
+  else if(predicted&&!actual)falsePositive++;
+  else if(!predicted&&!actual)trueNegative++;
+  else falseNegative++;
+}
+const precisionAtFixedGate=truePositive/(truePositive+falsePositive||1);
+const recallAtFixedGate=truePositive/(truePositive+falseNegative||1);
+const f1AtFixedGate=precisionAtFixedGate+recallAtFixedGate
+  ?2*precisionAtFixedGate*recallAtFixedGate/
+    (precisionAtFixedGate+recallAtFixedGate):0;
+const positiveNetReturnPrevalence=actualPositiveCount/rows.length;
+const climatologyBrier=positiveNetReturnPrevalence*
+  (1-positiveNetReturnPrevalence);
+const climatologyLogLoss=-(positiveNetReturnPrevalence*
+  Math.log(Math.max(1e-12,positiveNetReturnPrevalence))+
+  (1-positiveNetReturnPrevalence)*
+  Math.log(Math.max(1e-12,1-positiveNetReturnPrevalence)));
+const probabilityCalibrationBins=Array.from({length:10},(_,binIndex)=>{
+  const lower=binIndex/10,upper=(binIndex+1)/10;
+  const selected=positiveNetReturnProbabilities.map((probability,index)=>({
+    probability:Number(probability),label:positiveNetReturnLabels[index]
+  })).filter(item=>item.probability>=lower&&
+    (binIndex===9?item.probability<=upper:item.probability<upper));
+  return {
+    lower_probability:lower,upper_probability:upper,
+    row_count:selected.length,
+    mean_predicted_probability:selected.length
+      ?Number((selected.reduce((sum,item)=>sum+item.probability,0)/
+        selected.length).toFixed(8)):null,
+    observed_positive_rate:selected.length
+      ?Number((selected.reduce((sum,item)=>sum+item.label,0)/
+        selected.length).toFixed(8)):null
+  };
+});
+const probabilityAveragePrecision=(()=>{
+  const descending=probabilitySortedIndexes.slice().reverse();
+  let positivesSeen=0,precisionAccumulated=0;
+  for(let rank=0;rank<descending.length;rank++){
+    if(positiveNetReturnLabels[descending[rank].index]===1){
+      positivesSeen++;
+      precisionAccumulated+=positivesSeen/(rank+1);
+    }
+  }
+  return actualPositiveCount?precisionAccumulated/actualPositiveCount:null;
+})();
 const selectedSignalIndexes=rankerSelection.probabilities.flatMap((selected,index)=>
   selected===1?[index]:[]
 );
@@ -170,8 +232,34 @@ const positiveNetReturnGateDiagnostics={
   predicted_positive_count:predictedPositiveCount,
   predicted_positive_precision_pct:predictedPositiveCount
     ?100*predictedPositiveTrue/predictedPositiveCount:null,
+  fixed_gate_confusion_matrix:{
+    true_positive:truePositive,false_positive:falsePositive,
+    true_negative:trueNegative,false_negative:falseNegative
+  },
+  fixed_gate_recall_pct:100*recallAtFixedGate,
+  fixed_gate_f1_pct:100*f1AtFixedGate,
+  average_precision:probabilityAveragePrecision===null?null:
+    Number(probabilityAveragePrecision.toFixed(8)),
   brier:Number(positiveNetReturnBrier.toFixed(8)),
+  climatology_brier:Number(climatologyBrier.toFixed(8)),
+  brier_skill_vs_climatology:Number((1-
+    positiveNetReturnBrier/climatologyBrier).toFixed(8)),
   log_loss:Number(positiveNetReturnLogLoss.toFixed(8)),
+  climatology_log_loss:Number(climatologyLogLoss.toFixed(8)),
+  log_loss_skill_vs_climatology:Number((1-
+    positiveNetReturnLogLoss/climatologyLogLoss).toFixed(8)),
+  predicted_probability_quantiles:{
+    p00:Number(probabilityQuantile(0).toFixed(8)),
+    p10:Number(probabilityQuantile(0.10).toFixed(8)),
+    p25:Number(probabilityQuantile(0.25).toFixed(8)),
+    p50:Number(probabilityQuantile(0.50).toFixed(8)),
+    p75:Number(probabilityQuantile(0.75).toFixed(8)),
+    p90:Number(probabilityQuantile(0.90).toFixed(8)),
+    p95:Number(probabilityQuantile(0.95).toFixed(8)),
+    p99:Number(probabilityQuantile(0.99).toFixed(8)),
+    p100:Number(probabilityQuantile(1).toFixed(8))
+  },
+  calibration_bins:probabilityCalibrationBins,
   eligible_rows:positiveNetReturnGate.eligible_rows,
   ineligible_rows:positiveNetReturnGate.ineligible_rows,
   selected_signal_count:selectedSignalIndexes.length,
