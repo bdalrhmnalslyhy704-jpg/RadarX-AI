@@ -28,15 +28,21 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
         timeout-minutes: 5
-      - name: Syntax-check historical replay
-        run: node --check phase2/tools/eul-historical-pre-move-replay.mjs
+      - name: Syntax-check replay tools and run market-competition unit tests
+        run: |
+          node --check phase2/tools/eul-historical-pre-move-replay.mjs
+          node --check phase2/tools/eul-full-market-competition-replay.mjs
+          node --test phase2/tests/eul-full-market-competition-replay.test.mjs
       - name: Replay EUL from closed Binance Spot candles
         run: node --expose-gc phase2/tools/eul-historical-pre-move-replay.mjs artifacts/eul-historical-replay/report.json
         timeout-minutes: 12
-      - name: Upload point-in-time EUL replay report
+      - name: Reconstruct EUL competition against the historical Spot USDT universe
+        run: node --expose-gc phase2/tools/eul-full-market-competition-replay.mjs artifacts/eul-historical-replay/market-competition.json
+        timeout-minutes: 12
+      - name: Upload EUL event replay and full-market competition reports
         uses: actions/upload-artifact@v4
         with:
           name: radarx-build224-eul-historical-replay-${{ github.sha }}
-          path: artifacts/eul-historical-replay/report.json
+          path: artifacts/eul-historical-replay/
           if-no-files-found: error
           retention-days: 30
