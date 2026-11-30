@@ -9,6 +9,8 @@ on:
       - phase2/tools/monthly-move-forensics.mjs
       - phase2/tools/monthly-historical-replay-lab.mjs
       - phase2/core/historical-shadow-candidate-metrics.mjs
+      - phase2/core/source-mover-research-universe.mjs
+      - phase2/tests/source-mover-research-universe.test.mjs
       - phase2/tests/historical-shadow-candidate-metrics.test.mjs
       - phase2/core/pre-event-moving-average-audit.mjs
       - phase2/tests/pre-event-moving-average-audit.test.mjs
@@ -48,7 +50,8 @@ jobs:
       - name: Verify source manifest and research scripts
         run: |
           set -euo pipefail
-          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs
+          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs phase2/tests/source-mover-research-universe.test.mjs
+          node --check phase2/core/source-mover-research-universe.mjs
           node --check phase2/core/pre-event-moving-average-audit.mjs
           node --check phase2/tools/monthly-move-forensics.mjs
           node --check phase2/tools/monthly-historical-replay-lab.mjs
