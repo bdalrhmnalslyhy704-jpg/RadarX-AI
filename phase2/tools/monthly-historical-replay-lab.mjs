@@ -309,6 +309,7 @@ async function main(){
     label_definitions:{
       moderate_move_pct:5,strong_move_pct:15,outcome_horizon_hours:outcomeHorizonHours,
       positive_external_event:'Confirmed 4% range-break marker with at least 8% follow-through in a complete 24h observation; the label applies to candidate and control cases and does not use the source screenshot return as a label.',
+      screenshot_cohort_role:'Screenshot membership selects symbols only. Each symbol receives the same outcome-blind random-time anchors as controls; future 24h candles, not screenshot selection or past monthly returns, determine positive/negative event labels.',
       control_policy:'CONTROL symbols are selected using quote-volume matching, at least 45 closed daily candles, and explicit tokenized-security exclusion; no monthly-return screen is applied. Five deterministic non-overlapping hourly anchor windows per symbol are ranked from timestamps only, then labeled from the subsequent 24h price outcomes. Multiple windows from one symbol are clustered and are not independent asset samples.',
       positive_candidate_cohort:'User screenshot candidates are outcome-selected examples. Their observed recall is not a representative sample of all positive market events.',
       exact_event_time:'The ex-post hourly anchor is not an exact trade-crossing timestamp.',
@@ -321,7 +322,13 @@ async function main(){
       independent_control_anchor_cases:records.filter(x=>x.cohort==='CONTROL'&&x.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'&&x.status==='COMPLETE').length,
       independent_control_symbol_count:new Set(records.filter(x=>x.cohort==='CONTROL'&&
         x.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'&&x.status==='COMPLETE').map(x=>x.symbol)).size,
+      candidate_random_time_anchor_cases:records.filter(x=>x.cohort==='USER_SCREENSHOT_CANDIDATE'&&
+        x.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'&&x.status==='COMPLETE').length,
+      candidate_random_time_symbol_count:new Set(records.filter(x=>x.cohort==='USER_SCREENSHOT_CANDIDATE'&&
+        x.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'&&x.status==='COMPLETE').map(x=>x.symbol)).size,
+      all_symbol_cohorts_random_time_sampled:records.every(x=>x.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'),
       control_sampling_dependence:'MULTIPLE_NON_OVERLAPPING_RANDOM_TIME_WINDOWS_CLUSTERED_BY_SYMBOL',
+      candidate_sampling_dependence:'MULTIPLE_NON_OVERLAPPING_RANDOM_TIME_WINDOWS_CLUSTERED_BY_SYMBOL',
       positive_anchor_cases:positiveAnchors,
       positive_anchors_with_candidate_shadow_before_anchor:positiveAnchorsWithCandidate,
       positive_anchors_with_strict_candidate_before_anchor:positiveAnchorsWithStrictCandidate,
