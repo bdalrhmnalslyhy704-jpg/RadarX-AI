@@ -20,6 +20,10 @@ export const PRE_MOVE_MAX_CONCURRENT_DEEP_SCANS = 2;
 
 // Low-volume priority is observation-only; it cannot bypass the independent entry/liquidity gate.
 export const PRE_MOVE_LOW_VOLUME_WATCH_PRIORITY_MIN_QUOTE_VOLUME = 300_000;
+// Rotate the reserved low-volume lane among the strongest four eligible bursts.
+// This preserves quality filtering while preventing a single symbol from owning
+// the one low-volume deep-scan slot on every completed cycle.
+export const PRE_MOVE_LOW_VOLUME_WATCH_ROTATION_POOL_SIZE = 4;
 
 // Public, versioned contract for the narrow non-entry ticker-activity monitor lane.
 // Release and live-acceptance gates require this exact marker so an old container
@@ -1221,7 +1225,8 @@ export function buildPreMoveTargetPlan(candles,ticker={},now=Date.now()){
 }
 export function rankPreMoveTickerRows(tickers,symbols,{
   minQuoteVolume24h=MARKET_RADAR_DEFAULTS.minQuoteVolume24h,
-  limit=30,rotationOffset=0,activitySignals=null,pinnedFraction=0.20,activityPriorityLimit=null
+  limit=30,rotationOffset=0,activitySignals=null,pinnedFraction=0.20,activityPriorityLimit=null,
+  lowVolumeWatchRotationOffset=0
 }={}){
   const allowed=new Set(symbols.map(x=>x.symbol));
   // Discovery is intentionally broader than the final alert liquidity gate. A
@@ -1261,14 +1266,22 @@ export function rankPreMoveTickerRows(tickers,symbols,{
   const take=Math.max(1,Math.trunc(Number(limit)||30));
   let activitySymbols=new Set();
   let lowVolumeWatchSymbols=new Set();
+  let lowVolumeWatchRotationPoolSize=0;
+  let lowVolumeWatchRotationAdvanceCount=0;
+  let lowVolumeWatchRotationSelectedSymbol=null;
   const makeResult=(rows,rotationAdvance=0)=>{
     const result=rows.slice(0,take).map(row=>({
       ...row,
       ticker_activity_priority_selected:activitySymbols.has(row.symbol),
       low_volume_watch_priority_selected:lowVolumeWatchSymbols.has(row.symbol)
     }));
-    // Non-enumerable metadata keeps the cursor diagnostic out of market rows/API payloads.
-    Object.defineProperty(result,'rotation_advance_count',{value:rotationAdvance,enumerable:false});
+    // Non-enumerable metadata keeps cursor diagnostics out of market rows/API payloads.
+    Object.defineProperties(result,{
+      rotation_advance_count:{value:rotationAdvance,enumerable:false},
+      low_volume_watch_rotation_pool_size:{value:lowVolumeWatchRotationPoolSize,enumerable:false},
+      low_volume_watch_rotation_advance_count:{value:lowVolumeWatchRotationAdvanceCount,enumerable:false},
+      low_volume_watch_rotation_selected_symbol:{value:lowVolumeWatchRotationSelectedSymbol,enumerable:false}
+    });
     return result;
   };
   if(ranked.length<=take)return makeResult(ranked,0);
@@ -1297,15 +1310,25 @@ export function rankPreMoveTickerRows(tickers,symbols,{
     Number(x.pre_move_activity_score)>=3&&
     Number(x.ticker_activity?.volume_acceleration_ratio)>=1.35&&
     Number(x.ticker_activity?.trade_acceleration_ratio)>=1.30);
-  // Reserve one of the existing activity slots for a genuinely active lower-volume
-  // pair. This fixes the starvation case where the two best raw activity scores
-  // both belong to high-volume symbols. The row is prioritized for deep observation
-  // only; the independent 750k USD entry/liquidity threshold is not changed.
-  const lowVolumeWatchPriority=activityCandidates
+  // Reserve one existing activity slot for a rotating shortlist of strong, active
+  // lower-volume pairs. Rotate only among the top four qualified candidates so
+  // modestly weaker candidates are not mixed with the whole low-volume universe.
+  // The independent 750k USD entry/liquidity threshold remains unchanged.
+  const lowVolumeWatchPool=activityCandidates
     .filter(x=>Number(x.quoteVolume24h)>=PRE_MOVE_LOW_VOLUME_WATCH_PRIORITY_MIN_QUOTE_VOLUME&&
       Number(x.quoteVolume24h)<Number(minQuoteVolume24h))
     .sort(compareActivity)
-    .slice(0,Math.min(1,activityPrioritySlots));
+    .slice(0,PRE_MOVE_LOW_VOLUME_WATCH_ROTATION_POOL_SIZE);
+  lowVolumeWatchRotationPoolSize=lowVolumeWatchPool.length;
+  const lowVolumeOffsetRaw=Math.trunc(Number(lowVolumeWatchRotationOffset)||0);
+  const lowVolumeOffset=lowVolumeWatchPool.length
+    ?((lowVolumeOffsetRaw%lowVolumeWatchPool.length)+lowVolumeWatchPool.length)%lowVolumeWatchPool.length
+    :0;
+  const lowVolumeWatchPriority=activityPrioritySlots>0&&lowVolumeWatchPool.length
+    ?[lowVolumeWatchPool[lowVolumeOffset]]
+    :[];
+  lowVolumeWatchRotationSelectedSymbol=lowVolumeWatchPriority[0]?.symbol??null;
+  lowVolumeWatchRotationAdvanceCount=lowVolumeWatchPriority.length?1:0;
   lowVolumeWatchSymbols=new Set(lowVolumeWatchPriority.map(x=>x.symbol));
   const remainingActivityPriority=activityCandidates
     .filter(x=>!lowVolumeWatchSymbols.has(x.symbol))
@@ -1973,6 +1996,7 @@ export class MarketUniverseScanner {
     this._preMoveScanTails = new Map();
     this._preMoveRotationCycle = 0;
     this._preMoveRotationOffset = 0;
+    this._preMoveLowVolumeWatchRotationOffset = 0;
   }
 
   // RestClient already tries every configured Binance mirror within one request.
@@ -2712,6 +2736,7 @@ export class MarketUniverseScanner {
     const rotationKey=`RADARX:PRE_MOVE_ROTATION_CURSOR:V1:${normalizedQuote}`;
     let rotationCycle=0;
     let rotationCursorOffset=0;
+    let lowVolumeWatchRotationOffset=0;
     let rotationCursorSource='PROCESS_MEMORY_FALLBACK';
     const rotationStoreReady=typeof this.rotationStateStore?.getDedupKey==='function' &&
       typeof this.rotationStateStore?.putDedupKey==='function';
@@ -2730,16 +2755,21 @@ export class MarketUniverseScanner {
         const legacyWidth=Math.max(1,discoveryLimit-Math.ceil(discoveryLimit*0.10)-3);
         rotationCursorOffset=Number.isSafeInteger(savedOffset)&&savedOffset>=0
           ?savedOffset:rotationCycle*legacyWidth;
+        const savedLowVolumeOffset=Number(saved?.next_low_volume_watch_rotation_offset);
+        lowVolumeWatchRotationOffset=Number.isSafeInteger(savedLowVolumeOffset)&&savedLowVolumeOffset>=0
+          ?savedLowVolumeOffset:rotationCycle;
         rotationCursorSource='DURABLE_STORE';
       }catch(error){
         if(error?.name==='ScanDeadlineError')throw error;
         rotationCycle=Math.max(0,Math.trunc(Number(this._preMoveRotationCycle)||0));
         rotationCursorOffset=Math.max(0,Math.trunc(Number(this._preMoveRotationOffset)||0));
+        lowVolumeWatchRotationOffset=Math.max(0,Math.trunc(Number(this._preMoveLowVolumeWatchRotationOffset)||0));
         rotationCursorSource='PROCESS_MEMORY_FALLBACK';
       }
     }else{
       rotationCycle=Math.max(0,Math.trunc(Number(this._preMoveRotationCycle)||0));
       rotationCursorOffset=Math.max(0,Math.trunc(Number(this._preMoveRotationOffset)||0));
+      lowVolumeWatchRotationOffset=Math.max(0,Math.trunc(Number(this._preMoveLowVolumeWatchRotationOffset)||0));
     }
     // With a single deep slot, reserving a pinned row would starve the durable
     // rotation lane. Let the activity-priority/rotation ranker select that slot.
@@ -2750,7 +2780,8 @@ export class MarketUniverseScanner {
       limit:discoveryLimit,
       activitySignals:tickerActivitySignals,
       pinnedFraction:preMovePinnedFraction,
-      activityPriorityLimit:preMoveActivityPrioritySlots
+      activityPriorityLimit:preMoveActivityPrioritySlots,
+      lowVolumeWatchRotationOffset
     };
     // Determine the real size of the rotating lane before selecting its offset.
     // Activity priority slots are a maximum, not a fixed reservation: when fewer
@@ -2769,6 +2800,9 @@ export class MarketUniverseScanner {
       tickerResponse.data,universe,{...discoveryOptions,rotationOffset}
     );
     const rotationAdvanceCount=Math.max(0,Math.trunc(Number(discovery.rotation_advance_count)||0));
+    const lowVolumeWatchRotationAdvanceCount=Math.max(
+      0,Math.trunc(Number(discovery.low_volume_watch_rotation_advance_count)||0)
+    );
     // Each pair requests 15m klines and order-book depth. Keep both the batch
     // size and in-flight fan-out bounded for the 0.5-CPU DHDTech service.
     // Wider market coverage is maintained by the persisted cursor and ticker activity lane.
@@ -2948,7 +2982,8 @@ export class MarketUniverseScanner {
         await awaitScanOperation(this.rotationStateStore.putDedupKey(rotationKey,{
           next_cycle:rotationCycle+1,
           next_rotation_offset:rotationOffset+rotationAdvanceCount,
-          version:2,updated_at:this.clock()
+          next_low_volume_watch_rotation_offset:lowVolumeWatchRotationOffset+lowVolumeWatchRotationAdvanceCount,
+          version:3,updated_at:this.clock()
         }),'PERSIST_ROTATION_CURSOR');
         assertScanActive();
         rotationCursorPersisted=true;
@@ -2960,13 +2995,20 @@ export class MarketUniverseScanner {
       // Do not move the in-memory cursor before a scan completes successfully.
       this._preMoveRotationCycle=rotationCycle+1;
       this._preMoveRotationOffset=rotationOffset+rotationAdvanceCount;
+      this._preMoveLowVolumeWatchRotationOffset=lowVolumeWatchRotationOffset+lowVolumeWatchRotationAdvanceCount;
     }
     return {
       meta:{live:observed.length>0,paper_trading:true,real_order_execution:false,confidence_score:'UNKNOWN',radar:'PRE_MOVE'},
       as_of:new Date(this.clock()).toISOString(),
       source:'Binance Public REST',
       session:{timezone:'Asia/Aden',window:'04:00 local → latest closed candle',market_median_return_pct:marketMedianReturn,btc_return_pct:Number.isFinite(btcReturn)?btcReturn:null,positive_breadth_pct:returns.length?positiveCount/returns.length*100:null},
-      universe:{requested:normalizedLimit,per_cycle_scan_cap:PRE_MOVE_MAX_DEEP_SCAN_PER_CYCLE,discovered:discovery.length,deep_scanned:scanned.length,scanned:valid.length,valid_data:valid.length,observed_candle_data:observed.length,watch_only:watchCandidates.length,evidence_incomplete_excluded:evidenceIncompleteExcluded,extended_excluded:extendedExcluded,no_setup_excluded:noSetupExcluded,actionable:actionable.length,returned:returned.length,eligible_spot_symbols:universe.length,min_quote_volume_24h:this.config.minQuoteVolume24h,discovery_volume_floor:0,ticker_rows_received:rawTickerRows.length,ticker_rows_valid:normalizedTickerRows.length,eligible_symbols_with_ticker:tickerSymbolsWithRows.size,eligible_symbols_missing_ticker:Math.max(0,universe.length-tickerSymbolsWithRows.size),ticker_rows_with_activity:tickerRowsWithActivity,rankable_discovery_symbols:rankableDiscoverySymbols,configured_cycle_scan_limit:configuredCycleLimit,deep_scan_limit:discoveryLimit,hosted_cycle_scan_cap:PRE_MOVE_HOSTED_MAX_DEEP_SCAN_PER_CYCLE,public_deep_scan_hard_cap:PRE_MOVE_MAX_DEEP_SCAN_PER_CYCLE,rotation_cycle:rotationCycle,rotation_offset:rotationOffset,rotation_width:rotatingWidth,rotation_advance_count:rotationAdvanceCount,pinned_fraction:preMovePinnedFraction,activity_priority_slots:preMoveActivityPrioritySlots,ticker_activity_priority_selected:discovery.filter(x=>x.ticker_activity_priority_selected===true).length,low_volume_watch_priority_selected:discovery.filter(x=>x.low_volume_watch_priority_selected===true).length,ticker_activity_priority_symbols:discovery.filter(x=>x.ticker_activity_priority_selected===true).map(x=>x.symbol),low_volume_watch_priority_symbols:discovery.filter(x=>x.low_volume_watch_priority_selected===true).map(x=>x.symbol),rotation_cursor_source:rotationCursorSource,rotation_cursor_persisted:rotationCursorPersisted,rotation_sequence:'COMPLETED_SCAN_CURSOR_V1',coverage_mode:'PINNED_PLUS_ROTATING_V1',ticker_activity_signal_count:tickerActivitySignals.size,ticker_activity_baseline_source:tickerActivityStoreReady?'DURABLE_STORE':'UNAVAILABLE',ticker_activity_baseline_persisted:tickerActivityBaselinePersisted,ticker_activity_baseline_error:tickerActivityBaselineError,elapsed_ms:Math.max(0,this.clock()-startedAt)},
+      universe:{requested:normalizedLimit,per_cycle_scan_cap:PRE_MOVE_MAX_DEEP_SCAN_PER_CYCLE,discovered:discovery.length,deep_scanned:scanned.length,scanned:valid.length,valid_data:valid.length,observed_candle_data:observed.length,watch_only:watchCandidates.length,evidence_incomplete_excluded:evidenceIncompleteExcluded,extended_excluded:extendedExcluded,no_setup_excluded:noSetupExcluded,actionable:actionable.length,returned:returned.length,eligible_spot_symbols:universe.length,min_quote_volume_24h:this.config.minQuoteVolume24h,discovery_volume_floor:0,ticker_rows_received:rawTickerRows.length,ticker_rows_valid:normalizedTickerRows.length,eligible_symbols_with_ticker:tickerSymbolsWithRows.size,eligible_symbols_missing_ticker:Math.max(0,universe.length-tickerSymbolsWithRows.size),ticker_rows_with_activity:tickerRowsWithActivity,rankable_discovery_symbols:rankableDiscoverySymbols,configured_cycle_scan_limit:configuredCycleLimit,deep_scan_limit:discoveryLimit,hosted_cycle_scan_cap:PRE_MOVE_HOSTED_MAX_DEEP_SCAN_PER_CYCLE,public_deep_scan_hard_cap:PRE_MOVE_MAX_DEEP_SCAN_PER_CYCLE,rotation_cycle:rotationCycle,rotation_offset:rotationOffset,rotation_width:rotatingWidth,rotation_advance_count:rotationAdvanceCount,pinned_fraction:preMovePinnedFraction,activity_priority_slots:preMoveActivityPrioritySlots,ticker_activity_priority_selected:discovery.filter(x=>x.ticker_activity_priority_selected===true).length,low_volume_watch_priority_selected:discovery.filter(x=>x.low_volume_watch_priority_selected===true).length,ticker_activity_priority_symbols:discovery.filter(x=>x.ticker_activity_priority_selected===true).map(x=>x.symbol),low_volume_watch_priority_symbols:discovery.filter(x=>x.low_volume_watch_priority_selected===true).map(x=>x.symbol),rotation_cursor_source:rotationCursorSource,rotation_cursor_persisted:rotationCursorPersisted,
+        low_volume_watch_rotation_offset:lowVolumeWatchRotationOffset,
+        low_volume_watch_rotation_advance_count:lowVolumeWatchRotationAdvanceCount,
+        low_volume_watch_rotation_pool_size:Number(discovery.low_volume_watch_rotation_pool_size)||0,
+        low_volume_watch_rotation_selected_symbol:discovery.low_volume_watch_rotation_selected_symbol??null,
+        rotation_sequence:'COMPLETED_SCAN_CURSOR_V1',coverage_mode:'PINNED_PLUS_ROTATING_V2',
+        ticker_activity_signal_count:tickerActivitySignals.size,ticker_activity_baseline_source:tickerActivityStoreReady?'DURABLE_STORE':'UNAVAILABLE',ticker_activity_baseline_persisted:tickerActivityBaselinePersisted,ticker_activity_baseline_error:tickerActivityBaselineError,elapsed_ms:Math.max(0,this.clock()-startedAt)},
       candidates:returned,
       watch_candidates:watchCandidates.slice().sort((a,b)=>Number(b.pre_move_context.score)-Number(a.pre_move_context.score)||Number(a.pre_move_context.session_return_pct)-Number(b.pre_move_context.session_return_pct)).slice(0,10),
       near_miss_audit:nearMissAudit
