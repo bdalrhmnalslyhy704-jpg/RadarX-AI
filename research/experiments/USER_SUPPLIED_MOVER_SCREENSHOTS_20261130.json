@@ -10,7 +10,8 @@
     "tokenized_security": "KSTRBUSDT, UVXYBUSDT, SOXSBUSDT are isolated from the crypto-altcoin learner and are not used in the crypto replay.",
     "unresolved": "The source prints row 1 pair as RE/U. Its Binance Spot symbol cannot be determined safely from this document; it is not inferred or queried.",
     "screenshot_metrics": "price/change/high-low/24h quote volume are documentary metadata only. Historical model features and event labels must be reconstructed from closed Binance candles before the event anchor.",
-    "duplicates": "Repeat appearances of a symbol remain capture records but are deduplicated at symbol/event level during candidate selection."
+    "duplicates": "Repeat appearances of a symbol remain capture records but are deduplicated at symbol/event level during candidate selection.",
+    "base_volume": "base_volume_24h is copied from the screenshot's first 24h-volume line; quote_volume_24h_usdt is copied from the USDT line. Both are source-display values, not reconstructed candles."
   },
   "captures": [
     {
@@ -25,7 +26,9 @@
       "high_24h": 0.3297,
       "low_24h": 0.1927,
       "quote_volume_24h_usdt": 11200000,
-      "note": "شمعة صعود حادة تبعها جني أرباح؛ السعر أعلى من MA(7) وMA(25) وMA(99)."
+      "note": "شمعة صعود حادة تبعها جني أرباح؛ السعر أعلى من MA(7) وMA(25) وMA(99).",
+      "base_volume_asset_24h": "RE",
+      "base_volume_24h": 45130000
     },
     {
       "source_row": 2,
@@ -38,7 +41,9 @@
       "high_24h": 1.597,
       "low_24h": 0.657,
       "quote_volume_24h_usdt": 26330000,
-      "note": "ارتفاع مضاعف حاد مع شموع متذبذبة بعد قمة 1.597 وتذبذب مرتفع."
+      "note": "ارتفاع مضاعف حاد مع شموع متذبذبة بعد قمة 1.597 وتذبذب مرتفع.",
+      "base_volume_asset_24h": "EUL",
+      "base_volume_24h": 23090000
     },
     {
       "source_row": 3,
@@ -51,7 +56,9 @@
       "high_24h": 0.45,
       "low_24h": 0.249,
       "quote_volume_24h_usdt": 2350000,
-      "note": "اختراق سريع إلى 0.450 متبوع بهبوط تصحيحي أعاد السعر قرب MA(25) عند 0.282."
+      "note": "اختراق سريع إلى 0.450 متبوع بهبوط تصحيحي أعاد السعر قرب MA(25) عند 0.282.",
+      "base_volume_asset_24h": "GNS",
+      "base_volume_24h": 6730000
     },
     {
       "source_row": 4,
@@ -64,7 +71,9 @@
       "high_24h": 1.597,
       "low_24h": 0.657,
       "quote_volume_24h_usdt": 26330000,
-      "note": "لقطة ثانية متطابقة في القراءات مع اللقطة 2؛ لا تُعامل كعملة أو حدث مستقل."
+      "note": "لقطة ثانية متطابقة في القراءات مع اللقطة 2؛ لا تُعامل كعملة أو حدث مستقل.",
+      "base_volume_asset_24h": "EUL",
+      "base_volume_24h": 23090000
     },
     {
       "source_row": 5,
@@ -77,7 +86,9 @@
       "high_24h": 0.115,
       "low_24h": 0.0721,
       "quote_volume_24h_usdt": 10620000,
-      "note": "موجة صعود قوية باختراق المتوسطات المتحركة وتماسك أعلى MA(7) عند 0.0877."
+      "note": "موجة صعود قوية باختراق المتوسطات المتحركة وتماسك أعلى MA(7) عند 0.0877.",
+      "base_volume_asset_24h": "ACE",
+      "base_volume_24h": 115370000
     },
     {
       "source_row": 6,
@@ -90,7 +101,9 @@
       "high_24h": 19.46,
       "low_24h": 16.52,
       "quote_volume_24h_usdt": 558340,
-      "note": "قفزة صعودية كبيرة من نطاق عرضي مع سيولة بالدولار محدودة نسبياً."
+      "note": "قفزة صعودية كبيرة من نطاق عرضي مع سيولة بالدولار محدودة نسبياً.",
+      "base_volume_asset_24h": "KSTRB",
+      "base_volume_24h": 30440
     },
     {
       "source_row": 7,
@@ -103,7 +116,9 @@
       "high_24h": 0.01795,
       "low_24h": 0.012,
       "quote_volume_24h_usdt": 1740000,
-      "note": "شمعة خضراء ضخمة مصحوبة بارتفاع واضح في الحجم ومؤشر OBV وتراجع طفيف."
+      "note": "شمعة خضراء ضخمة مصحوبة بارتفاع واضح في الحجم ومؤشر OBV وتراجع طفيف.",
+      "base_volume_asset_24h": "PORTAL",
+      "base_volume_24h": 115710000
     },
     {
       "source_row": 8,
@@ -116,7 +131,9 @@
       "high_24h": 0.0699,
       "low_24h": 0.0491,
       "quote_volume_24h_usdt": 4690000,
-      "note": "صعود قوي نحو مقاومة MA(99) قرب 0.0645 بعد تراجع من ذروة 0.0699."
+      "note": "صعود قوي نحو مقاومة MA(99) قرب 0.0645 بعد تراجع من ذروة 0.0699.",
+      "base_volume_asset_24h": "CFG",
+      "base_volume_24h": 79580000
     },
     {
       "source_row": 9,
@@ -129,7 +146,9 @@
       "high_24h": 0.031,
       "low_24h": 0.0179,
       "quote_volume_24h_usdt": 15330000,
-      "note": "صعود حاد متبوع بشمعتَي تصحيح من قمة 0.03100 مع بقاء السعر فوق MA(7)."
+      "note": "صعود حاد متبوع بشمعتَي تصحيح من قمة 0.03100 مع بقاء السعر فوق MA(7).",
+      "base_volume_asset_24h": "HAEDAL",
+      "base_volume_24h": 588730000
     },
     {
       "source_row": 10,
@@ -142,7 +161,9 @@
       "high_24h": 0.15072,
       "low_24h": 0.10508,
       "quote_volume_24h_usdt": 27270000,
-      "note": "تراجع تصحيحي بعد قمة 0.15072 يختبر MA(7) عند 0.12927."
+      "note": "تراجع تصحيحي بعد قمة 0.15072 يختبر MA(7) عند 0.12927.",
+      "base_volume_asset_24h": "INIT",
+      "base_volume_24h": 210460000
     },
     {
       "source_row": 11,
@@ -155,7 +176,9 @@
       "high_24h": 0.1401,
       "low_24h": 0.1216,
       "quote_volume_24h_usdt": 1970000,
-      "note": "صعود مستمر نحو قمة 0.1401 مع اختراق المتوسطات المتحركة الثلاثة."
+      "note": "صعود مستمر نحو قمة 0.1401 مع اختراق المتوسطات المتحركة الثلاثة.",
+      "base_volume_asset_24h": "WIF",
+      "base_volume_24h": 14800000
     },
     {
       "source_row": 12,
@@ -168,7 +191,9 @@
       "high_24h": 0.03985,
       "low_24h": 0.0326,
       "quote_volume_24h_usdt": 8370000,
-      "note": "موجة صعود متسارعة تقترب من القمة 0.03985 بدعم من حجم تداول مرتفع."
+      "note": "موجة صعود متسارعة تقترب من القمة 0.03985 بدعم من حجم تداول مرتفع.",
+      "base_volume_asset_24h": "SEI",
+      "base_volume_24h": 227680000
     },
     {
       "source_row": 13,
@@ -181,7 +206,9 @@
       "high_24h": 0.00936,
       "low_24h": 0.00618,
       "quote_volume_24h_usdt": 1940000,
-      "note": "شمعة صعود حادة بلغت 0.00936 ثم تراجع تصحيحي يتماسك أعلى MA(99) عند 0.00678."
+      "note": "شمعة صعود حادة بلغت 0.00936 ثم تراجع تصحيحي يتماسك أعلى MA(99) عند 0.00678.",
+      "base_volume_asset_24h": "TFUEL",
+      "base_volume_24h": 245920000
     },
     {
       "source_row": 14,
@@ -194,7 +221,9 @@
       "high_24h": 0.0192,
       "low_24h": 0.01632,
       "quote_volume_24h_usdt": 2930000,
-      "note": "اختراق سريع بذيل علوي عند 0.01920 متبوع بهبوط أعاد السعر قرب 0.01750."
+      "note": "اختراق سريع بذيل علوي عند 0.01920 متبوع بهبوط أعاد السعر قرب 0.01750.",
+      "base_volume_asset_24h": "2Z",
+      "base_volume_24h": 166110000
     },
     {
       "source_row": 15,
@@ -207,7 +236,9 @@
       "high_24h": 0.00777,
       "low_24h": 0.004935,
       "quote_volume_24h_usdt": 7670000,
-      "note": "صعود قوي نحو 0.007770 يليه جني أرباح يختبر قرب MA(7) عند 0.005767."
+      "note": "صعود قوي نحو 0.007770 يليه جني أرباح يختبر قرب MA(7) عند 0.005767.",
+      "base_volume_asset_24h": "MOVE",
+      "base_volume_24h": 1230000000
     },
     {
       "source_row": 16,
@@ -220,7 +251,9 @@
       "high_24h": 2.946,
       "low_24h": 2.061,
       "quote_volume_24h_usdt": 10330000,
-      "note": "اتجاه صاعد متدرج ومنتظم من 1.478 وصولاً قرب 2.946 مع شموع خضراء قوية."
+      "note": "اتجاه صاعد متدرج ومنتظم من 1.478 وصولاً قرب 2.946 مع شموع خضراء قوية.",
+      "base_volume_asset_24h": "SSV",
+      "base_volume_24h": 4110000
     },
     {
       "source_row": 17,
@@ -233,7 +266,9 @@
       "high_24h": 0.14878,
       "low_24h": 0.0829,
       "quote_volume_24h_usdt": 20570000,
-      "note": "ارتفاع حاد بلغ 0.14878 متبوع بتذبذب تصحيحي أعلى MA(99) عند 0.11266."
+      "note": "ارتفاع حاد بلغ 0.14878 متبوع بتذبذب تصحيحي أعلى MA(99) عند 0.11266.",
+      "base_volume_asset_24h": "INIT",
+      "base_volume_24h": 174860000
     },
     {
       "source_row": 18,
@@ -246,7 +281,9 @@
       "high_24h": 1.129,
       "low_24h": 0.72,
       "quote_volume_24h_usdt": 5980000,
-      "note": "قفزة صعودية كبيرة من منطقة 0.720–0.646 تليها شموع تماسك قرب 1.00."
+      "note": "قفزة صعودية كبيرة من منطقة 0.720–0.646 تليها شموع تماسك قرب 1.00.",
+      "base_volume_asset_24h": "ATM",
+      "base_volume_24h": 6270000
     },
     {
       "source_row": 19,
@@ -259,7 +296,9 @@
       "high_24h": 1.075,
       "low_24h": 0.72,
       "quote_volume_24h_usdt": 5220000,
-      "note": "استمرار التداول أعلى 1.00 مع حفاظ السعر على موقعه فوق MA(7) عند 0.855."
+      "note": "استمرار التداول أعلى 1.00 مع حفاظ السعر على موقعه فوق MA(7) عند 0.855.",
+      "base_volume_asset_24h": "ATM",
+      "base_volume_24h": 5750000
     },
     {
       "source_row": 20,
@@ -272,7 +311,9 @@
       "high_24h": 0.0879,
       "low_24h": 0.0746,
       "quote_volume_24h_usdt": 3810000,
-      "note": "صعود قوي وصل إلى 0.0879 ثم تراجع تصحيحي يستقر قرب MA(99) عند 0.0830."
+      "note": "صعود قوي وصل إلى 0.0879 ثم تراجع تصحيحي يستقر قرب MA(99) عند 0.0830.",
+      "base_volume_asset_24h": "ALGO",
+      "base_volume_24h": 45490000
     },
     {
       "source_row": 21,
@@ -285,7 +326,9 @@
       "high_24h": 26.97,
       "low_24h": 20.32,
       "quote_volume_24h_usdt": 290840,
-      "note": "اتجاه صاعد مستمر من 17.50 أعلى MA(7) مع سيولة منخفضة نسبياً."
+      "note": "اتجاه صاعد مستمر من 17.50 أعلى MA(7) مع سيولة منخفضة نسبياً.",
+      "base_volume_asset_24h": "UVXYB",
+      "base_volume_24h": 11810
     },
     {
       "source_row": 22,
@@ -298,7 +341,9 @@
       "high_24h": 70.6,
       "low_24h": 50.16,
       "quote_volume_24h_usdt": 7570000,
-      "note": "صعود قوي من 50.01 وصولاً إلى 70.60 مع تماسك أعلى المتوسطات المتحركة."
+      "note": "صعود قوي من 50.01 وصولاً إلى 70.60 مع تماسك أعلى المتوسطات المتحركة.",
+      "base_volume_asset_24h": "SOXSB",
+      "base_volume_24h": 126230
     },
     {
       "source_row": 23,
@@ -311,7 +356,9 @@
       "high_24h": 0.0611,
       "low_24h": 0.0385,
       "quote_volume_24h_usdt": 6120000,
-      "note": "قفزة صعودية مفاجئة وضخمة بعد تجميع طويل مع قفزة في حجم التداول وOBV."
+      "note": "قفزة صعودية مفاجئة وضخمة بعد تجميع طويل مع قفزة في حجم التداول وOBV.",
+      "base_volume_asset_24h": "KERNEL",
+      "base_volume_24h": 119910000
     },
     {
       "source_row": 24,
@@ -324,7 +371,9 @@
       "high_24h": 0.0383,
       "low_24h": 0.0233,
       "quote_volume_24h_usdt": 9170000,
-      "note": "ارتفاع حاد إلى 0.0383 تلاه تصحيح هابط مع بقاء السعر فوق المتوسطات المتحركة."
+      "note": "ارتفاع حاد إلى 0.0383 تلاه تصحيح هابط مع بقاء السعر فوق المتوسطات المتحركة.",
+      "base_volume_asset_24h": "ZKC",
+      "base_volume_24h": 299150000
     },
     {
       "source_row": 25,
@@ -337,7 +386,9 @@
       "high_24h": 0.2666,
       "low_24h": 0.1331,
       "quote_volume_24h_usdt": 38410000,
-      "note": "صعود صاروخي من 0.0945 إلى 0.2666 مدعوماً بحجم تداول مرتفع وتماسك فوق MA(7)."
+      "note": "صعود صاروخي من 0.0945 إلى 0.2666 مدعوماً بحجم تداول مرتفع وتماسك فوق MA(7).",
+      "base_volume_asset_24h": "MMT",
+      "base_volume_24h": 193990000
     },
     {
       "source_row": 26,
@@ -350,7 +401,9 @@
       "high_24h": 0.135,
       "low_24h": 0.0553,
       "quote_volume_24h_usdt": 14780000,
-      "note": "شمعة صعود طويلة جداً بلغت 0.1350 ثم تراجع جزئي واستقرار عند 0.1115."
+      "note": "شمعة صعود طويلة جداً بلغت 0.1350 ثم تراجع جزئي واستقرار عند 0.1115.",
+      "base_volume_asset_24h": "BREV",
+      "base_volume_24h": 158970000
     },
     {
       "source_row": 27,
@@ -363,7 +416,9 @@
       "high_24h": 0.00852,
       "low_24h": 0.005667,
       "quote_volume_24h_usdt": 6790000,
-      "note": "تعافٍ وعودة السعر أعلى MA(99) عند 0.007196 بعد شمعة اختراق قوية."
+      "note": "تعافٍ وعودة السعر أعلى MA(99) عند 0.007196 بعد شمعة اختراق قوية.",
+      "base_volume_asset_24h": "GLMR",
+      "base_volume_24h": 944030000
     },
     {
       "source_row": 28,
@@ -376,7 +431,9 @@
       "high_24h": 0.01687,
       "low_24h": 0.00841,
       "quote_volume_24h_usdt": 21480000,
-      "note": "مواصلة الصعود قرب قمة 0.01687 بحجم تداول مرتفع جداً بعد قاع 0.00822."
+      "note": "مواصلة الصعود قرب قمة 0.01687 بحجم تداول مرتفع جداً بعد قاع 0.00822.",
+      "base_volume_asset_24h": "RARE",
+      "base_volume_24h": 1550000000
     },
     {
       "source_row": 29,
@@ -389,7 +446,9 @@
       "high_24h": 0.00852,
       "low_24h": 0.005417,
       "quote_volume_24h_usdt": 4620000,
-      "note": "مرحلة التراجع التصحيحي بعد قمة 0.008520 مع اختبار MA(7) وMA(25)."
+      "note": "مرحلة التراجع التصحيحي بعد قمة 0.008520 مع اختبار MA(7) وMA(25).",
+      "base_volume_asset_24h": "GLMR",
+      "base_volume_24h": 634250000
     },
     {
       "source_row": 30,
@@ -402,7 +461,9 @@
       "high_24h": 0.01632,
       "low_24h": 0.00826,
       "quote_volume_24h_usdt": 9220000,
-      "note": "بداية موجة الاختراق من قاع 0.00822 وتجاوز MA(99) عند 0.01134."
+      "note": "بداية موجة الاختراق من قاع 0.00822 وتجاوز MA(99) عند 0.01134.",
+      "base_volume_asset_24h": "RARE",
+      "base_volume_24h": 692200000
     },
     {
       "source_row": 31,
@@ -415,7 +476,9 @@
       "high_24h": 0.0647,
       "low_24h": 0.0411,
       "quote_volume_24h_usdt": 2160000,
-      "note": "ذيل علوي طويل جداً بلغ 0.0647 ثم استقرار قرب 0.0485 فوق المتوسطات المتحركة."
+      "note": "ذيل علوي طويل جداً بلغ 0.0647 ثم استقرار قرب 0.0485 فوق المتوسطات المتحركة.",
+      "base_volume_asset_24h": "REQ",
+      "base_volume_24h": 42460000
     },
     {
       "source_row": 32,
@@ -428,7 +491,9 @@
       "high_24h": 0.00256,
       "low_24h": 0.00156,
       "quote_volume_24h_usdt": 15730000,
-      "note": "صعود قوي ومتواصل نحو القمة 0.00256 مع ارتفاع ملحوظ في حجم التداول وOBV."
+      "note": "صعود قوي ومتواصل نحو القمة 0.00256 مع ارتفاع ملحوظ في حجم التداول وOBV.",
+      "base_volume_asset_24h": "SOPH",
+      "base_volume_24h": 8060000000
     },
     {
       "source_row": 33,
@@ -441,7 +506,9 @@
       "high_24h": 0.05163,
       "low_24h": 0.01961,
       "quote_volume_24h_usdt": 38280000,
-      "note": "قفزة حادة إلى 0.05163 تبعها هبوط تصحيحي؛ السعر أعلى من MA(25) وMA(99)."
+      "note": "قفزة حادة إلى 0.05163 تبعها هبوط تصحيحي؛ السعر أعلى من MA(25) وMA(99).",
+      "base_volume_asset_24h": "SHELL",
+      "base_volume_24h": 1120000000
     },
     {
       "source_row": 34,
@@ -454,7 +521,9 @@
       "high_24h": 0.143,
       "low_24h": 0.0801,
       "quote_volume_24h_usdt": 10210000,
-      "note": "انطلاق حاد من قاع 0.0801 مع اختراق المتوسطات المتحركة الثلاثة دفعة واحدة."
+      "note": "انطلاق حاد من قاع 0.0801 مع اختراق المتوسطات المتحركة الثلاثة دفعة واحدة.",
+      "base_volume_asset_24h": "BARD",
+      "base_volume_24h": 85400000
     },
     {
       "source_row": 35,
@@ -467,7 +536,9 @@
       "high_24h": 0.1799,
       "low_24h": 0.0834,
       "quote_volume_24h_usdt": 25000000,
-      "note": "استمرار الزخم نحو ذروة 0.1799 وتضاعف حجم التداول بالدولار مقارنة باللقطة الأولى."
+      "note": "استمرار الزخم نحو ذروة 0.1799 وتضاعف حجم التداول بالدولار مقارنة باللقطة الأولى.",
+      "base_volume_asset_24h": "BARD",
+      "base_volume_24h": 186170000
     },
     {
       "source_row": 36,
@@ -480,7 +551,9 @@
       "high_24h": 0.02945,
       "low_24h": 0.02182,
       "quote_volume_24h_usdt": 6070000,
-      "note": "صعود سريع من منطقة تجميع 0.02166 نحو 0.02945 مع تماسك قريب من القمة."
+      "note": "صعود سريع من منطقة تجميع 0.02166 نحو 0.02945 مع تماسك قريب من القمة.",
+      "base_volume_asset_24h": "DODO",
+      "base_volume_24h": 233330000
     },
     {
       "source_row": 37,
@@ -493,7 +566,9 @@
       "high_24h": 0.33193,
       "low_24h": 0.12957,
       "quote_volume_24h_usdt": 31210000,
-      "note": "ارتفاع مضاعف حاد من 0.11779 إلى 0.33193 مع بقاء الزخم فوق MA(7) عند 0.23673."
+      "note": "ارتفاع مضاعف حاد من 0.11779 إلى 0.33193 مع بقاء الزخم فوق MA(7) عند 0.23673.",
+      "base_volume_asset_24h": "INIT",
+      "base_volume_24h": 146100000
     },
     {
       "source_row": 38,
@@ -507,7 +582,9 @@
       "low_24h": 0.314,
       "quote_volume_24h_usdt": 6270000,
       "note": "موجة صعود متذبذبة بعد قفزة إلى 0.575 واستقرار حول المتوسطات القصيرة والمتوسطة.",
-      "chart_timeframe": "1h"
+      "chart_timeframe": "1h",
+      "base_volume_asset_24h": "GNS",
+      "base_volume_24h": 13470000
     },
     {
       "source_row": 39,
@@ -521,7 +598,9 @@
       "low_24h": null,
       "quote_volume_24h_usdt": 11960000,
       "note": "اتجاه صاعد متدرج من قاع 0.001027 إلى 0.001647 مع بقاء السعر أعلى MA(7).",
-      "chart_timeframe": "1h"
+      "chart_timeframe": "1h",
+      "base_volume_asset_24h": "ONE",
+      "base_volume_24h": 8540000000
     },
     {
       "source_row": 40,
@@ -535,7 +614,9 @@
       "low_24h": 0.001045,
       "quote_volume_24h_usdt": 11960000,
       "note": "ارتفاع حاد على إطار 4 ساعات من 0.001027 إلى 0.001647 وتماسك أعلى MA(7).",
-      "chart_timeframe": "4h"
+      "chart_timeframe": "4h",
+      "base_volume_asset_24h": "ONE",
+      "base_volume_24h": 8540000000
     }
   ]
 }
