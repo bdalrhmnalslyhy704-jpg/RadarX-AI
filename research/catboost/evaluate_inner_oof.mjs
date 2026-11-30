@@ -22,6 +22,8 @@ const logisticProbabilities=input.logistic_probabilities;
 const logisticScores=input.logistic_rank_scores;
 const rankerScores=input.pairlogit_ranker_scores;
 const positiveNetReturnProbabilities=input.positive_net_return_probabilities;
+const positiveNetReturnLogisticProbabilities=
+  input.positive_net_return_logistic_probabilities;
 const positiveNetReturnProbabilityThresholds=
   input.positive_net_return_probability_thresholds??MIN_POSITIVE_NET_RETURN_PROBABILITY;
 const probabilityThresholdIsPerRow=Array.isArray(
@@ -40,6 +42,10 @@ if(input.schema!=='RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V2'||
   !Array.isArray(rankerScores)||rankerScores.length!==rows.length||
   !Array.isArray(positiveNetReturnProbabilities)||
   positiveNetReturnProbabilities.length!==rows.length||
+  !Array.isArray(positiveNetReturnLogisticProbabilities)||
+  positiveNetReturnLogisticProbabilities.length!==rows.length||
+  positiveNetReturnLogisticProbabilities.some(value=>typeof value!=='number'||
+    !Number.isFinite(value)||value<0||value>1)||
   (probabilityThresholdIsPerRow&&
     positiveNetReturnProbabilityThresholds.length!==rows.length)||
   probabilityThresholdValues.some(value=>typeof value!=='number'||
@@ -233,6 +239,61 @@ const selectedPositiveNetReturns=selectedSignalIndexes.map(index=>
   Number(rows[index].realized_return_pct)-netReturnBoundaryPct
 );
 const selectedPositiveCount=selectedPositiveNetReturns.filter(value=>value>0).length;
+let logisticReferenceBrier=0;
+let logisticReferenceLogLoss=0;
+let logisticReferencePredictedPositive=0;
+let logisticReferenceTruePositive=0;
+let logisticReferenceFalsePositive=0;
+let logisticReferenceFalseNegative=0;
+for(let index=0;index<rows.length;index++){
+  const label=positiveNetReturnLabels[index];
+  const probability=Math.min(1-1e-7,Math.max(1e-7,
+    Number(positiveNetReturnLogisticProbabilities[index])));
+  const predicted=Number(positiveNetReturnLogisticProbabilities[index])>=
+    probabilityThresholdForRow(index);
+  logisticReferenceBrier+=(Number(positiveNetReturnLogisticProbabilities[index])-label)**2;
+  logisticReferenceLogLoss+=-(label*Math.log(probability)+
+    (1-label)*Math.log(1-probability));
+  if(predicted){
+    logisticReferencePredictedPositive++;
+    if(label===1)logisticReferenceTruePositive++;
+    else logisticReferenceFalsePositive++;
+  }else if(label===1){
+    logisticReferenceFalseNegative++;
+  }
+}
+logisticReferenceBrier/=rows.length;
+logisticReferenceLogLoss/=rows.length;
+const logisticReferenceAveragePrecision=(()=>{
+  const ordered=positiveNetReturnLogisticProbabilities
+    .map((probability,index)=>({probability:Number(probability),index}))
+    .sort((a,b)=>b.probability-a.probability||a.index-b.index);
+  let positivesSeen=0,precisionAccumulated=0;
+  for(let rank=0;rank<ordered.length;rank++){
+    if(positiveNetReturnLabels[ordered[rank].index]===1){
+      positivesSeen++;
+      precisionAccumulated+=positivesSeen/(rank+1);
+    }
+  }
+  return actualPositiveCount?precisionAccumulated/actualPositiveCount:null;
+})();
+const positiveNetReturnLogisticReferenceDiagnostics={
+  model:'PROJECT_LOGISTIC_FULL_BATCH_GRADIENT_DESCENT_NESTED_TRAIN_ONLY',
+  applied_same_catboost_selected_cutoff:true,
+  threshold_selection_used_logistic_reference:false,
+  row_count:rows.length,
+  predicted_positive_count:logisticReferencePredictedPositive,
+  true_positive:logisticReferenceTruePositive,
+  false_positive:logisticReferenceFalsePositive,
+  false_negative:logisticReferenceFalseNegative,
+  precision_pct:logisticReferencePredictedPositive
+    ?100*logisticReferenceTruePositive/logisticReferencePredictedPositive:null,
+  recall_pct:100*logisticReferenceTruePositive/(actualPositiveCount||1),
+  average_precision:logisticReferenceAveragePrecision===null?null:
+    Number(logisticReferenceAveragePrecision.toFixed(8)),
+  brier:Number(logisticReferenceBrier.toFixed(8)),
+  log_loss:Number(logisticReferenceLogLoss.toFixed(8))
+};
 const positiveNetReturnGateDiagnostics={
   schema:positiveNetReturnGate.schema,
   status:'AVAILABLE',
@@ -327,7 +388,7 @@ const gates={
     bootstrap.execution?.matched_comparator_trade_counts_by_decision_bucket===true
 };
 const report={
-  schema:'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V2',
+  schema:'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V3',
   status:'EVALUATED_DIAGNOSTIC_ONLY',
   evaluation_partition:'INNER_OOF_VALIDATION_ONLY',
   cohort_sha256:input.cohort_sha256,
@@ -360,7 +421,7 @@ const report={
         ?'FOLD_SPECIFIC_TRAIN_ONLY_POLICY_SELECTION_BLOCK'
         :'PREDECLARED_SCALAR_DEFAULT',
       threshold_selection_used_oof:false,
-      model_source:'NESTED_TRAIN_ONLY_LOGISTIC_ON_REALIZED_NET_RETURN_GT_30_BPS'
+      model_source:'NESTED_PURGED_CATBOOST_CLASSIFIER_ON_REALIZED_NET_RETURN_GT_30_BPS'
     },
     round_trip_cost_bps:roundTripCostBps,
     max_concurrent_positions:NEURAL_CLOSURE_PORTFOLIO_POLICY.max_concurrent_positions,
@@ -390,6 +451,8 @@ const report={
     all_selected_meet_frozen_probability_gate:profitabilityLogisticAllSelectedEligible
   },
   positive_net_return_gate_diagnostics:positiveNetReturnGateDiagnostics,
+  positive_net_return_logistic_reference_diagnostics:
+    positiveNetReturnLogisticReferenceDiagnostics,
   paired_net_pnl_bootstrap:pairedLogistic,
   paired_vs_profitability_logistic_bootstrap:pairedProfitabilityLogistic,
   bootstrap_status:bootstrap.status,
