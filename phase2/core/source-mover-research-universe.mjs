@@ -24,7 +24,7 @@ export function selectMatchedResearchControls(coins,{
   minQuoteVolume=750_000,
   minMonthlyReturnPct=-5,
   maxMonthlyReturnPct=5,
-  minDailyHistoryCandles=40,
+  minDailyHistoryCandles=70,
   maxControls=24
 }={}){
   const excluded=new Set((excludedSymbols instanceof Set?[...excludedSymbols]:excludedSymbols)
@@ -54,7 +54,7 @@ export const RESEARCH_CONTROL_POLICY=Object.freeze({
   min_quote_volume_usdt:750_000,
   monthly_return_pct_min:-5,
   monthly_return_pct_max:5,
-  min_daily_history_candles:40,
+  min_daily_history_candles:70,
   max_controls:24,
   exclude_stable_and_usd_yield_products:true,
   exclude_tokenized_securities:true,
