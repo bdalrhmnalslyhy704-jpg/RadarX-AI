@@ -14,6 +14,7 @@ on:
       - phase2/tests/screenshot-snapshot-matcher.test.mjs
       - phase2/tests/source-mover-research-universe.test.mjs
       - phase2/tests/historical-shadow-candidate-metrics.test.mjs
+      - phase2/tests/monthly-historical-replay-lab-regression.test.mjs
       - phase2/core/pre-event-moving-average-audit.mjs
       - phase2/tests/pre-event-moving-average-audit.test.mjs
       - phase2/tests/user-mover-source-manifest.test.mjs
@@ -52,7 +53,7 @@ jobs:
       - name: Verify source manifest and research scripts
         run: |
           set -euo pipefail
-          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs phase2/tests/source-mover-research-universe.test.mjs phase2/tests/screenshot-snapshot-matcher.test.mjs
+          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs phase2/tests/monthly-historical-replay-lab-regression.test.mjs phase2/tests/source-mover-research-universe.test.mjs phase2/tests/screenshot-snapshot-matcher.test.mjs
           node --check phase2/core/screenshot-snapshot-matcher.mjs
           node --check phase2/core/source-mover-research-universe.mjs
           node --check phase2/core/pre-event-moving-average-audit.mjs
