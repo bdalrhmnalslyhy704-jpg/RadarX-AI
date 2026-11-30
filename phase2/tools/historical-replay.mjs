@@ -233,7 +233,8 @@ export function buildRadar8StrictShadowGate(evidence={},input={},config={}){
     ]
   };
 }
-\nexport function attachHistoricalMoveOutcomeAnalysis(replay={}){
+
+export function attachHistoricalMoveOutcomeAnalysis(replay={}){
   return {...replay,evaluation:buildMoveOutcomeAnalysis(replay)};
 }
 
