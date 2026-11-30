@@ -62,14 +62,14 @@ function reportFixture(overrides = {}) {
   };
 }
 
-test('complete random-time replay coverage passes integrity while weak detection remains NO_GO', () => {
+test('complete random-time replay coverage passes integrity while detector efficacy remains provisional', () => {
   const result = evaluateHistoricalStudyReadiness(reportFixture());
   assert.equal(result.study_integrity.status, 'COMPLETE');
   assert.equal(result.study_integrity.passed, true);
   assert.equal(result.study_integrity.checks.all_expected_replays_complete, true);
   assert.equal(result.study_integrity.checks.candidate_random_time_anchor_minimum_met, true);
   assert.equal(result.study_integrity.checks.independent_control_time_anchor_minimum_met, true);
-  assert.equal(result.detector_efficacy.status, 'NO_GO');
+  assert.equal(result.detector_efficacy.status, 'PROVISIONAL_REVIEW');
   assert.equal(result.execution_scope.accepted_decisions, 0);
   assert.equal(result.execution_scope.real_order_execution, false);
 });
