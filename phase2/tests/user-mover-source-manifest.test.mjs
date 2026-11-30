@@ -38,7 +38,8 @@ test('screenshot 24h observations remain metadata, not event labels or model pre
     assert.ok(Number.isFinite(row.price)&&row.price>0);
     assert.ok(Number.isFinite(row.quote_volume_24h_usdt)&&row.quote_volume_24h_usdt>=0);
   }
-  assert.match(manifest.rules.screenshot_metrics,/not timestamps or training labels/);
+  assert.match(manifest.source_timestamp_note,/not timestamps or training labels/);
+  assert.match(manifest.rules.screenshot_metrics,/documentary metadata only/);
   assert.match(manifest.rules.crypto_training_replay,/CRYPTO_SPOT_CANDIDATE/);
   assert.match(manifest.rules.tokenized_security,/not used in the crypto replay/);
 });
