@@ -1,0 +1,386 @@
+#!/usr/bin/env node
+import {createHash} from 'node:crypto';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {
+  buildSpotUniverse,
+  buildPreMoveTickerActivitySignals,
+  rankPreMoveTickerRows,
+  MARKET_RADAR_DEFAULTS,
+  PRE_MOVE_LOW_VOLUME_WATCH_PRIORITY_MIN_QUOTE_VOLUME
+} from '../market/universe-scanner.mjs';
+import {isSpotMonitorCandidateSymbol} from '../core/market-wide-light-scan.mjs';
+
+const BASE='https://data-api.binance.vision';
+const MINUTE=60_000;
+const DAY=24*60*MINUTE;
+const SCAN_LIMIT=MARKET_RADAR_DEFAULTS.preMoveCycleScanLimit;
+const PINNED_FRACTION=SCAN_LIMIT>1?0.10:0;
+const ACTIVITY_PRIORITY_LIMIT=8;
+const SNAPSHOT_TIMES=[
+  Date.parse('2026-11-29T22:10:00Z'),
+  Date.parse('2026-11-29T23:30:00Z'),
+  Date.parse('2026-11-29T23:45:00Z')
+];
+const FETCH_START=SNAPSHOT_TIMES[0]-DAY-2*MINUTE;
+const FETCH_END=SNAPSHOT_TIMES.at(-1)-MINUTE;
+const OUTPUT=resolve(process.argv[2]||'artifacts/eul-historical-replay/market-competition.json');
+
+const sha256=value=>createHash('sha256').update(value).digest('hex');
+const iso=value=>new Date(value).toISOString();
+const sleep=ms=>new Promise(resolveSleep=>setTimeout(resolveSleep,ms));
+const finite=value=>Number.isFinite(Number(value));
+
+async function fetchJson(url,label){
+  let lastError=null;
+  for(let attempt=0;attempt<6;attempt++){
+    let response=null;
+    try{
+      response=await fetch(url,{headers:{accept:'application/json','user-agent':'RadarX-Build224-Market-Competition-Replay/1.0'}});
+    }catch(error){
+      lastError=error;
+      await sleep(300*(attempt+1));
+      continue;
+    }
+    if(response.status===429||response.status>=500){
+      const retry=Number(response.headers.get('retry-after'));
+      await sleep(Number.isFinite(retry)&&retry>0?retry*1000:700*(attempt+1));
+      continue;
+    }
+    if(response.status===451)throw new Error('BINANCE_GEO_RESTRICTION_451:'+label);
+    if(response.status===418)throw new Error('BINANCE_IP_BAN_418:'+label);
+    if(!response.ok)throw new Error('BINANCE_HTTP_'+response.status+':'+label);
+    const payload=await response.json();
+    if(payload&&typeof payload==='object'&&!Array.isArray(payload)&&payload.code!==undefined)
+      throw new Error('BINANCE_API_ERROR:'+label+':'+JSON.stringify(payload));
+    return payload;
+  }
+  throw new Error('BINANCE_FETCH_FAILED:'+label+':'+String(lastError?.message||'retry_exhausted'));
+}
+
+function cleanCandle(row){
+  return {
+    openTime:Number(row[0]),open:Number(row[1]),high:Number(row[2]),low:Number(row[3]),
+    close:Number(row[4]),closeTime:Number(row[6]),quoteVolume:Number(row[7]),
+    tradeCount:Number(row[8])
+  };
+}
+
+async function fetchSymbolKlines(symbol){
+  let cursor=FETCH_START;
+  const out=[];
+  let pages=0;
+  while(cursor<=FETCH_END){
+    const url=new URL(BASE+'/api/v3/klines');
+    url.searchParams.set('symbol',symbol);
+    url.searchParams.set('interval','1m');
+    url.searchParams.set('startTime',String(cursor));
+    url.searchParams.set('endTime',String(FETCH_END));
+    url.searchParams.set('limit','1000');
+    const payload=await fetchJson(url,'KLINES_'+symbol);
+    if(!Array.isArray(payload))throw new Error('KLINES_NOT_ARRAY:'+symbol);
+    if(payload.length===0)break;
+    for(const row of payload){
+      if(!Array.isArray(row)||row.length<9)throw new Error('KLINE_ROW_INVALID:'+symbol);
+      const candle=cleanCandle(row);
+      if(candle.openTime>=FETCH_START&&candle.openTime<=FETCH_END)out.push(candle);
+    }
+    pages++;
+    const lastOpen=Number(payload.at(-1)?.[0]);
+    if(!Number.isFinite(lastOpen)||lastOpen<cursor)throw new Error('KLINE_PAGINATION_STALLED:'+symbol);
+    cursor=lastOpen+MINUTE;
+    if(payload.length<1000)break;
+    if(pages>4)throw new Error('KLINE_PAGE_LIMIT_EXCEEDED:'+symbol);
+  }
+  const uniqueRows=new Map(out.map(row=>[row.openTime,row]));
+  const candles=[...uniqueRows.values()].sort((a,b)=>a.openTime-b.openTime);
+  const digest=sha256(JSON.stringify(candles.map(x=>[
+    x.openTime,x.open,x.high,x.low,x.close,x.quoteVolume,x.tradeCount
+  ])));
+  return {symbol,candles,pages,digest};
+}
+
+async function mapLimit(items,limit,fn){
+  const out=new Array(items.length);
+  let next=0;
+  let completed=0;
+  const workers=Array.from({length:Math.min(limit,items.length)},async()=>{
+    while(true){
+      const index=next++;
+      if(index>=items.length)return;
+      const item=items[index];
+      try{out[index]={ok:true,value:await fn(item,index)};}
+      catch(error){out[index]={ok:false,error:String(error?.message||error),symbol:item.symbol};}
+      completed++;
+      if(completed%50===0)console.log('MARKET_COMPETITION_PROGRESS '+JSON.stringify({
+        completed,total:items.length
+      }));
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+function assertContiguousFromFirst(rows){
+  if(!rows.length)return {ok:false,reason:'NO_HISTORICAL_CANDLES'};
+  for(let i=1;i<rows.length;i++){
+    if(rows[i].openTime-rows[i-1].openTime!==MINUTE){
+      return {ok:false,reason:'MINUTE_GAP',gap_after:iso(rows[i-1].openTime)};
+    }
+  }
+  return {ok:true};
+}
+
+/**
+ * Reconstruct the same rolling 24h fields a Binance 24h ticker exposes.
+ * For a newly listed pair, use all candles since its first available candle,
+ * matching the exchange's shorter-than-24h listing window.
+ */
+export function rollingTickerAt(candles,at){
+  if(!Array.isArray(candles)||!candles.length||!Number.isFinite(Number(at)))return null;
+  const start=Math.max(Number(at)-DAY,Number(candles[0].openTime));
+  const rows=candles.filter(row=>row.openTime>=start&&row.openTime<at&&row.closeTime<at);
+  if(!rows.length)return null;
+  if(rows[0].openTime!==start||rows.at(-1).openTime!==at-MINUTE)return null;
+  for(let i=1;i<rows.length;i++)if(rows[i].openTime-rows[i-1].openTime!==MINUTE)return null;
+  const first=rows[0],last=rows.at(-1);
+  const quoteVolume24h=rows.reduce((sum,row)=>sum+row.quoteVolume,0);
+  const tradeCount24h=rows.reduce((sum,row)=>sum+row.tradeCount,0);
+  if(![quoteVolume24h,tradeCount24h,last.close,first.open].every(Number.isFinite)||
+     quoteVolume24h<0||tradeCount24h<0||first.open<=0)return null;
+  return {
+    symbol:null,lastPrice:last.close,highPrice24h:Math.max(...rows.map(x=>x.high)),
+    lowPrice24h:Math.min(...rows.map(x=>x.low)),quoteVolume24h,tradeCount24h,
+    priceChange24h:(last.close/first.open-1)*100,window_candle_count:rows.length,
+    window_start:iso(first.openTime),window_end:iso(last.closeTime)
+  };
+}
+
+function activityCompare(a,b){
+  return Number(b.activity.score)-Number(a.activity.score)||
+    Number(b.activity.volume_acceleration_ratio)-Number(a.activity.volume_acceleration_ratio)||
+    Number(b.activity.trade_acceleration_ratio)-Number(a.activity.trade_acceleration_ratio)||
+    a.symbol.localeCompare(b.symbol);
+}
+
+export function buildMarketRankingAtTime({at,universe,marketCandles}){
+  const tickerRows=[];
+  const recentRows={};
+  const priorRows={};
+  const metricsReady=[];
+  for(const symbol of universe){
+    const candles=marketCandles.get(symbol.symbol);
+    const current=rollingTickerAt(candles,at);
+    const latest=rollingTickerAt(candles,at-MINUTE);
+    const older=rollingTickerAt(candles,at-2*MINUTE);
+    if(!current||!latest||!older)continue;
+    current.symbol=symbol.symbol;
+    tickerRows.push({
+      symbol:symbol.symbol,lastPrice:current.lastPrice,quoteVolume:current.quoteVolume24h,
+      count:current.tradeCount24h,priceChangePercent:current.priceChange24h,
+      highPrice:current.highPrice24h,lowPrice:current.lowPrice24h,closeTime:at-1
+    });
+    recentRows[symbol.symbol]={
+      quote_volume_24h:latest.quoteVolume24h,trade_count_24h:latest.tradeCount24h
+    };
+    priorRows[symbol.symbol]={
+      quote_volume_24h:older.quoteVolume24h,trade_count_24h:older.tradeCount24h
+    };
+    metricsReady.push({
+      symbol:symbol.symbol,quote_volume_24h:current.quoteVolume24h,
+      trade_count_24h:current.tradeCount24h,price:current.lastPrice,
+      price_change_24h_pct:current.priceChange24h,
+      window_candle_count:current.window_candle_count
+    });
+  }
+  const baselineState={version:1,snapshots:[
+    {captured_at:at-MINUTE,rows:recentRows},
+    {captured_at:at-2*MINUTE,rows:priorRows}
+  ]};
+  const activitySignals=buildPreMoveTickerActivitySignals(tickerRows,baselineState,at);
+  const discovery=rankPreMoveTickerRows(tickerRows,universe,{
+    minQuoteVolume24h:MARKET_RADAR_DEFAULTS.minQuoteVolume24h,
+    limit:SCAN_LIMIT,rotationOffset:0,activitySignals,
+    pinnedFraction:PINNED_FRACTION,activityPriorityLimit:ACTIVITY_PRIORITY_LIMIT
+  });
+  const tickerBySymbol=new Map(tickerRows.map(row=>[row.symbol,row]));
+  const activityRows=[...activitySignals.entries()].map(([symbol,activity])=>({
+    symbol,activity,ticker:tickerBySymbol.get(symbol)
+  })).filter(x=>x.ticker&&x.activity.score>=3&&
+    x.activity.volume_acceleration_ratio>=1.35&&
+    x.activity.trade_acceleration_ratio>=1.30);
+  const pinnedCount=discovery.length>SCAN_LIMIT?Math.ceil(SCAN_LIMIT*PINNED_FRACTION):
+    (discovery.length>1?Math.ceil(SCAN_LIMIT*PINNED_FRACTION):0);
+  const pinnedSymbols=new Set(discovery.slice(0,pinnedCount).map(x=>x.symbol));
+  const lowVolumeCompetitors=activityRows.filter(x=>
+    !pinnedSymbols.has(x.symbol)&&
+    x.ticker.quoteVolume>=PRE_MOVE_LOW_VOLUME_WATCH_PRIORITY_MIN_QUOTE_VOLUME&&
+    x.ticker.quoteVolume<MARKET_RADAR_DEFAULTS.minQuoteVolume24h
+  ).sort(activityCompare);
+  const topActivityCompetitors=activityRows.sort(activityCompare).slice(0,20);
+  const eulTicker=tickerBySymbol.get('EULUSDT')||null;
+  const eulSignal=activitySignals.get('EULUSDT')||null;
+  const eulSelected=discovery.find(x=>x.symbol==='EULUSDT')||null;
+  const eulLowVolumeIndex=lowVolumeCompetitors.findIndex(x=>x.symbol==='EULUSDT');
+  return {
+    at:iso(at),
+    universe_symbol_total:universe.length,
+    historical_ticker_metrics_ready_total:metricsReady.length,
+    historical_ticker_metrics_missing_total:universe.length-metricsReady.length,
+    activity_signal_total:activitySignals.size,
+    qualifying_activity_competitor_total:activityRows.length,
+    low_volume_competitor_total:lowVolumeCompetitors.length,
+    scanner_contract:{
+      deep_scan_limit:SCAN_LIMIT,pinned_fraction:PINNED_FRACTION,
+      activity_priority_limit:ACTIVITY_PRIORITY_LIMIT,
+      min_entry_quote_volume_usdt:MARKET_RADAR_DEFAULTS.minQuoteVolume24h,
+      low_volume_watch_floor_usdt:PRE_MOVE_LOW_VOLUME_WATCH_PRIORITY_MIN_QUOTE_VOLUME
+    },
+    eul:{
+      present_in_point_in_time_rows:!!eulTicker,
+      quote_volume_24h_usdt:eulTicker?.quoteVolume??null,
+      price_usdt:eulTicker?.lastPrice??null,
+      activity_score:eulSignal?.score??null,
+      volume_acceleration_ratio:eulSignal?.volume_acceleration_ratio??null,
+      trade_acceleration_ratio:eulSignal?.trade_acceleration_ratio??null,
+      qualifies_activity_priority:!!eulSignal&&eulSignal.score>=3&&
+        eulSignal.volume_acceleration_ratio>=1.35&&eulSignal.trade_acceleration_ratio>=1.30,
+      rank_in_low_volume_activity_competitors:eulLowVolumeIndex>=0?eulLowVolumeIndex+1:null,
+      selected_in_reserved_low_volume_lane:eulSelected?.low_volume_watch_priority_selected===true,
+      selected_in_any_activity_priority_lane:eulSelected?.ticker_activity_priority_selected===true,
+      selected_in_pinned_lane:pinnedSymbols.has('EULUSDT'),
+      selected_in_deep_scan_at_rotation_offset_zero:!!eulSelected,
+      selected_independent_of_rotation_cursor:
+        eulSelected?.ticker_activity_priority_selected===true||pinnedSymbols.has('EULUSDT')
+    },
+    selected_deep_scan_symbols:discovery.map((row,index)=>({
+      position:index+1,symbol:row.symbol,
+      quote_volume_24h_usdt:row.quoteVolume24h,
+      activity_score:row.pre_move_activity_score,
+      activity_priority:row.ticker_activity_priority_selected===true,
+      low_volume_watch_priority:row.low_volume_watch_priority_selected===true
+    })),
+    top_activity_competitors:topActivityCompetitors.slice(0,20).map((x,index)=>({
+      rank:index+1,symbol:x.symbol,quote_volume_24h_usdt:x.ticker.quoteVolume,
+      activity_score:x.activity.score,
+      volume_acceleration_ratio:x.activity.volume_acceleration_ratio,
+      trade_acceleration_ratio:x.activity.trade_acceleration_ratio
+    })),
+    low_volume_activity_competitors:lowVolumeCompetitors.slice(0,20).map((x,index)=>({
+      rank:index+1,symbol:x.symbol,quote_volume_24h_usdt:x.ticker.quoteVolume,
+      activity_score:x.activity.score,
+      volume_acceleration_ratio:x.activity.volume_acceleration_ratio,
+      trade_acceleration_ratio:x.activity.trade_acceleration_ratio
+    }))
+  };
+}
+
+async function main(){
+  console.log('EUL_MARKET_COMPETITION_START '+JSON.stringify({
+    snapshots_utc:SNAPSHOT_TIMES.map(iso),
+    klines_window_start_utc:iso(FETCH_START),
+    klines_window_end_utc:iso(FETCH_END),
+    scanner_deep_scan_limit:SCAN_LIMIT
+  }));
+  const exchangeInfo=await fetchJson(BASE+'/api/v3/exchangeInfo','EXCHANGE_INFO');
+  const fullUniverse=buildSpotUniverse(exchangeInfo,'USDT');
+  const universe=fullUniverse.filter(row=>row.symbol==='BTCUSDT'||isSpotMonitorCandidateSymbol(row.symbol));
+  const fetchResults=await mapLimit(universe,5,async row=>await fetchSymbolKlines(row.symbol));
+  const marketCandles=new Map();
+  const failed=[];
+  const noHistory=[];
+  const integrityIssues=[];
+  const allHash= createHash('sha256');
+  let downloadedCandleTotal=0;
+  let pageTotal=0;
+  for(let i=0;i<fetchResults.length;i++){
+    const result=fetchResults[i];
+    const symbol=universe[i].symbol;
+    if(!result.ok){failed.push({symbol,error:result.error});continue;}
+    const value=result.value;
+    downloadedCandleTotal+=value.candles.length;
+    pageTotal+=value.pages;
+    allHash.update(symbol+'|'+value.digest+'\\n');
+    if(!value.candles.length){noHistory.push(symbol);continue;}
+    const continuity=assertContiguousFromFirst(value.candles);
+    if(!continuity.ok){integrityIssues.push({symbol,...continuity});continue;}
+    marketCandles.set(symbol,value.candles);
+  }
+  console.log('EUL_MARKET_COMPETITION_DOWNLOAD_COMPLETE '+JSON.stringify({
+    current_spot_usdt_universe:fullUniverse.length,
+    monitor_candidate_universe:universe.length,
+    downloaded_candles:downloadedCandleTotal,pages:pageTotal,
+    symbols_with_history:marketCandles.size,fetch_failed:failed.length,
+    no_historical_data:noHistory.length,integrity_issues:integrityIssues.length
+  }));
+  const snapshots=SNAPSHOT_TIMES.map(at=>buildMarketRankingAtTime({at,universe,marketCandles}));
+  const pointInTimeTotals=snapshots.map(snapshot=>({
+    at:snapshot.at,universe:snapshot.universe_symbol_total,
+    metrics_ready:snapshot.historical_ticker_metrics_ready_total,
+    coverage_ratio:snapshot.universe_symbol_total?
+      snapshot.historical_ticker_metrics_ready_total/snapshot.universe_symbol_total:0
+  }));
+  const eulAtAllTimes=snapshots.every(x=>x.eul.present_in_point_in_time_rows);
+  const fetchCoverageComplete=failed.length===0&&integrityIssues.length===0;
+  const report={
+    schema:'RADARX_BUILD224_EUL_FULL_MARKET_COMPETITION_REPLAY_V1',
+    status:fetchCoverageComplete&&eulAtAllTimes?'FULL_CURRENT_UNIVERSE_CANDIDATE_REPLAY':'INCOMPLETE_OR_EUL_NOT_PRESENT',
+    decision:'NO_PRODUCTION_OR_PROFITABILITY_CLAIM',
+    market:'BINANCE_SPOT_USDT',
+    data_source:'BINANCE_PUBLIC_SPOT_EXCHANGE_INFO_AND_1M_KLINES',
+    exchange_info_reference:'CURRENT_EXCHANGE_INFO_PROJECTED_BACK_TO_HISTORICAL_DATE',
+    exchange_info_retrieved_at_utc:iso(Date.now()),
+    event_reference_utc:'2026-11-30T00:00:00.000Z',
+    raw_market_candle_sha256:allHash.digest('hex'),
+    collection:{
+      current_spot_usdt_pairs:fullUniverse.length,
+      current_monitor_candidate_pairs:universe.length,
+      historical_candles_downloaded:downloadedCandleTotal,
+      kline_pages:pageTotal,
+      symbols_with_any_historical_candles:marketCandles.size,
+      fetch_failed_total:failed.length,
+      no_historical_data_total:noHistory.length,
+      candle_integrity_issue_total:integrityIssues.length,
+      failed_symbols:failed.slice(0,50),
+      symbols_without_historical_candles:noHistory.slice(0,50),
+      candle_integrity_issues:integrityIssues.slice(0,50),
+      snapshot_coverage:pointInTimeTotals,
+      all_fetches_succeeded:fetchCoverageComplete
+    },
+    replay_method:{
+      rolling_ticker_method:'SUM_CLOSED_1M_QUOTE_VOLUME_AND_TRADE_COUNT_OVER_TRAILING_24H_OR_SINCE_LISTING',
+      activity_baselines:'TWO_RECONSTRUCTED_24H_TICKER_SNAPSHOTS_60_SECONDS_APART',
+      scanner_selection:'PRODUCTION_rankPreMoveTickerRows_WITH_BUILD224_HOSTED_DEFAULTS',
+      scan_limit:SCAN_LIMIT,pinned_fraction:PINNED_FRACTION,
+      activity_priority_limit:ACTIVITY_PRIORITY_LIMIT,
+      rotation_offset:0,
+      rotation_cursor_history:'NOT_ARCHIVED; ACTIVITY_AND_PINNED_SELECTIONS_ARE_CURSOR_INDEPENDENT',
+      price_inputs:'CLOSED_1M_CANDLES_ONLY',
+      orderbook:'NOT_RECONSTRUCTED; THIS TEST EVALUATES_DISCOVERY_PRIORITY_ONLY'
+    },
+    snapshots,
+    limits:{
+      historical_exchange_info:'Binance does not provide an archived point-in-time exchangeInfo response here; symbols delisted before retrieval cannot be recovered, and current listed symbols are projected back.',
+      point_in_time_ticker:'Ticker data is reconstructed from closed 1m candles, not exact sub-minute 24h ticker snapshots.',
+      sub_minute_activity:'Not available; the replay is minute-aligned.',
+      history_gaps:'Any failed fetch or continuity issue blocks a complete-universe conclusion.',
+      orderbook_depth:'Historical bid/ask depth and liquidity-quality snapshots are unavailable; this cannot certify the historical buyer-absorption flag or phone alert.',
+      entry_gate:'The independent 750,000 USDT entry/liquidity gate is unchanged.',
+      model_scope:'This replay validates scanner discovery priority only; Smart Trader model cohort and profitability are not evaluated.',
+      production_promotion:'Not allowed by this research replay.'
+    }
+  };
+  const {writeFile,mkdir}=await import('node:fs/promises');
+  const {dirname}=await import('node:path');
+  await mkdir(dirname(OUTPUT),{recursive:true});
+  await writeFile(OUTPUT,JSON.stringify(report,null,2)+'\\n','utf8');
+  console.log('EUL_MARKET_COMPETITION_DETAIL='+JSON.stringify(report));
+  console.log('EUL_MARKET_COMPETITION_REPORT='+OUTPUT);
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
+  main().catch(error=>{
+    console.error('EUL_MARKET_COMPETITION_FAILED',error?.stack||String(error));
+    process.exitCode=1;
+  });
+}
