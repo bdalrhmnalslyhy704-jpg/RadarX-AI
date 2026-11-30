@@ -10,6 +10,8 @@ on:
       - phase2/tools/monthly-historical-replay-lab.mjs
       - phase2/core/historical-shadow-candidate-metrics.mjs
       - phase2/core/source-mover-research-universe.mjs
+      - phase2/core/screenshot-snapshot-matcher.mjs
+      - phase2/tests/screenshot-snapshot-matcher.test.mjs
       - phase2/tests/source-mover-research-universe.test.mjs
       - phase2/tests/historical-shadow-candidate-metrics.test.mjs
       - phase2/core/pre-event-moving-average-audit.mjs
@@ -50,7 +52,8 @@ jobs:
       - name: Verify source manifest and research scripts
         run: |
           set -euo pipefail
-          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs phase2/tests/source-mover-research-universe.test.mjs
+          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs phase2/tests/historical-shadow-candidate-metrics.test.mjs phase2/tests/source-mover-research-universe.test.mjs phase2/tests/screenshot-snapshot-matcher.test.mjs
+          node --check phase2/core/screenshot-snapshot-matcher.mjs
           node --check phase2/core/source-mover-research-universe.mjs
           node --check phase2/core/pre-event-moving-average-audit.mjs
           node --check phase2/tools/monthly-move-forensics.mjs
@@ -71,6 +74,7 @@ jobs:
             'FORENSICS_SYMBOLS='+symbols.join(','),
             'FORENSICS_SOURCE_MANIFEST='+process.env.SOURCE_MANIFEST,
             'FORENSICS_DAYS=30',
+            'FORENSICS_SCREENSHOT_MATCH_DAYS=60',
             'FORENSICS_JSON_PATH='+process.env.REPORT_DIR+'/monthly-move-forensics.json',
             'FORENSICS_MARKDOWN_PATH='+process.env.REPORT_DIR+'/monthly-move-forensics.md',
             'FORENSICS_END_TIME_MS='+Date.now()
@@ -107,6 +111,8 @@ jobs:
             research_cases:report.cases?.length,
             cohort_summary:report.cohort_summary,
             acquisition:report.acquisition,
+            screenshot_time_alignment:report.screenshot_time_alignment,
+            screenshot_match_preview:(report.screenshot_capture_matches||[]).slice(0,8),
             errors
           },null,2));
           if(errors.length) process.exit(1);
@@ -120,10 +126,10 @@ jobs:
             --input "$FORENSICS_JSON_PATH" \
             --detector-profile RADAR8_PREMOVE_SHADOW \
             --output-dir "$REPORT_DIR/pre-move-replay" \
-            --max-trade-pages 1 \
-            --max-trades 1000 \
+            --max-trade-pages 1000 \
+            --max-trades 1000000 \
             --outcome-horizon-hours 24 \
-            --case-timeout-ms 300000 \
+            --case-timeout-ms 900000 \
             --max-cases 100 \
             --max-input-cases 100
 
