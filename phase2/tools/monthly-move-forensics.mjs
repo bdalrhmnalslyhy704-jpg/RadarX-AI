@@ -8,7 +8,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {isTokenizedSecurityCandidateSymbol} from '../core/market-wide-light-scan.mjs';
-import {buildPreEventMovingAverageAudit} from '../core/pre-event-moving-average-audit.mjs';
+import {buildPreEventMovingAverageAudit,buildPreEventMovingAveragePatternAudit} from '../core/pre-event-moving-average-audit.mjs';
 
 const HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
 const DAY = 86400000, HOUR = 3600000, M5 = 300000;
@@ -256,7 +256,13 @@ function markdown(report){
     if(!ma)continue;
     lines.push('| '+c.cohort+' | '+lead+' | '+timeframe+' | '+ma.ready_cases+' | '+(ma.periods.ma7.price_above_pct??'n/a')+' | '+(ma.periods.ma25.price_above_pct??'n/a')+' | '+(ma.periods.ma99.price_above_pct??'n/a')+' | '+(ma.bullish_sma_stack_pct??'n/a')+' |');
   }
-  lines.push('','## Timeline feature summary','','| Cohort | Window before anchor | Volume ratio | Trade ratio | Taker-buy share | Close-location | Green candles % | Range ratio | Return % |','|---|---|---:|---:|---:|---:|---:|---:|---:|');
+  lines.push('','## Exploratory multi-timeframe MA reclaim pattern','','Pattern: 5m close > SMA7 and SMA25 while 1h and 4h closes remain below SMA99. This is a small-sample feature audit, not a detector gate.','','| Lead minutes | Ready cases | True positive | False positive | False negative | True negative | Event precision % | Event recall % | Negative specificity % |','|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+  for(const lead of ['240','60','30','15','5']){
+    const a=report.moving_average_pattern_audit?.leads?.[lead]?.all_cases;
+    if(!a)continue;
+    lines.push('| '+lead+' | '+a.cases+' | '+a.true_positive_cases+' | '+a.false_positive_cases+' | '+a.false_negative_cases+' | '+a.true_negative_cases+' | '+(a.event_precision_pct??'n/a')+' | '+(a.positive_event_recall_pct??'n/a')+' | '+(a.negative_case_specificity_pct??'n/a')+' |');
+  }
+  lines.push('','## Timeline feature summary','','| Cohort | Window before anchor | Volume ratio | Trade ratio | Taker-buy share | Close-location | Green candles % | Range ratio | Return % |','|---|---:|---:|---:|---:|---:|---:|---:|---:|');
   for(const c of report.cohort_summary)for(const p of ['pre_24h','pre_12h','pre_6h','pre_3h','pre_1h','pre_30m']){
     const f=c.phases[p];lines.push('| '+c.cohort+' | '+p+' | '+(f.volume_median_ratio??'n/a')+' | '+(f.trades_median_ratio??'n/a')+' | '+(f.taker_buy_share??'n/a')+' | '+(f.mean_close_location??'n/a')+' | '+(f.green_candle_pct??'n/a')+' | '+(f.range_vs_baseline??'n/a')+' | '+(f.phase_return_pct??'n/a')+' |');
   }
@@ -351,7 +357,11 @@ async function main(){
       daily_failures:daily.filter(x=>x&&x.error).slice(0,60).map(x=>({symbol:x.symbol,error:x.error})),
       case_errors:cases.filter(x=>x.error).map(x=>({symbol:x.symbol,cohort:x.cohort,error:x.error}))},
     top_20:coins.slice(0,20).map(x=>({symbol:x.symbol,return_pct:rnd(x.monthlyReturnPct,2),quote_volume_24h:x.quoteVolume24h,trades_24h:x.trades24h})),
-    cohort_summary:Object.keys(sets).map(c=>aggregate(cases,c)),cases};
+    cohort_summary:Object.keys(sets).map(c=>aggregate(cases,c)),
+    moving_average_pattern_audit:buildPreEventMovingAveragePatternAudit(cases),
+    source_alignment:{screenshot_capture_time_known:Boolean(sourceManifest?.source_capture_timestamp),
+      event_anchors_reconstructed_from:'rolling 30-day Binance Spot history independent of screenshot capture time',
+      screenshot_price_and_24h_change_used_as_training_labels:false,matching_screenshot_to_historical_anchor_proven:false},cases};
   await fs.mkdir(path.dirname(path.resolve(JSON_OUT)),{recursive:true});
   await fs.mkdir(path.dirname(path.resolve(MD_OUT)),{recursive:true});
   await fs.writeFile(JSON_OUT,JSON.stringify(report,null,2));
