@@ -215,7 +215,15 @@ export function buildRadar8StrictShadowGate(evidence={},input={},config={}){
   const quoteVolume=Number(input?.ticker?.quoteVolume24h);
   const minQuoteVolume=Number(cfg.minQuoteVolume24h??750_000);
   const quoteVolumeEligible=Number.isFinite(quoteVolume)&&quoteVolume>=minQuoteVolume;
-  const candidate={...evidence,micro_fingerprint:microFingerprint,low_liquidity_burst_bypass:false};
+  const deepScore=Number.isFinite(Number(evidence?.early_expansion_score))?Number(evidence.early_expansion_score):null;
+  const microScore=Number.isFinite(Number(microFingerprint?.score))?Number(microFingerprint.score):null;
+  const promoted=microFingerprint?.eligible===true&&microScore!==null;
+  const finalScore=promoted?Math.max(deepScore??0,microScore):deepScore;
+  const finalBand=evidence?.pre_expansion_stage||evidence?.decision_band;
+  const riskFlags=[...(Array.isArray(evidence?.risk_flags)?evidence.risk_flags:[]),
+    ...(Array.isArray(microFingerprint?.risk_flags)?microFingerprint.risk_flags:[])];
+  const candidate={...evidence,early_expansion_score:finalScore,decision_band:finalBand,
+    risk_flags:riskFlags,micro_fingerprint:microFingerprint,low_liquidity_burst_bypass:false};
   const radarGateEligible=isEarlyExpansionCandidateAlertEligible(candidate,cfg);
   return {
     eligible:Boolean(quoteVolumeEligible&&radarGateEligible),
@@ -225,6 +233,9 @@ export function buildRadar8StrictShadowGate(evidence={},input={},config={}){
     radar_alert_and_micro_gate_eligible:radarGateEligible,
     micro_fingerprint_eligible:microFingerprint?.eligible===true,
     micro_fingerprint_score:numericOrNull(microFingerprint?.score),
+    deep_score:numericOrNull(deepScore),
+    final_score:numericOrNull(finalScore),
+    final_band:String(finalBand||'DATA_INSUFFICIENT'),
     micro_confirmation_count:numericOrNull(microFingerprint?.confirmation_count),
     micro_stage:String(microFingerprint?.stage||'DATA_INSUFFICIENT'),
     reason_codes:[
