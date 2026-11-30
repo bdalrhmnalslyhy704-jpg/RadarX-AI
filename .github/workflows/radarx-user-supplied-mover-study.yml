@@ -8,6 +8,8 @@ on:
       - research/experiments/USER_SUPPLIED_MOVER_SCREENSHOTS_20261130.json
       - phase2/tools/monthly-move-forensics.mjs
       - phase2/tools/monthly-historical-replay-lab.mjs
+      - phase2/core/pre-event-moving-average-audit.mjs
+      - phase2/tests/pre-event-moving-average-audit.test.mjs
       - phase2/tests/user-mover-source-manifest.test.mjs
       - .github/workflows/radarx-user-supplied-mover-study.yml
   workflow_dispatch:
@@ -44,7 +46,8 @@ jobs:
       - name: Verify source manifest and research scripts
         run: |
           set -euo pipefail
-          node --test phase2/tests/user-mover-source-manifest.test.mjs
+          node --test phase2/tests/user-mover-source-manifest.test.mjs phase2/tests/pre-event-moving-average-audit.test.mjs
+          node --check phase2/core/pre-event-moving-average-audit.mjs
           node --check phase2/tools/monthly-move-forensics.mjs
           node --check phase2/tools/monthly-historical-replay-lab.mjs
 
