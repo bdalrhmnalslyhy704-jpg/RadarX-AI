@@ -50,10 +50,11 @@ function rollingWindowSnapshots(candles){
     const contiguous=rows[i].openTime-rows[prior].openTime===DAY_MS&&
       rows[i].closeTime-rows[prior].closeTime===DAY_MS;
     if(!contiguous)continue;
+    let hasGap=false;
     for(let j=prior+1;j<=i;j++){
-      if(rows[j].openTime-rows[j-1].openTime!==FIVE_MINUTES_MS){out.push(null);break;}
+      if(rows[j].openTime-rows[j-1].openTime!==FIVE_MINUTES_MS){hasGap=true;break;}
     }
-    if(out.at(-1)===null)continue;
+    if(hasGap)continue;
     const priorClose=rows[prior].close;
     if(!(priorClose>0))continue;
     const quoteVolume=prefix[i+1]-prefix[start];
