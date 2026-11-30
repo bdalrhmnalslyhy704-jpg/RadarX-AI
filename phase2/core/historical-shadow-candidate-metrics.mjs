@@ -89,7 +89,9 @@ export function buildShadowCandidateMetrics(records=[]){
       repeated_windows_per_symbol:true,
       symbol_cluster_sizes:Object.fromEntries([...controlSymbolCounts.entries()].sort((a,b)=>a[0].localeCompare(b[0]))),
       inferential_unit:'SYMBOL_CLUSTER_NOT_INDIVIDUAL_TIME_WINDOW',
-      user_screenshot_positive_cohort_is_outcome_selected:true,
+      screenshot_selected_symbol_cohort_is_outcome_selected:true,
+      screenshot_membership_does_not_assign_event_labels:true,
+      candidate_and_control_anchors_are_both_outcome_blind:true,
       case_level_precision_is_not_live_alert_precision:true
     },
     lead_window_metrics:{
@@ -109,7 +111,9 @@ export function buildShadowCandidateMetrics(records=[]){
       orderbook_and_push_delivery_not_replayed:true,
       case_level_counts_are_not_independent_trade_samples:true,
       repeated_random_time_windows_must_be_clustered_by_symbol:true,
-      user_screenshot_candidates_are_outcome_selected_not_a_representative_positive_sample:true,
+      screenshot_symbol_selection_is_outcome_selected_not_a_representative_symbol_sample:true,
+      screenshot_membership_is_not_used_as_a_positive_event_label:true,
+      both_cohorts_use_outcome_blind_random_time_anchors:true,
       case_level_precision_is_not_an_estimate_of_live_alert_precision:true,
       candidate_score_is_not_a_calibrated_probability:true
     }
