@@ -687,47 +687,65 @@ async function main() {
     }
     let tradeFetch;
     let archiveAttempt = null;
-    try {
-      // Prefer full, checksum-verified official historical Spot archives for completed
-      // UTC days. REST remains the fallback for current/incomplete days and unavailable archives.
-      archiveAttempt = await fetchBinanceSpotAggTradesArchive(
-        symbol, start - 65_000, end, {maxTrades}
-      );
-      if (archiveAttempt.complete === true) tradeFetch = archiveAttempt;
-    } catch (error) {
-      archiveAttempt = {
-        trades: [], complete: false,
-        coverage: {
-          source: 'BINANCE_DATA_VISION_SPOT_AGGTRADES', reason: 'ARCHIVE_READER_FAILED',
-          fallback_reason: String(error?.message ?? error).slice(0, 240)
+    const replayRequirements=historicalProfileRequirements(detectorProfile,config);
+    if(replayRequirements.tradeHistoryRequired!==true){
+      // Radar 8 is defined as a closed-candle profile. Do not spend time and API
+      // quota downloading aggTrades that are neither required nor used by its
+      // candle/micro fingerprint decision. Keep exact trade timestamps unavailable.
+      tradeFetch={
+        trades:[],complete:false,
+        coverage:{
+          complete:false,pages:0,rows:0,
+          requested_start_time:start-65_000,requested_end_time:end,
+          last_trade_time:null,limit_reached:false,
+          source:'NOT_FETCHED_PROFILE_CANDLE_ONLY',
+          reason:'PROFILE_DOES_NOT_REQUIRE_AGG_TRADE_HISTORY',
+          exact_trade_crossing_timestamps_available:false
         }
       };
-    }
-    if (!tradeFetch) {
+    }else{
       try {
-        const restTradeFetch = await fetchAggregateTrades(
-          client, symbol, start - 65_000, end, {maxPages, maxTrades}
+        // Prefer full, checksum-verified official historical Spot archives for completed
+        // UTC days. REST remains the fallback for current/incomplete days and unavailable archives.
+        archiveAttempt = await fetchBinanceSpotAggTradesArchive(
+          symbol, start - 65_000, end, {maxTrades}
         );
-        tradeFetch = restTradeFetch.complete === true
-          ? restTradeFetch
-          : {...restTradeFetch, coverage: {
-              ...(restTradeFetch.coverage || {}),
-              archive_attempt: archiveAttempt?.coverage || null
-            }};
+        if (archiveAttempt.complete === true) tradeFetch = archiveAttempt;
       } catch (error) {
-        // Neither verified archive nor complete REST coverage is evidence of full
-        // trade history. Preserve both errors and continue in explicitly partial candle-only mode.
-        tradeFetch = {
+        archiveAttempt = {
           trades: [], complete: false,
           coverage: {
-            complete: false, pages: 0, rows: 0,
-            requested_start_time: start - 65_000, requested_end_time: end,
-            last_trade_time: null, limit_reached: false,
-            pagination: 'aggTrade ID cursor; unique aggregate trade IDs',
-            fallback_reason: String(error?.message ?? error).slice(0, 240),
-            archive_attempt: archiveAttempt?.coverage || null
+            source: 'BINANCE_DATA_VISION_SPOT_AGGTRADES', reason: 'ARCHIVE_READER_FAILED',
+            fallback_reason: String(error?.message ?? error).slice(0, 240)
           }
         };
+      }
+      if (!tradeFetch) {
+        try {
+          const restTradeFetch = await fetchAggregateTrades(
+            client, symbol, start - 65_000, end, {maxPages, maxTrades}
+          );
+          tradeFetch = restTradeFetch.complete === true
+            ? restTradeFetch
+            : {...restTradeFetch, coverage: {
+                ...(restTradeFetch.coverage || {}),
+                archive_attempt: archiveAttempt?.coverage || null
+              }};
+        } catch (error) {
+          // Neither verified archive nor complete REST coverage is evidence of full
+          // trade history. Preserve both errors and continue in explicitly partial candle-only mode.
+          tradeFetch = {
+            trades: [], complete: false,
+            coverage: {
+              complete: false, pages: 0, rows: 0,
+              requested_start_time: start - 65_000, requested_end_time: end,
+              last_trade_time: null, limit_reached: false,
+              pagination: 'aggTrade ID cursor; unique aggregate trade IDs',
+              fallback_reason: String(error?.message ?? error).slice(0, 240),
+              archive_attempt: archiveAttempt?.coverage || null
+            }
+          };
+        }
       }
     }
     const tickerConfig = config.strongMoveRadar || {};
