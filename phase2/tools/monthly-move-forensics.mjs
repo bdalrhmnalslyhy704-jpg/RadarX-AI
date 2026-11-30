@@ -347,7 +347,7 @@ async function main(){
   const report={schema_version:'radarx.monthly-move-forensics.v1',build:'Build 224',generated_at_utc:time(Date.now()),
     window:{days:DAYS,start_utc:time(start),end_utc:time(END),closed_daily_return:'last 31 completed daily candles: 30 close-to-close days'},
     policy:{quote:'USDT',minimum_24h_quote_volume_usdt:MIN_QV,paper_trading:true,real_order_execution:false,confidence_score:'UNKNOWN',
-      research_controls:'directional crypto Spot only; USD stable/yield receipts, tokenized securities and leveraged tokens excluded; require 70 closed daily bars so candidate event anchors retain the full required 4h lookback',
+      research_controls:'directional crypto Spot only; USD stable/yield receipts, tokenized securities and leveraged tokens excluded; require 45 closed daily bars so candidate event anchors retain the full required 4h lookback',
       market_data:'BINANCE_SPOT_PUBLIC_READ_ONLY',historical_order_book_depth:'UNAVAILABLE_FROM_STANDARD_KLINES',taker_buy_ratio:'aggressor-flow proxy only',
       source_candidates_are_not_training_labels:true,below_floor_candidate_mode:REQUESTED_SYMBOLS.size>0,entry_eligible:false},
     source_manifest:sourceManifest?{schema_version:sourceManifest.schema_version,source_file:sourceManifest.source_file,
