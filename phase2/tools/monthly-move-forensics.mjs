@@ -430,13 +430,13 @@ async function main(){
     quoteVolume24h:rnd(coin.quoteVolume24h,0),trades24h:coin.trades24h,monthStart:time(coin.monthStart),monthEnd:time(coin.monthEnd),
     source_screenshot_captures:sourceCapturesBySymbol.get(coin.symbol)||[],
     anchorMarker:rawCase?.anchorMarker||'FAILED',anchorSelectionType:rawCase?.anchorSelectionType||'UNKNOWN',
-    anchorAt:rawCase?.anchorAt??null,control_anchor_ordinal:coin.cohort==='CONTROL'?anchorIndex+1:null,
+    anchorAt:rawCase?.anchorAt??null,anchor_ordinal:anchorIndex+1,control_anchor_ordinal:coin.cohort==='CONTROL'?anchorIndex+1:null,
     anchorDiagnostics:rawCase?.anchorDiagnostics||null,forensics:rawCase?.forensics||null,error:rawCase?.error||null
   })));
   const report={schema_version:'radarx.monthly-move-forensics.v1',build:'Build 224',generated_at_utc:time(Date.now()),
     window:{days:DAYS,start_utc:time(start),end_utc:time(END),closed_daily_return:'last 31 completed daily candles: 30 close-to-close days'},
     policy:{quote:'USDT',minimum_24h_quote_volume_usdt:MIN_QV,paper_trading:true,real_order_execution:false,confidence_score:'UNKNOWN',
-      research_controls:'directional crypto Spot USDT controls selected by quote-volume matching, 45 closed daily bars and explicit bStocks exclusion; monthly returns do not filter controls; five deterministic, non-overlapping hourly windows per control symbol are selected without OHLC inputs, then labeled from each subsequent 24h outcome; repeated windows are clustered by symbol',
+      research_design:'screenshot-selected symbols and matched control symbols both use ten deterministic, non-overlapping random hourly windows selected without OHLC inputs; future 24h outcomes assign every event label; screenshot membership selects symbols only and never labels an event; control symbols are matched by quote volume and at least 45 closed daily bars, exclude tokenized securities, and are not filtered by monthly return; repeated windows are clustered by symbol',
       market_data:'BINANCE_SPOT_PUBLIC_READ_ONLY',historical_order_book_depth:'UNAVAILABLE_FROM_STANDARD_KLINES',taker_buy_ratio:'aggressor-flow proxy only',
       source_candidates_are_not_training_labels:true,below_floor_candidate_mode:REQUESTED_SYMBOLS.size>0,entry_eligible:false},
     source_manifest:sourceManifest?{schema_version:sourceManifest.schema_version,source_file:sourceManifest.source_file,
