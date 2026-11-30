@@ -8,6 +8,9 @@ on:
       - research/experiments/USER_SUPPLIED_MOVER_SCREENSHOTS_20261130.json
       - phase2/tools/monthly-move-forensics.mjs
       - phase2/tools/monthly-historical-replay-lab.mjs
+      - phase2/tools/historical-replay.mjs
+      - phase2/core/historical-replay.mjs
+      - phase2/tests/historical-replay.test.mjs
       - phase2/core/historical-shadow-candidate-metrics.mjs
       - phase2/core/source-mover-research-universe.mjs
       - phase2/core/screenshot-snapshot-matcher.mjs
