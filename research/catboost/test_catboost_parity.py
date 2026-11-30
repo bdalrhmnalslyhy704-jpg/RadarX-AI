@@ -13,6 +13,7 @@ from train_catboost_parity import (
     split_ranker_training_stages,
     fit_catboost_ranker,
     positive_net_return_target_rows,
+    map_ranker_scores_with_frozen_threshold,
     pairwise_metrics,
 )
 
@@ -236,6 +237,34 @@ class CatBoostParityContractTests(unittest.TestCase):
             metadata["outer_validation_start_at"],
         )
         self.assertLessEqual(metadata["selected_iterations"], 20)
+
+    def test_no_floor_sentinel_preserves_pairlogit_rank_order(self):
+        raw = np.asarray([-30.0, -2.0, 0.0, 7.5, 30.0])
+        mapped, policy = map_ranker_scores_with_frozen_threshold(
+            raw, -1_000_000_000.0
+        )
+        self.assertEqual(
+            policy, "PROFITABILITY_GATE_ONLY_NO_ADDITIONAL_RANK_SCORE_FLOOR"
+        )
+        self.assertTrue(np.all(mapped > 0.0))
+        self.assertTrue(np.all(np.diff(mapped) > 0.0))
+        self.assertTrue(np.array_equal(np.argsort(raw), np.argsort(mapped)))
+        self.assertEqual(mapped.tolist(), [1.0, 29.0, 31.0, 38.5, 61.0])
+
+    def test_real_frozen_threshold_is_subtracted_without_destroying_order(self):
+        raw = np.asarray([-2.0, 0.0, 0.5, 3.0])
+        mapped, policy = map_ranker_scores_with_frozen_threshold(raw, 0.5)
+        self.assertEqual(
+            policy, "SUBTRACT_FROZEN_TRAIN_ONLY_RANK_SCORE_THRESHOLD"
+        )
+        self.assertEqual(mapped.tolist(), [-2.5, -0.5, 0.0, 2.5])
+        self.assertTrue(np.array_equal(np.argsort(raw), np.argsort(mapped)))
+
+    def test_execution_score_mapping_rejects_non_finite_inputs(self):
+        with self.assertRaises(RuntimeError):
+            map_ranker_scores_with_frozen_threshold([0.0, np.nan], -1e9)
+        with self.assertRaises(RuntimeError):
+            map_ranker_scores_with_frozen_threshold([0.0, 1.0], np.nan)
 
     def test_catboost_pairlogit_accepts_official_pair_pool(self):
         rows = [
