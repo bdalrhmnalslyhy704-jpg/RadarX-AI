@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {isTokenizedSecurityCandidateSymbol} from '../core/market-wide-light-scan.mjs';
 import {buildPreEventMovingAverageAudit,buildPreEventMovingAveragePatternAudit} from '../core/pre-event-moving-average-audit.mjs';
+import {isDirectionalResearchBaseAsset,selectMatchedResearchControls,RESEARCH_CONTROL_POLICY} from '../core/source-mover-research-universe.mjs';
 
 const HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
 const DAY = 86400000, HOUR = 3600000, M5 = 300000;
@@ -19,8 +20,6 @@ const REQUESTED_SYMBOLS = new Set(String(process.env.FORENSICS_SYMBOLS || '').sp
 const SOURCE_MANIFEST_PATH = process.env.FORENSICS_SOURCE_MANIFEST || '';
 const JSON_OUT = process.env.FORENSICS_JSON_PATH || 'monthly-move-forensics.json';
 const MD_OUT = process.env.FORENSICS_MARKDOWN_PATH || 'monthly-move-forensics.md';
-const STABLE = new Set(['USDT','USDC','FDUSD','TUSD','BUSD','USDP','DAI','USDE','USDS','USD1','EUR','EURI','AEUR','TRY','BRL','BIDR','IDRT','UAH','RUB','GBP','AUD','BTCB','WBTC','WETH','WBETH','BETH']);
-const NON_CRYPTO_SOURCE_BASE_ASSETS = new Set(['KSTRB','RE']);
 let requests = 0, rateLimitResponses = 0, fallbackSuccesses = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const num = v => { const x=Number(v); return Number.isFinite(x)?x:null; };
@@ -78,13 +77,15 @@ function klines(raw, intervalMs){
     return c.closeTime<END&&c.closeTime<c.openTime+intervalMs?c:null;
   }).filter(Boolean).sort((a,b)=>a.openTime-b.openTime).filter((c,i,a)=>!i||c.openTime>a[i-1].openTime);
 }
-function baseIsRisky(base){return STABLE.has(base)||NON_CRYPTO_SOURCE_BASE_ASSETS.has(base)||isTokenizedSecurityCandidateSymbol(String(base)+'USDT')||/(UP|DOWN|BULL|BEAR|[2356]L|[2356]S)$/.test(base);}
+function baseIsRisky(base){return !isDirectionalResearchBaseAsset(base)||isTokenizedSecurityCandidateSymbol(String(base)+'USDT');}
 function makeTickerMap(rows){return new Map((rows||[]).filter(x=>x&&x.symbol).map(x=>[x.symbol,{qv:num(x.quoteVolume)||0,trades:num(x.count)||0,day:num(x.priceChangePercent)}]));}
 function monthly(daily){
-  const a=klines(daily,DAY).slice(-(DAYS+1));
+  const completed=klines(daily,DAY);
+  const a=completed.slice(-(DAYS+1));
   if(a.length<DAYS+1)return null;
   const first=a[0],last=a.at(-1);
-  return {returnPct:pct(last.close,first.close),start:first.openTime,end:last.closeTime,open:first.close,close:last.close,count:a.length,elapsedDays:(last.closeTime-first.closeTime)/DAY};
+  return {returnPct:pct(last.close,first.close),start:first.openTime,end:last.closeTime,open:first.close,close:last.close,
+    count:a.length,dailyCandlesAvailable:completed.length,elapsedDays:(last.closeTime-first.closeTime)/DAY};
 }
 function pickCohorts(coins){
   if(REQUESTED_SYMBOLS.size){
@@ -94,11 +95,13 @@ function pickCohorts(coins){
     const candidateSet=new Set(candidates.map(x=>x.symbol));
     const candidateVolumes=candidates.map(x=>Number(x.quoteVolume24h)).filter(x=>Number.isFinite(x)&&x>0);
     const target=med(candidateVolumes)||MIN_QV;
-    const controls=coins.filter(x=>!candidateSet.has(x.symbol)&&x.quoteVolume24h>=MIN_QV&&
-      x.monthlyReturnPct>=-5&&x.monthlyReturnPct<=5)
-      .sort((a,b)=>Math.abs(Math.log10(Math.max(1,a.quoteVolume24h))-Math.log10(target))-
-        Math.abs(Math.log10(Math.max(1,b.quoteVolume24h))-Math.log10(target)))
-      .slice(0,Math.max(8,Math.min(16,Math.ceil(candidates.length/3))));
+    const controls=selectMatchedResearchControls(coins,{
+      excludedSymbols:candidateSet,targetQuoteVolume:target,minQuoteVolume:MIN_QV,
+      minMonthlyReturnPct:RESEARCH_CONTROL_POLICY.monthly_return_pct_min,
+      maxMonthlyReturnPct:RESEARCH_CONTROL_POLICY.monthly_return_pct_max,
+      minDailyHistoryCandles:RESEARCH_CONTROL_POLICY.min_daily_history_candles,
+      maxControls:RESEARCH_CONTROL_POLICY.max_controls
+    });
     return {USER_SCREENSHOT_CANDIDATE:candidates,CONTROL:controls};
   }
   const sorted=coins.filter(x=>Number.isFinite(x.monthlyReturnPct)&&x.quoteVolume24h>=MIN_QV).sort((a,b)=>b.monthlyReturnPct-a.monthlyReturnPct);
@@ -302,16 +305,16 @@ async function main(){
     '; candidates not in current exchangeInfo '+requestedNotCurrentlyListed.length+
     '. Downloading closed daily candles (concurrency 5).');
   const daily=await mapLimit(symbols,5,async s=>{
-    const raw=await getJson('/api/v3/klines',{symbol:s.symbol,interval:'1d',limit:DAYS+3}),d=monthly(raw);
+    const raw=await getJson('/api/v3/klines',{symbol:s.symbol,interval:'1d',limit:DAYS+15}),d=monthly(raw);
     const t=tm.get(s.symbol)??{qv:0,trades:0,day:null};
     if(!d){
       if(!REQUESTED_SYMBOLS.has(s.symbol))return {symbol:s.symbol,error:'INSUFFICIENT_CLOSED_DAILY_HISTORY'};
       return {symbol:s.symbol,baseAsset:s.baseAsset,quoteVolume24h:t.qv,trades24h:t.trades,change24hPct:t.day,
         monthlyReturnPct:null,monthStart:null,monthEnd:null,dailyCandles:Array.isArray(raw)?raw.length:0,
-        elapsedDays:null,partial_daily_history:true};
+        dailyCandlesAvailable:Array.isArray(raw)?raw.length:0,elapsedDays:null,partial_daily_history:true};
     }
     return {symbol:s.symbol,baseAsset:s.baseAsset,quoteVolume24h:t.qv,trades24h:t.trades,change24hPct:t.day,
-      monthlyReturnPct:d.returnPct,monthStart:d.start,monthEnd:d.end,dailyCandles:d.count,elapsedDays:d.elapsedDays,
+      monthlyReturnPct:d.returnPct,monthStart:d.start,monthEnd:d.end,dailyCandles:d.count,dailyCandlesAvailable:d.dailyCandlesAvailable,elapsedDays:d.elapsedDays,
       partial_daily_history:false};
   });
   const coins=daily.filter(x=>x&&!x.error&&
@@ -344,6 +347,7 @@ async function main(){
   const report={schema_version:'radarx.monthly-move-forensics.v1',build:'Build 224',generated_at_utc:time(Date.now()),
     window:{days:DAYS,start_utc:time(start),end_utc:time(END),closed_daily_return:'last 31 completed daily candles: 30 close-to-close days'},
     policy:{quote:'USDT',minimum_24h_quote_volume_usdt:MIN_QV,paper_trading:true,real_order_execution:false,confidence_score:'UNKNOWN',
+      research_controls:'directional crypto Spot only; USD stable/yield receipts, tokenized securities and leveraged tokens excluded; require 40 closed daily bars for multi-timeframe history',
       market_data:'BINANCE_SPOT_PUBLIC_READ_ONLY',historical_order_book_depth:'UNAVAILABLE_FROM_STANDARD_KLINES',taker_buy_ratio:'aggressor-flow proxy only',
       source_candidates_are_not_training_labels:true,below_floor_candidate_mode:REQUESTED_SYMBOLS.size>0,entry_eligible:false},
     source_manifest:sourceManifest?{schema_version:sourceManifest.schema_version,source_file:sourceManifest.source_file,
@@ -360,7 +364,9 @@ async function main(){
       requested_candidate_symbols_missing:[...REQUESTED_SYMBOLS].filter(symbol=>!coins.some(x=>x.symbol===symbol)),
       requested_candidate_symbols_not_currently_listed:requestedNotCurrentlyListed,
       detailed_user_candidates:sets.USER_SCREENSHOT_CANDIDATE?.length||0,detailed_strong:sets.STRONG?.length||0,
-      detailed_medium:sets.MEDIUM?.length||0,detailed_controls:sets.CONTROL?.length||0},
+      detailed_medium:sets.MEDIUM?.length||0,detailed_controls:sets.CONTROL?.length||0,
+      matched_control_policy:RESEARCH_CONTROL_POLICY,
+      matched_controls_with_minimum_age:sets.CONTROL?.filter(x=>x.dailyCandlesAvailable>=RESEARCH_CONTROL_POLICY.min_daily_history_candles).length||0},
     acquisition:{binance_http_requests:requests,rate_limit_responses:rateLimitResponses,fallback_host_successes:fallbackSuccesses,
       daily_failures:daily.filter(x=>x&&x.error).slice(0,60).map(x=>({symbol:x.symbol,error:x.error})),
       case_errors:cases.filter(x=>x.error).map(x=>({symbol:x.symbol,cohort:x.cohort,error:x.error}))},
