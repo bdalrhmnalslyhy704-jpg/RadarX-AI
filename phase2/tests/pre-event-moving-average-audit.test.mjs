@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildPreEventMovingAverageAudit} from '../core/pre-event-moving-average-audit.mjs';
+import {buildPreEventMovingAverageAudit,buildPreEventMovingAveragePatternAudit} from '../core/pre-event-moving-average-audit.mjs';
 
 const HOUR=60*60*1000;
 const FIVE=5*60*1000;
@@ -61,6 +61,54 @@ test('future candles and gaps are excluded rather than filled for SMA readiness'
   assert.equal(snapshot.timeframes['4h'].periods.ma7.ready,true);
   assert.equal(snapshot.timeframes['4h'].periods.ma99.ready,false);
   assert.equal(snapshot.timeframes['5m'].periods.ma99.ready,true);
+});
+
+
+function patternCase(symbol,cohort,positive,pattern,complete=true){
+  const frame=(ready,above7=false,above25=false,above99=false)=>({
+    ready,
+    periods:{
+      ma7:{ready,price_above:above7},
+      ma25:{ready,price_above:above25},
+      ma99:{ready,price_above:above99}
+    }
+  });
+  return {
+    symbol,cohort,
+    anchorMarker:positive?'FIRST_4PCT_RANGE_BREAK_WITH_8PCT_24H_FOLLOW_THROUGH':'FALLBACK_MAX_24H_RANGE_EXPANSION_NO_CONFIRMED_CONTINUATION',
+    forensics:{
+      outcomes:{complete_24h:complete},
+      moving_average_audit:{snapshots:[{
+        lead_minutes:60,timeframes:{
+          '5m':frame(true,pattern,pattern,true),
+          '1h':frame(true,true,true,!pattern),
+          '4h':frame(true,true,true,!pattern)
+        }
+      }]}
+    }
+  };
+}
+
+test('multi-timeframe SMA reclaim pattern is compared to both positive and negative cases',()=>{
+  const report=buildPreEventMovingAveragePatternAudit([
+    patternCase('AAAUSDT','USER_SCREENSHOT_CANDIDATE',true,true),
+    patternCase('BBBUSDT','USER_SCREENSHOT_CANDIDATE',true,true),
+    patternCase('CCCUSDT','USER_SCREENSHOT_CANDIDATE',true,false),
+    patternCase('DDDUSDT','CONTROL',false,true),
+    patternCase('EEEUSDT','CONTROL',false,false),
+    patternCase('FFFUSDT','CONTROL',false,true,false)
+  ],{leadMinutes:[60]});
+  const lead=report.leads['60'];
+  assert.equal(report.sample_cases,5);
+  assert.equal(lead.all_cases.true_positive_cases,2);
+  assert.equal(lead.all_cases.false_positive_cases,1);
+  assert.equal(lead.all_cases.false_negative_cases,1);
+  assert.equal(lead.all_cases.true_negative_cases,1);
+  assert.equal(lead.all_cases.positive_event_recall_pct,66.67);
+  assert.equal(lead.all_cases.negative_case_specificity_pct,50);
+  assert.equal(lead.all_cases.event_precision_pct,66.67);
+  assert.equal(lead.by_cohort.CONTROL.cases,2);
+  assert.equal(report.limitations.no_detector_gate_or_neural_training_label_changed,true);
 });
 
 test('invalid event anchor or empty lead set fails closed',()=>{
