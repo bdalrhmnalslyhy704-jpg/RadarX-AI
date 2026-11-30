@@ -181,7 +181,9 @@ export function buildMarketRankingAtTime({at,universe,marketCandles}){
     current.symbol=symbol.symbol;
     tickerRows.push({
       symbol:symbol.symbol,lastPrice:current.lastPrice,quoteVolume:current.quoteVolume24h,
-      count:current.tradeCount24h,priceChangePercent:current.priceChange24h,
+      quoteVolume24h:current.quoteVolume24h,
+      count:current.tradeCount24h,tradeCount24h:current.tradeCount24h,
+      priceChangePercent:current.priceChange24h,
       highPrice:current.highPrice24h,lowPrice:current.lowPrice24h,closeTime:at-1
     });
     if(latest&&older){
