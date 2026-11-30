@@ -73,7 +73,7 @@ function stableResearchHash(value) {
 }
 export function selectIndependentResearchControls(coins, {
   excludedSymbols = [], targetQuoteVolume = 750_000, minQuoteVolume = 750_000,
-  minDailyHistoryCandles = 45, maxControls = 24,
+  minDailyHistoryCandles = 45, maxControls = 100,
   seed = 'RADARX_BUILD224_INDEPENDENT_CONTROL_V1'
 } = {}) {
   const excluded = new Set((excludedSymbols instanceof Set ? [...excludedSymbols] : excludedSymbols)
@@ -155,7 +155,7 @@ export function selectDeterministicRandomControlAnchor(hourlyCandles, {
 }
 export const INDEPENDENT_RESEARCH_CONTROL_POLICY = Object.freeze({
   quote_asset: 'USDT', min_quote_volume_usdt: 750_000,
-  min_daily_history_candles: 45, max_controls: 24,
+  min_daily_history_candles: 45, max_controls: 100,
   monthly_return_filter_applied: false,
   control_selection_basis: 'QUOTE_VOLUME_MATCH_AND_CLOSED_HISTORY_ONLY',
   anchor_selection: 'DETERMINISTIC_HASHED_RANDOM_HOURLY_TIMESTAMP',
