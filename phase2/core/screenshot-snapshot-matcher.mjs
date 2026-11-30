@@ -131,7 +131,8 @@ export function matchUserScreenshotCapture(capture,candles,{topMatches=5,maxScor
   return {
     source_row:Number(capture?.source_row)||null,
     symbol:String(capture?.pair??capture?.symbol??'').toUpperCase()||null,
-    best_match:best&&best.score<=maxScore?best:null,
+    best_match:best&&best.eligible&&best.score<=maxScore?best:null,
+    best_ranked_match:best&&best.score<=maxScore?best:null,
     high_confidence_match:Boolean(best?.eligible&&best.score<=1.25),
     top_matches:matches.slice(0,Math.max(1,Math.min(20,Math.trunc(topMatches)||5))),
     evaluated_rolling_windows:snapshots.length,
