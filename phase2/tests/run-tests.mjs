@@ -23,6 +23,7 @@ const phase2=[
   'phase2/tests/pre-event-moving-average-audit.test.mjs',
   'phase2/tests/historical-shadow-candidate-metrics.test.mjs',
   'phase2/tests/source-mover-research-universe.test.mjs',
+  'phase2/tests/screenshot-snapshot-matcher.test.mjs',
   'phase2/tests/dynamic-early-warning-gate.test.mjs',
   'phase2/tests/radar-notification-gate.test.mjs',
   'phase2/tests/radar-role-evidence.test.mjs',
