@@ -604,7 +604,7 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         valid_rows, round_trip_cost_bps=30, require_two_classes=False
     )
     (
-        profitability_selection_y, profitability_selection_probabilities, _,
+        profitability_selection_y, profitability_selection_logistic_probabilities, _,
         profitability_logistic_tuning
     ) = tune_logistic_inside_training_partition(
         profitability_fit_rows, profitability_selection_rows
