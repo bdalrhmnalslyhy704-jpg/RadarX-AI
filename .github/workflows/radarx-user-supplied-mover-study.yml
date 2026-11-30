@@ -114,7 +114,11 @@ jobs:
           const errors=[];
           if(report.source_manifest?.source_capture_rows!==40) errors.push('SOURCE_CAPTURE_ROW_COUNT_MISMATCH');
           if(report.universe?.requested_candidate_symbols?.length!==27) errors.push('REQUESTED_CANDIDATE_SET_MISMATCH');
-          if(report.cases?.filter(row=>row.cohort==='USER_SCREENSHOT_CANDIDATE').length!==report.universe?.requested_candidate_symbols_found?.length) errors.push('CANDIDATE_CASE_COVERAGE_MISMATCH');
+          const candidateRows=(report.cases||[]).filter(row=>row.cohort==='USER_SCREENSHOT_CANDIDATE');
+          const candidateSymbols=[...new Set(candidateRows.map(row=>String(row.symbol||'').toUpperCase()).filter(Boolean))];
+          if(candidateSymbols.length!==report.universe?.requested_candidate_symbols_found?.length) errors.push('CANDIDATE_SYMBOL_COVERAGE_MISMATCH');
+          if((report.universe?.requested_candidate_symbols_found||[]).some(symbol=>!candidateSymbols.includes(String(symbol).toUpperCase()))) errors.push('REQUESTED_CANDIDATE_SYMBOL_MISSING_RANDOM_WINDOWS');
+          if(report.source_alignment?.all_symbol_cohorts_use_outcome_blind_random_anchors!==true) errors.push('CANDIDATE_COHORT_NOT_RANDOM_TIME_SAMPLED');
           console.log(JSON.stringify({
             window:report.window,
             source_manifest:report.source_manifest,
