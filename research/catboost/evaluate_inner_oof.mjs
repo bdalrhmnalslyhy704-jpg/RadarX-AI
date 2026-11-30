@@ -35,7 +35,7 @@ const probabilityThresholdForRow=index=>probabilityThresholdIsPerRow
   ?Number(positiveNetReturnProbabilityThresholds[index])
   :Number(positiveNetReturnProbabilityThresholds);
 
-if(input.schema!=='RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V2'||
+if(input.schema!=='RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V3'||
   !Array.isArray(rows)||!rows.length||
   !Array.isArray(logisticProbabilities)||logisticProbabilities.length!==rows.length||
   !Array.isArray(logisticScores)||logisticScores.length!==rows.length||
