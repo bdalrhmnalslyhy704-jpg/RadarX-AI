@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildShadowCandidateMetrics} from '../core/historical-shadow-candidate-metrics.mjs';
+
+const record=(case_id,cohort,positive,detected,status='COMPLETE',extra={})=>({
+  case_id,cohort,positive_event_label:positive,status,
+  candidate_shadow:{
+    detected_before_anchor:detected,
+    detected_steps:detected?4:0,
+    raw_detected_steps:detected?20:0,
+    core_trigger_detected_steps:0,
+    accepted_before_anchor:false,
+    ...extra
+  }
+});
+
+test('candidate shadow metrics separate event detection from accepted alerts',()=>{
+  const report=buildShadowCandidateMetrics([
+    record('p1','USER_SCREENSHOT_CANDIDATE',true,true),
+    record('p2','USER_SCREENSHOT_CANDIDATE',true,false),
+    record('n1','CONTROL',false,true),
+    record('n2','CONTROL',false,false),
+    record('n3','CONTROL',false,true,'INCOMPLETE_REPLAY')
+  ]);
+  assert.equal(report.complete_cases,4);
+  assert.equal(report.incomplete_cases,1);
+  assert.deepEqual(report.incomplete_case_ids,['n3']);
+  assert.equal(report.true_positive_cases,1);
+  assert.equal(report.false_negative_cases,1);
+  assert.equal(report.false_positive_cases,1);
+  assert.equal(report.true_negative_cases,1);
+  assert.equal(report.candidate_event_precision_pct,50);
+  assert.equal(report.positive_event_recall_pct,50);
+  assert.equal(report.negative_case_specificity_pct,50);
+  assert.equal(report.candidate_shadow_steps,12);
+  assert.equal(report.raw_candidate_steps,60);
+  assert.equal(report.accepted_decision_cases,0);
+  assert.equal(report.limitations.shadow_mode_does_not_simulate_accepted_notifications,true);
+});
+
+test('case-level metrics omit unknown or incomplete labels and preserve cohort breakdown',()=>{
+  const report=buildShadowCandidateMetrics([
+    record('p','USER_SCREENSHOT_CANDIDATE',true,true),
+    record('n','CONTROL',false,false),
+    {...record('u','CONTROL',null,true),positive_event_label:null},
+    record('x','CONTROL',false,true,'INCOMPLETE_REPLAY')
+  ]);
+  assert.equal(report.complete_cases,2);
+  assert.deepEqual(Object.keys(report.by_cohort),['CONTROL','USER_SCREENSHOT_CANDIDATE']);
+  assert.equal(report.by_cohort.CONTROL.cases,1);
+  assert.equal(report.by_cohort.USER_SCREENSHOT_CANDIDATE.positive_event_recall_pct,100);
+  assert.equal(report.positive_cases,1);
+  assert.equal(report.negative_cases,1);
+});
