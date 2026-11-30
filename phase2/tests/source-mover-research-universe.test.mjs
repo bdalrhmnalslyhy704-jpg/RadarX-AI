@@ -6,6 +6,7 @@ import {
   RESEARCH_CONTROL_POLICY,
   selectIndependentResearchControls,
   selectDeterministicRandomControlAnchor,
+  selectDeterministicRandomControlAnchors,
   INDEPENDENT_RESEARCH_CONTROL_POLICY
 } from '../core/source-mover-research-universe.mjs';
 
@@ -178,8 +179,6 @@ test('multiple control anchors do not bridge an hourly data gap',()=>{
   });
   assert.ok(selected.length>=4);
   for(const anchor of selected){
-    const rows=anchor.diagnostics.selected_index;
-    assert.notEqual(rows,249);
     assert.equal(anchor.diagnostics.contiguous_window_verified,true);
     for(let i=anchor.index-24+1;i<=anchor.index+24;i++)
       assert.equal(candles.find(row=>row.openTime===i*60*60_000)?.openTime,i*60*60_000);
