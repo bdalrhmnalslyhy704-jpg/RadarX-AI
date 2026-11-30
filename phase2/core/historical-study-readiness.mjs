@@ -44,7 +44,8 @@ function summarizeDiscrimination(metrics = {}) {
  */
 export function evaluateHistoricalStudyReadiness(report = {}, {
   minimumCandidateCases = 27,
-  minimumControlCases = 20
+  minimumControlCases = 100,
+  minimumControlSymbols = 20
 } = {}) {
   const coverage = report.coverage ?? {};
   const audit = report.candidate_shadow_metrics ?? {};
@@ -63,6 +64,7 @@ export function evaluateHistoricalStudyReadiness(report = {}, {
   const candidateCases = count(candidates.cases);
   const controlCases = count(controls.cases);
   const independentControlAnchors = count(coverage.independent_control_anchor_cases);
+  const independentControlSymbols = count(coverage.independent_control_symbol_count);
 
   const checks = {
     coverage_flag_complete: coverage.complete === true,
@@ -74,6 +76,7 @@ export function evaluateHistoricalStudyReadiness(report = {}, {
     candidate_case_minimum_met: candidateCases !== null && candidateCases === minimumCandidateCases,
     control_case_minimum_met: controlCases !== null && controlCases >= minimumControlCases,
     independent_control_time_anchor_minimum_met: independentControlAnchors !== null && independentControlAnchors >= minimumControlCases,
+    independent_control_symbol_minimum_met: independentControlSymbols !== null && independentControlSymbols >= minimumControlSymbols,
     audit_case_count_matches: completeMetricCases !== null && completeMetricCases === completeReplays &&
       metricCases === completeReplays,
     strict_gate_audit_covers_all_cases: strictAuditCases !== null && strictAuditCases === completeReplays
@@ -103,6 +106,8 @@ export function evaluateHistoricalStudyReadiness(report = {}, {
       candidate_cases: candidateCases,
       control_cases: controlCases,
       independent_control_time_anchors: independentControlAnchors,
+      independent_control_symbols: independentControlSymbols,
+      control_sampling_dependence:coverage.control_sampling_dependence??'ONE_RANDOM_TIME_ANCHOR_PER_CONTROL_SYMBOL',
       checks
     },
     detector_efficacy: {
