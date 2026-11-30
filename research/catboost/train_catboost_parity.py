@@ -509,7 +509,8 @@ def split_ranker_training_stages(rows):
 
 def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
                         depth=6, learning_rate=0.035, l2_leaf_reg=5,
-                        early_stopping_rounds=50):
+                        early_stopping_rounds=50,
+                        positive_return_candidate_grid=None):
     """Fit PairLogit, early-stop, and select entry threshold on disjoint train-only stages."""
     if (not isinstance(max_iterations, int) or max_iterations < 2
             or not isinstance(depth, int) or depth < 2
@@ -621,7 +622,8 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         profitability_selection_catboost_probabilities,
         profitability_catboost_tuning
     ) = tune_catboost_positive_return_inside_training_partition(
-        profitability_fit_rows, profitability_selection_rows
+        profitability_fit_rows, profitability_selection_rows,
+        candidate_grid=positive_return_candidate_grid
     )
     (
         profitability_catboost_validation_y,
@@ -768,20 +770,27 @@ def fit_catboost_positive_return_model(train_rows, score_rows, config):
     }
 
 
-def tune_catboost_positive_return_inside_training_partition(training_rows, score_rows):
+def tune_catboost_positive_return_inside_training_partition(
+    training_rows, score_rows, *, candidate_grid=None
+):
     """Nested purged temporal tuning for nonlinear positive-net-return probabilities."""
+    grid = list(POSITIVE_RETURN_CATBOOST_GRID if candidate_grid is None else candidate_grid)
+    if (not grid or any(not isinstance(item, dict) or
+        set(("iterations", "depth", "learning_rate", "l2_leaf_reg"))-set(item)
+        for item in grid)):
+        raise RuntimeError("POSITIVE_RETURN_CATBOOST_TUNING_GRID_INVALID")
     inner_folds = build_project_logistic_folds(training_rows)
     tuning_folds = inner_folds[:LOGISTIC_FOLD_POLICY["hyperparameter_selection_folds"]]
     reports = []
     progress(
         f"POSITIVE_RETURN_CATBOOST_TUNE_BEGIN train_rows={len(training_rows)} "
-        f"score_rows={len(score_rows)} candidates={len(POSITIVE_RETURN_CATBOOST_GRID)}"
+        f"score_rows={len(score_rows)} candidates={len(grid)}"
     )
-    for candidate_index, config in enumerate(POSITIVE_RETURN_CATBOOST_GRID, 1):
+    for candidate_index, config in enumerate(grid, 1):
         fold_results = []
         progress(
             f"POSITIVE_RETURN_CATBOOST_CANDIDATE_BEGIN "
-            f"index={candidate_index}/{len(POSITIVE_RETURN_CATBOOST_GRID)} "
+            f"index={candidate_index}/{len(grid)} "
             f"depth={config['depth']} iterations={config['iterations']} "
             f"lr={config['learning_rate']} l2={config['l2_leaf_reg']}"
         )
