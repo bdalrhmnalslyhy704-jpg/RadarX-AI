@@ -43,7 +43,7 @@ test('control sample cap and documented policy are fixed',()=>{
   const selected=selectMatchedResearchControls(coins,{maxControls:RESEARCH_CONTROL_POLICY.max_controls});
   assert.equal(selected.length,24);
   assert.equal(RESEARCH_CONTROL_POLICY.min_daily_history_candles,45);
-  assert.equal(RESEARCH_CONTROL_POLICY.min_monthly_return_pct,-10);
-  assert.equal(RESEARCH_CONTROL_POLICY.max_monthly_return_pct,10);
+  assert.equal(RESEARCH_CONTROL_POLICY.monthly_return_pct_min,-10);
+  assert.equal(RESEARCH_CONTROL_POLICY.monthly_return_pct_max,10);
   assert.equal(RESEARCH_CONTROL_POLICY.min_quote_volume_usdt,750_000);
 });
