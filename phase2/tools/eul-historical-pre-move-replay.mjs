@@ -82,6 +82,20 @@ async function fetchKlines(symbol,interval,startTime,endTime,intervalMs){
   const unique=new Map(out.map(row=>[row.openTime,row]));
   return {candles:[...unique.values()].sort((a,b)=>a.openTime-b.openTime),pages};
 }
+function assertContiguous(rows,start,end,intervalMs,label){
+  const expectedCount=Math.floor((end-start)/intervalMs)+1;
+  const mismatch=rows.findIndex((row,index)=>Number(row.openTime)!==start+index*intervalMs);
+  if(rows.length!==expectedCount||mismatch>=0){
+    const index=mismatch>=0?mismatch:Math.min(rows.length,expectedCount);
+    throw new Error('HISTORICAL_KLINE_GAP_OR_COUNT_MISMATCH:'+label+
+      ':expected='+expectedCount+':actual='+rows.length+
+      ':first_bad_index='+index+
+      ':actual_open='+(rows[index]?.openTime??null)+
+      ':expected_open='+(start+index*intervalMs));
+  }
+  return {status:'CONTIGUOUS',expected_count:expectedCount,actual_count:rows.length,
+    start:iso(start),end:iso(end),interval_ms:intervalMs};
+}
 function closedThrough(rows,at){
   return rows.filter(row=>row.closed===true&&row.closeTime<at).sort((a,b)=>a.openTime-b.openTime);
 }
@@ -169,6 +183,11 @@ async function main(){
   const one=await fetchKlines('EULUSDT','1m',ONE_START,ONE_END,MINUTE);
   const eul15=await fetchKlines('EULUSDT','15m',FIFTEEN_START,FIFTEEN_END,FIFTEEN);
   const btc15=await fetchKlines('BTCUSDT','15m',FIFTEEN_START,FIFTEEN_END,FIFTEEN);
+  const coverage={
+    eul_1m:assertContiguous(one.candles,ONE_START,ONE_END,MINUTE,'EULUSDT_1M'),
+    eul_15m:assertContiguous(eul15.candles,FIFTEEN_START,FIFTEEN_END,FIFTEEN,'EULUSDT_15M'),
+    btc_15m:assertContiguous(btc15.candles,FIFTEEN_START,FIFTEEN_END,FIFTEEN,'BTCUSDT_15M')
+  };
   const rawDigest=sha256(JSON.stringify({
     eul_1m:one.candles.map(x=>[x.openTime,x.open,x.high,x.low,x.close,x.volume,x.quoteVolume,x.tradeCount,x.takerBuyBaseVolume]),
     eul_15m:eul15.candles.map(x=>[x.openTime,x.open,x.high,x.low,x.close,x.volume,x.quoteVolume,x.tradeCount,x.takerBuyBaseVolume]),
@@ -264,12 +283,14 @@ async function main(){
       eul_15m_count:eul15.candles.length,eul_15m_pages:eul15.pages,
       btc_15m_count:btc15.candles.length,btc_15m_pages:btc15.pages,
       requested_1m_start:iso(ONE_START),requested_1m_end:iso(ONE_END),
-      requested_15m_start:iso(FIFTEEN_START),requested_15m_end:iso(FIFTEEN_END)
+      requested_15m_start:iso(FIFTEEN_START),requested_15m_end:iso(FIFTEEN_END),
+      continuity:coverage
     },
     activity_reconstruction:{
-      method:'ROLLING_24H_SUM_OF_CLOSED_1M_QUOTE_VOLUME_AND_TRADE_COUNT',
+      method:'MINUTE_ALIGNED_ROLLING_24H_SUM_OF_1440_CLOSED_1M_CANDLES',
       baseline_snapshots_separated_by_60_SECONDS:true,
-      exact_point_in_time_24h_quote_turnover_reconstructed:true,
+      minute_aligned_rolling_24h_quote_turnover_reconstructed:true,
+      sub_minute_ticker_precision_available:false,
       signal_count_before_onset:beforeOnset.length,
       signal_count_at_or_after_onset:atOrAfterOnset.length,
       first_signal:firstActivity,
