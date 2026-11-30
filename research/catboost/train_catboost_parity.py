@@ -654,7 +654,7 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         ),
         "selection_logistic_tuning": selection_logistic_tuning,
         "positive_net_return_classifier": {
-            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V1",
+            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V2",
             "target": "REALIZED_RETURN_PCT_GT_30_BPS",
             "target_cost_boundary_pct": 0.30,
             "round_trip_cost_bps": 30,
@@ -880,7 +880,7 @@ def main():
             output_path.stem + f".fold{fold['fold']}.policy-selection.json"
         )
         selection_input_path.write_text(json.dumps({
-            "schema": "RADARX_BUILD224_RANKER_TRAIN_ONLY_POLICY_SELECTION_V1",
+            "schema": "RADARX_BUILD224_RANKER_TRAIN_ONLY_POLICY_SELECTION_V2",
             "fold": fold["fold"],
             "rows": policy_selection_rows,
             "ranker_scores": [float(value) for value in policy_selection_scores],
@@ -1066,7 +1066,7 @@ def main():
     execution_input_path = output_path.with_suffix(".inner-oof-input.json")
     execution_output_path = output_path.with_suffix(".inner-oof-execution.json")
     execution_input = {
-        "schema": "RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V1",
+        "schema": "RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V2",
         "cohort_sha256": digest,
         "fold_ids": [item["fold"] for item in fold_reports],
         "rows": oof_execution_rows,
@@ -1103,7 +1103,7 @@ def main():
     }
 
     report = {
-        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_POSITIVE_RETURN_GATE_INNER_ONLY_V5",
+        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_POSITIVE_RETURN_GATE_INNER_ONLY_V6",
         "status": "METRICS_ONLY_NO_PROMOTION",
         "integrity": {
             "dataset_sha256": digest,
@@ -1122,7 +1122,7 @@ def main():
         "partition": partition,
         "comparator_id": "PROJECT_TEMPORAL_LOGISTIC_FULL_BATCH_GD_NESTED_IN_EACH_OUTER_TRAIN_FOLD",
         "profitability_gate_policy": {
-            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V1",
+            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V2",
             "model": "PROJECT_LOGISTIC_FULL_BATCH_GD_NESTED_ON_RANKER_FIT_STAGE",
             "target": "REALIZED_RETURN_PCT_GT_30_BPS",
             "round_trip_cost_bps": 30,
