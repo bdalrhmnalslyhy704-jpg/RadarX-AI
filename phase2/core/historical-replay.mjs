@@ -322,6 +322,11 @@ export function runHistoricalReplay({
   let coreTriggerCandidateDuplicateObservationCount = 0;
   let coreTriggerCandidateEpisodeActive = false;
   let coreTriggerCandidateFalseSince = null;
+  let priorStrictCandidateAt=-Infinity;
+  let strictCandidateCooldownBlockedCount=0;
+  let strictCandidateDuplicateObservationCount=0;
+  let strictCandidateEpisodeActive=false;
+  let strictCandidateFalseSince=null;
   const candidateCooldown = Math.max(0, finite(candidateCooldownMs) ?? cooldown);
   const candidateReset = Math.max(0, finite(candidateResetMs) ?? 5 * MINUTE_MS);
   let fiveIndex = 0;
@@ -443,6 +448,31 @@ export function runHistoricalReplay({
       }
     }
 
+    const rawStrictCandidateDetected=raw?.strict_candidate_detected===true;
+    let strictCandidateCooldownBlocked=false;
+    let strictCandidateDuplicateObservation=false;
+    let strictCandidateDetected=false;
+    if(rawStrictCandidateDetected){
+      strictCandidateFalseSince=null;
+      if(strictCandidateEpisodeActive){
+        strictCandidateDuplicateObservation=true;
+        strictCandidateDuplicateObservationCount++;
+      }else if(at-priorStrictCandidateAt<candidateCooldown){
+        strictCandidateCooldownBlocked=true;
+        strictCandidateCooldownBlockedCount++;
+      }else{
+        strictCandidateDetected=true;
+        priorStrictCandidateAt=at;
+      }
+      strictCandidateEpisodeActive=true;
+    }else if(strictCandidateEpisodeActive){
+      if(strictCandidateFalseSince===null)strictCandidateFalseSince=at;
+      if(at-strictCandidateFalseSince>=candidateReset){
+        strictCandidateEpisodeActive=false;
+        strictCandidateFalseSince=null;
+      }
+    }
+
     // Outcome-only fields are calculated separately, after evaluate() has finished.
     const horizonEndAt = at + horizon;
     const forwardRows = candles.slice(index + 1).filter(x => x.closeTime <= Math.min(horizonEndAt,observationEnd));
@@ -501,6 +531,12 @@ export function runHistoricalReplay({
       core_trigger_candidate_reasons:[...(Array.isArray(raw?.core_trigger_candidate_reasons)?raw.core_trigger_candidate_reasons:[]),
         ...(coreTriggerCandidateCooldownBlocked?['CORE_TRIGGER_CANDIDATE_EPISODE_COOLDOWN']:[]),
         ...(coreTriggerCandidateDuplicateObservation?['CORE_TRIGGER_CANDIDATE_EPISODE_ALREADY_ACTIVE']:[])].slice(0,24),
+      strict_candidate_detected:strictCandidateDetected,
+      strict_candidate_raw_detected:rawStrictCandidateDetected,
+      strict_candidate_suppressed_by_cooldown:strictCandidateCooldownBlocked,
+      strict_candidate_duplicate_observation:strictCandidateDuplicateObservation,
+      strict_candidate_mode:String(raw?.strict_candidate_mode??'NONE'),
+      strict_candidate_gate_reasons:Array.isArray(raw?.strict_candidate_gate?.reason_codes)?raw.strict_candidate_gate.reason_codes.slice(0,12):[],
       replay_data_mode:tradeCoverageComplete?'FULL_TRADE':(candleOnlyFallback?'CANDLE_ONLY_FALLBACK':'BLOCKED_INCOMPLETE'),
       rejection_group: rejectionGroup, reason_codes: reasons,
       strict_gate_failures:Array.isArray(raw?.strict_gate_failures)?raw.strict_gate_failures.slice(0,20):[],
@@ -668,6 +704,11 @@ export function runHistoricalReplay({
       core_trigger_candidate_shadow_detections:rows.filter(x=>x.core_trigger_candidate_detected===true&&x.decision!=='ACCEPTED').length,
       core_trigger_candidate_suppressed_by_cooldown:coreTriggerCandidateCooldownBlockedCount,
       core_trigger_candidate_duplicate_observations:coreTriggerCandidateDuplicateObservationCount,
+      strict_candidate_raw_detections:rows.filter(x=>x.strict_candidate_raw_detected===true).length,
+      strict_candidate_detections:rows.filter(x=>x.strict_candidate_detected===true).length,
+      strict_candidate_shadow_detections:rows.filter(x=>x.strict_candidate_detected===true&&x.decision!=='ACCEPTED').length,
+      strict_candidate_suppressed_by_cooldown:strictCandidateCooldownBlockedCount,
+      strict_candidate_duplicate_observations:strictCandidateDuplicateObservationCount,
       premove_50_status: premove50Status,
       first_accepted_at: firstAcceptedAt,
       first_early_warning_accepted_at:firstEarlyWarningAcceptedAt,
