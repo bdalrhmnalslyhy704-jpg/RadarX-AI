@@ -91,3 +91,14 @@ test('missing source price or quote volume produces no false match',()=>{
   assert.equal(report.high_confidence_match,false);
   assert.equal(report.top_matches.length,0);
 });
+
+test('flat repeated 24h snapshots are marked ambiguous instead of high-confidence timestamps',()=>{
+  const rows=candles(700,{price:100,step:0,quoteVolume:1000});
+  const capture=snapshotFrom(rows,500);
+  const report=matchUserScreenshotCapture(capture,rows);
+  assert.ok(report.best_match);
+  assert.equal(report.timestamp_ambiguous,true);
+  assert.ok(report.best_alternative_match);
+  assert.equal(report.high_confidence_match,false);
+  assert.equal(report.interpretation,'MULTIPLE_SEPARATED_TIME_WINDOWS_MATCH_SIMILARLY_TIMESTAMP_REMAINS_AMBIGUOUS');
+});
