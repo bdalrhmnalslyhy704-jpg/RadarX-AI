@@ -46,6 +46,8 @@ function reportFixture(overrides = {}) {
       complete_replays: 36,
       failed_or_skipped_cases: 0,
       independent_control_anchor_cases: 24,
+      independent_control_symbol_count: 24,
+      control_sampling_dependence: 'ONE_RANDOM_TIME_ANCHOR_PER_CONTROL_SYMBOL',
       missing_or_failed_case_ids: []
     },
     candidate_shadow_metrics: audit,
@@ -110,5 +112,15 @@ test('controls cannot pass readiness if their timestamps were not independently 
   const result = evaluateHistoricalStudyReadiness(fixture,{minimumControlCases:20});
   assert.equal(result.study_integrity.checks.control_case_minimum_met,true);
   assert.equal(result.study_integrity.checks.independent_control_time_anchor_minimum_met,false);
+  assert.equal(result.study_integrity.passed,false);
+});
+
+test('unique control symbol diversity is a separate mandatory gate from repeated time windows',()=>{
+  const fixture=reportFixture();
+  fixture.coverage.independent_control_anchor_cases=120;
+  fixture.coverage.independent_control_symbol_count=12;
+  const result=evaluateHistoricalStudyReadiness(fixture,{minimumControlCases:100,minimumControlSymbols:20});
+  assert.equal(result.study_integrity.checks.independent_control_time_anchor_minimum_met,true);
+  assert.equal(result.study_integrity.checks.independent_control_symbol_minimum_met,false);
   assert.equal(result.study_integrity.passed,false);
 });
