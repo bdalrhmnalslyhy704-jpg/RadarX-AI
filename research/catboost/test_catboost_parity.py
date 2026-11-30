@@ -170,7 +170,10 @@ class CatBoostParityContractTests(unittest.TestCase):
         valid_rows = [row for row in rows if row["at"] >= 90 * DAY_MS]
         (
             labels, scores, metadata, selection_rows, selection_scores, logistic_scores,
-            profitability_selection_probabilities, profitability_validation_probabilities
+            profitability_selection_catboost_probabilities,
+            profitability_validation_catboost_probabilities,
+            profitability_selection_logistic_probabilities,
+            profitability_validation_logistic_probabilities
         ) = (
             fit_catboost_ranker(
                 train_rows,
@@ -189,30 +192,33 @@ class CatBoostParityContractTests(unittest.TestCase):
         self.assertEqual(len(logistic_scores), len(selection_rows))
         self.assertTrue(np.isfinite(selection_scores).all())
         self.assertTrue(np.isfinite(logistic_scores).all())
-        self.assertEqual(
-            len(profitability_selection_probabilities), len(selection_rows)
-        )
-        self.assertEqual(
-            len(profitability_validation_probabilities), len(valid_rows)
-        )
-        self.assertTrue(np.isfinite(profitability_selection_probabilities).all())
-        self.assertTrue(np.isfinite(profitability_validation_probabilities).all())
-        self.assertTrue(((profitability_selection_probabilities >= 0) &
-                         (profitability_selection_probabilities <= 1)).all())
-        self.assertTrue(((profitability_validation_probabilities >= 0) &
-                         (profitability_validation_probabilities <= 1)).all())
+        for values, expected_count in (
+            (profitability_selection_catboost_probabilities, len(selection_rows)),
+            (profitability_validation_catboost_probabilities, len(valid_rows)),
+            (profitability_selection_logistic_probabilities, len(selection_rows)),
+            (profitability_validation_logistic_probabilities, len(valid_rows)),
+        ):
+            self.assertEqual(len(values), expected_count)
+            self.assertTrue(np.isfinite(values).all())
+            self.assertTrue(((values >= 0) & (values <= 1)).all())
         profit_gate = metadata["positive_net_return_classifier"]
         self.assertEqual(
             profit_gate["schema"],
-            "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V2",
+            "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V3",
         )
         self.assertEqual(profit_gate["target"], "REALIZED_RETURN_PCT_GT_30_BPS")
-        self.assertEqual(profit_gate["fixed_minimum_probability"], 0.50)
-        self.assertEqual(profit_gate["nested_tuning"]["status"], "COMPLETE")
-        self.assertTrue(profit_gate["nested_tuning"]["training_partition_only"])
+        self.assertEqual(
+            profit_gate["execution_gate_model"], "NESTED_PURGED_CATBOOST_CLASSIFIER"
+        )
+        self.assertEqual(profit_gate["catboost_nested_tuning"]["status"], "COMPLETE")
+        self.assertTrue(profit_gate["catboost_nested_tuning"]["training_partition_only"])
         self.assertFalse(profit_gate["validation_rows_used_for_hyperparameter_selection"])
         self.assertEqual(
-            profit_gate["nested_tuning"]["final_fit_rows"], metadata["fit_rows"]
+            profit_gate["catboost_nested_tuning"]["final_fit_rows"], metadata["fit_rows"]
+        )
+        self.assertEqual(len(profit_gate["catboost_nested_tuning"]["candidate_results"]), 8)
+        self.assertEqual(
+            profit_gate["logistic_reference_nested_tuning"]["status"], "COMPLETE"
         )
         self.assertGreater(metadata["training_pairs"], 20)
         self.assertGreater(metadata["early_stop_pairs"], 20)
