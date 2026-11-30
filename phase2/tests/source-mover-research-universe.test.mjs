@@ -130,3 +130,58 @@ test('independent matched control policy expands to 100 symbols without monthly-
   assert.ok(selected.some(row=>row.monthlyReturnPct===65));
   assert.ok(selected.some(row=>row.monthlyReturnPct===-75));
 });
+
+
+test('independent controls reject bStocks tokenized equities even when volume and history qualify',()=>{
+  const selected=selectIndependentResearchControls([
+    coin('BMNRBUSDT','BMNRB',2_000_000,-35,90),
+    coin('HOODBUSDT','HOODB',1_900_000,20,90),
+    coin('INTCBUSDT','INTCB',1_800_000,-10,90),
+    coin('TRXUSDT','TRX',1_700_000,50,90),
+    coin('EGLDUSDT','EGLD',1_600_000,-50,90)
+  ],{targetQuoteVolume:1_800_000,maxControls:100,seed:'BSTOCK-EXCLUSION'});
+  assert.deepEqual(new Set(selected.map(row=>row.symbol)),new Set(['TRXUSDT','EGLDUSDT']));
+});
+
+test('multiple random-time control anchors are deterministic, price-blind and non-overlapping',()=>{
+  const candles=Array.from({length:500},(_,index)=>({
+    openTime:index*60*60_000,closeTime:(index+1)*60*60_000-1,
+    open:100,high:101,low:99,close:100
+  }));
+  const changed=candles.map((row,index)=>({
+    ...row,open:90+index*.03,high:92+index*.03,low:89+index*.03,close:91+index*.03
+  }));
+  const first=selectDeterministicRandomControlAnchors(candles,{
+    symbol:'TRXUSDT',seed:'MULTI-ANCHOR-SEED',maxAnchors:5
+  });
+  const second=selectDeterministicRandomControlAnchors(changed,{
+    symbol:'TRXUSDT',seed:'MULTI-ANCHOR-SEED',maxAnchors:5
+  });
+  assert.equal(first.length,5);
+  assert.deepEqual(first.map(row=>row.at),second.map(row=>row.at));
+  for(let i=0;i<first.length;i++){
+    assert.equal(first[i].anchorSelectionType,'DETERMINISTIC_RANDOM_TIME');
+    assert.equal(first[i].diagnostics.contiguous_window_verified,true);
+    assert.equal(first[i].diagnostics.anchor_time_selected_without_price_inputs,true);
+    if(i>0) assert.ok(first[i].index-first[i-1].index>=49);
+  }
+});
+
+test('multiple control anchors do not bridge an hourly data gap',()=>{
+  const candles=Array.from({length:500},(_,index)=>({
+    openTime:index*60*60_000,closeTime:(index+1)*60*60_000-1,
+    open:100,high:101,low:99,close:100
+  }));
+  candles.splice(250,1);
+  const selected=selectDeterministicRandomControlAnchors(candles,{
+    symbol:'GAPFREEUSDT',seed:'GAP-FREE-ANCHOR',maxAnchors:6
+  });
+  assert.ok(selected.length>=4);
+  for(const anchor of selected){
+    const rows=anchor.diagnostics.selected_index;
+    assert.notEqual(rows,249);
+    assert.equal(anchor.diagnostics.contiguous_window_verified,true);
+    for(let i=anchor.index-24+1;i<=anchor.index+24;i++)
+      assert.equal(candles.find(row=>row.openTime===i*60*60_000)?.openTime,i*60*60_000);
+  }
+});
