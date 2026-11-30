@@ -195,6 +195,7 @@ export function buildPreEventMovingAveragePatternAudit(cases=[],{leadMinutes=[24
 export function buildPreEventMovingAverageAudit({
   fiveMinuteCandles=[],
   hourlyCandles=[],
+  fourHourCandles=[],
   eventAt,
   leadMinutes=[240,60,30,15,5]
 }={}){
@@ -205,7 +206,8 @@ export function buildPreEventMovingAverageAudit({
   if(!leads.length)throw new Error('PRE_EVENT_MA_LEAD_TIMES_REQUIRED');
   const five=normalizeClosedRows(fiveMinuteCandles,FIVE_MINUTE_MS);
   const hourly=normalizeClosedRows(hourlyCandles,HOUR_MS);
-  const fourHour=aggregateHourlyToFourHours(hourly);
+  const directFourHour=normalizeClosedRows(fourHourCandles,FOUR_HOUR_MS);
+  const fourHour=directFourHour.length?directFourHour:aggregateHourlyToFourHours(hourly);
   const frames=[
     ['5m',five,FIVE_MINUTE_MS],
     ['1h',hourly,HOUR_MS],
