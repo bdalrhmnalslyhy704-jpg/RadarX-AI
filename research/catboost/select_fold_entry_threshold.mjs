@@ -13,6 +13,10 @@ if(input.schema!=='RADARX_BUILD224_RANKER_TRAIN_ONLY_POLICY_SELECTION_V2'||
   !Array.isArray(input.logistic_scores)||input.logistic_scores.length!==input.rows.length||
   !Array.isArray(input.positive_net_return_probabilities)||
   input.positive_net_return_probabilities.length!==input.rows.length||
+  !Array.isArray(input.logistic_positive_net_return_probabilities)||
+  input.logistic_positive_net_return_probabilities.length!==input.rows.length||
+  input.logistic_positive_net_return_probabilities.some(value=>
+    typeof value!=='number'||!Number.isFinite(value)||value<0||value>1)||
   !Array.isArray(input.profitability_probability_threshold_grid)||
   !input.profitability_probability_threshold_grid.length||
   input.profitability_probability_threshold_grid.some(value=>
@@ -66,6 +70,16 @@ const selectedGateSupport=eligibilityGrid.find(item=>
 );
 const thresholdSupportPassed=
   selectedGateSupport.eligible_decision_groups>=minimumEligibleDecisionGroups;
+const logisticReferenceEligibleBuckets=new Set();
+let logisticReferenceEligibleRows=0;
+for(let index=0;index<input.rows.length;index++){
+  if(Number(input.logistic_positive_net_return_probabilities[index])>=selectedGateThreshold){
+    logisticReferenceEligibleRows++;
+    logisticReferenceEligibleBuckets.add(
+      Math.floor(Number(input.rows[index].at)/decisionBucketMs)
+    );
+  }
+}
 
 const profitabilityGate=maskRankingScoresByPositiveNetReturnProbability(
   input.ranker_scores,input.positive_net_return_probabilities,
@@ -91,7 +105,7 @@ if(report.status!=='EVALUATED'||
       selected_minimum_rank_score_threshold:report.selected_minimum_rank_score_threshold
     }));
 const output={
-  schema:'RADARX_BUILD224_RANKER_TRAIN_ONLY_ENTRY_POLICY_SELECTION_V2',
+  schema:'RADARX_BUILD224_RANKER_TRAIN_ONLY_ENTRY_POLICY_SELECTION_V3',
   status:'SELECTED_FROM_TRAINING_ONLY_POLICY_BLOCK',
   source_partition:'OUTER_TRAINING_POLICY_SELECTION_BLOCK',
   source_fold:input.fold,
@@ -118,6 +132,12 @@ const output={
     eligible_decision_groups:selectedGateSupport.eligible_decision_groups,
     eligible_rows:profitabilityGate.eligible_rows,
     ineligible_rows:profitabilityGate.ineligible_rows,
+    logistic_reference_at_same_probability_cutoff:{
+      eligible_rows:logisticReferenceEligibleRows,
+      eligible_decision_groups:logisticReferenceEligibleBuckets.size,
+      cutoff_source:'CATBOOST_HEAD_TRAIN_ONLY_SUPPORT_SELECTION',
+      no_logistic_threshold_tuned_on_selection_rows:true
+    },
     threshold_grid:eligibilityGrid,
     applied_before_top1:true,
     same_eligibility_mask_for_logistic_anchor:true
