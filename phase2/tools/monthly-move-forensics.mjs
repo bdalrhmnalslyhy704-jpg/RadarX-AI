@@ -89,9 +89,10 @@ function pickCohorts(coins){
   if(REQUESTED_SYMBOLS.size){
     // User-provided gainers are positive event candidates, not verified labels.
     // Include them below the normal volume floor for forensic review only.
-    const candidates=coins.filter(x=>REQUESTED_SYMBOLS.has(x.symbol)&&Number.isFinite(x.monthlyReturnPct));
+    const candidates=coins.filter(x=>REQUESTED_SYMBOLS.has(x.symbol));
     const candidateSet=new Set(candidates.map(x=>x.symbol));
-    const target=med(candidates.map(x=>Math.max(1,x.quoteVolume24h)))||MIN_QV;
+    const candidateVolumes=candidates.map(x=>Number(x.quoteVolume24h)).filter(x=>Number.isFinite(x)&&x>0);
+    const target=med(candidateVolumes)||MIN_QV;
     const controls=coins.filter(x=>!candidateSet.has(x.symbol)&&x.quoteVolume24h>=MIN_QV&&
       x.monthlyReturnPct>=-5&&x.monthlyReturnPct<=5)
       .sort((a,b)=>Math.abs(Math.log10(Math.max(1,a.quoteVolume24h))-Math.log10(target))-
@@ -251,16 +252,36 @@ async function main(){
   console.log('[FORENSICS] UTC window '+time(start)+' to '+time(END)+'; closed candles only.');
   const [info,tickerRows]=await Promise.all([getJson('/api/v3/exchangeInfo'),getJson('/api/v3/ticker/24hr')]);
   const tm=new Map((tickerRows||[]).map(r=>[r.symbol,{qv:num(r.quoteVolume)||0,trades:num(r.count)||0,day:num(r.priceChangePercent)}]));
-  const symbols=(info.symbols||[]).filter(s=>s.quoteAsset==='USDT'&&s.status==='TRADING'&&s.isSpotTradingAllowed===true&&!baseIsRisky(s.baseAsset)&&tm.has(s.symbol)&&tm.get(s.symbol).trades>0&&(tm.get(s.symbol).qv>=MIN_QV||REQUESTED_SYMBOLS.has(s.symbol)));
-  console.log('[FORENSICS] Eligible symbol count '+symbols.length+'. Downloading closed daily candles (concurrency 5).');
+  for(const symbol of REQUESTED_SYMBOLS)if(!tm.has(symbol))tm.set(symbol,{qv:0,trades:0,day:null});
+  const currentSpotSymbols=(info.symbols||[]).filter(s=>s.quoteAsset==='USDT'&&s.status==='TRADING'&&s.isSpotTradingAllowed===true&&!baseIsRisky(s.baseAsset));
+  const listedSpotSet=new Set(currentSpotSymbols.map(s=>s.symbol));
+  const requestedNotCurrentlyListed=[...REQUESTED_SYMBOLS].filter(symbol=>!listedSpotSet.has(symbol));
+  const symbols=currentSpotSymbols.filter(s=>tm.has(s.symbol)&&
+      (tm.get(s.symbol).trades>0&&tm.get(s.symbol).qv>=MIN_QV||REQUESTED_SYMBOLS.has(s.symbol)));
+  for(const symbol of requestedNotCurrentlyListed){
+    symbols.push({symbol,baseAsset:symbol.slice(0,-4),quoteAsset:'USDT',
+      status:'HISTORICAL_ONLY_NOT_CURRENTLY_LISTED',isSpotTradingAllowed:false});
+  }
+  console.log('[FORENSICS] Eligible symbols '+symbols.filter(s=>tm.get(s.symbol).qv>=MIN_QV).length+
+    '; explicit historical candidates '+REQUESTED_SYMBOLS.size+
+    '; candidates not in current exchangeInfo '+requestedNotCurrentlyListed.length+
+    '. Downloading closed daily candles (concurrency 5).');
   const daily=await mapLimit(symbols,5,async s=>{
     const raw=await getJson('/api/v3/klines',{symbol:s.symbol,interval:'1d',limit:DAYS+3}),d=monthly(raw);
-    if(!d)return {symbol:s.symbol,error:'INSUFFICIENT_CLOSED_DAILY_HISTORY'};
-    const t=tm.get(s.symbol);
+    const t=tm.get(s.symbol)??{qv:0,trades:0,day:null};
+    if(!d){
+      if(!REQUESTED_SYMBOLS.has(s.symbol))return {symbol:s.symbol,error:'INSUFFICIENT_CLOSED_DAILY_HISTORY'};
+      return {symbol:s.symbol,baseAsset:s.baseAsset,quoteVolume24h:t.qv,trades24h:t.trades,change24hPct:t.day,
+        monthlyReturnPct:null,monthStart:null,monthEnd:null,dailyCandles:Array.isArray(raw)?raw.length:0,
+        elapsedDays:null,partial_daily_history:true};
+    }
     return {symbol:s.symbol,baseAsset:s.baseAsset,quoteVolume24h:t.qv,trades24h:t.trades,change24hPct:t.day,
-      monthlyReturnPct:d.returnPct,monthStart:d.start,monthEnd:d.end,dailyCandles:d.count,elapsedDays:d.elapsedDays};
+      monthlyReturnPct:d.returnPct,monthStart:d.start,monthEnd:d.end,dailyCandles:d.count,elapsedDays:d.elapsedDays,
+      partial_daily_history:false};
   });
-  const coins=daily.filter(x=>x&&!x.error&&Number.isFinite(x.monthlyReturnPct)).sort((a,b)=>b.monthlyReturnPct-a.monthlyReturnPct);
+  const coins=daily.filter(x=>x&&!x.error&&
+    (Number.isFinite(x.monthlyReturnPct)||REQUESTED_SYMBOLS.has(x.symbol)))
+    .sort((a,b)=>(Number(b.monthlyReturnPct)||-Infinity)-(Number(a.monthlyReturnPct)||-Infinity));
   const sets=pickCohorts(coins), selected=[];
   for(const cohort of Object.keys(sets))for(const coin of sets[cohort])selected.push({...coin,cohort});
   console.log('[FORENSICS] completed daily histories '+coins.length+'; selected '+JSON.stringify(Object.fromEntries(Object.keys(sets).map(key=>[key,sets[key].length])))+'.');
@@ -287,9 +308,12 @@ async function main(){
     universe:{active_usdt_spot_symbols:(info.symbols||[]).filter(s=>s.quoteAsset==='USDT'&&s.status==='TRADING').length,
       eligible_symbols:symbols.filter(s=>tm.get(s.symbol).qv>=MIN_QV).length,scanned_symbols:symbols.length,
       research_candidate_symbols_below_volume_floor:[...REQUESTED_SYMBOLS].filter(symbol=>tm.has(symbol)&&tm.get(symbol).qv<MIN_QV),
-      completed_daily_histories:coins.length,insufficient_histories:daily.filter(x=>x&&x.error).length,
-      requested_candidate_symbols:[...REQUESTED_SYMBOLS],requested_candidate_symbols_found:[...REQUESTED_SYMBOLS].filter(symbol=>coins.some(x=>x.symbol===symbol)),
+      completed_daily_histories:daily.filter(x=>x&&!x.error&&Number.isFinite(x.monthlyReturnPct)).length,
+      candidate_partial_daily_histories:coins.filter(x=>REQUESTED_SYMBOLS.has(x.symbol)&&x.partial_daily_history===true).map(x=>x.symbol),
+      requested_candidate_symbols:[...REQUESTED_SYMBOLS],
+      requested_candidate_symbols_found:coins.filter(x=>REQUESTED_SYMBOLS.has(x.symbol)).map(x=>x.symbol),
       requested_candidate_symbols_missing:[...REQUESTED_SYMBOLS].filter(symbol=>!coins.some(x=>x.symbol===symbol)),
+      requested_candidate_symbols_not_currently_listed:requestedNotCurrentlyListed,
       detailed_user_candidates:sets.USER_SCREENSHOT_CANDIDATE?.length||0,detailed_strong:sets.STRONG?.length||0,
       detailed_medium:sets.MEDIUM?.length||0,detailed_controls:sets.CONTROL?.length||0},
     acquisition:{binance_http_requests:requests,rate_limit_responses:rateLimitResponses,fallback_host_successes:fallbackSuccesses,
