@@ -302,7 +302,7 @@ function markdown(report){
   for(const x of report.top_20)lines.push('| '+x.symbol+' | '+fmt(x.return_pct)+' | '+Math.round(x.quote_volume_24h)+' | '+x.trades_24h+' |');
   lines.push('','## Screenshot-to-candle time alignment','','The source PDF has no capture timestamps. Candidate screenshots were compared with rolling 24h windows made from closed 5m Binance candles. Matches remain timestamp hypotheses only.','','| Source row | Pair | Status | Best UTC close | Score | Price error % | Change error pp | High error % | Low error % | Base volume ratio | Quote volume ratio |','|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|');
   for(const match of report.screenshot_capture_matches||[]){
-    const best=match.best_match||match.top_matches?.[0]||{};const errors=best.errors||{};
+    const best=match.best_match||match.best_ranked_match||match.top_matches?.[0]||{};const errors=best.errors||{};
     lines.push('| '+(match.source_row??'n/a')+' | '+(match.symbol||'n/a')+' | '+match.status+' | '+(best.close_at?time(best.close_at):'n/a')+' | '+(best.score??'n/a')+' | '+(errors.price_pct??'n/a')+' | '+(errors.change_percentage_points??'n/a')+' | '+(errors.high_pct??'n/a')+' | '+(errors.low_pct??'n/a')+' | '+(errors.base_volume_ratio??'n/a')+' | '+(errors.quote_volume_ratio??'n/a')+' |');
   }
   lines.push('','## Guardrails','','- The selected strong/mid cohorts and control group are not a full unbiased backtest; cohort selection uses the completed 30-day return window.',
