@@ -471,6 +471,8 @@ test('historical candidate telemetry counts one continuous setup as one episode'
       return {
         accepted: false,
         candidate_detected: true,
+        strict_candidate_detected: true,
+        strict_candidate_mode: 'TEST_STRICT_CANDIDATE_SHADOW',
         candidate_mode: 'TEST_CANDIDATE_SHADOW',
         candidate_reasons: ['CANDIDATE_TEST'],
         reason_codes: ['STRICT_GATE_BLOCKED']
@@ -485,6 +487,12 @@ test('historical candidate telemetry counts one continuous setup as one episode'
   assert.equal(replay.summary.candidate_suppressed_by_cooldown, 0,
     'continuous true observations are duplicates within the active episode, not cooldown-rejected new episodes');
   assert.equal(replay.summary.candidate_duplicate_observations, 6);
+  assert.equal(replay.summary.strict_candidate_raw_detections, 7);
+  assert.equal(replay.summary.strict_candidate_detections, 1);
+  assert.equal(replay.summary.strict_candidate_shadow_detections, 1);
+  assert.equal(replay.summary.strict_candidate_duplicate_observations, 6);
+  assert.equal(replay.steps.filter(row=>row.strict_candidate_detected).length,1);
+  assert.equal(replay.steps.filter(row=>row.strict_candidate_duplicate_observation).length,6);
   const duplicates = replay.steps.filter(row => row.candidate_duplicate_observation);
   assert.equal(duplicates.length, 6);
   assert.ok(duplicates.every(row => row.candidate_detected === false &&
