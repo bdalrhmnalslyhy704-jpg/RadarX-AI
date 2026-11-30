@@ -793,6 +793,35 @@ def tune_logistic_inside_training_partition(training_rows, score_rows):
     }
 
 
+def map_ranker_scores_with_frozen_threshold(rank_scores, frozen_threshold):
+    """Preserve PairLogit's ordering when the selector emits its no-floor sentinel."""
+    values = np.asarray(rank_scores, dtype=np.float64)
+    threshold = float(frozen_threshold)
+    if values.ndim != 1 or values.size == 0 or not np.isfinite(values).all():
+        raise RuntimeError("RANKER_EXECUTION_SCORE_VECTOR_INVALID")
+    if not math.isfinite(threshold):
+        raise RuntimeError("RANKER_EXECUTION_THRESHOLD_NON_FINITE")
+    # Ranker predictions are bounded to [-30, 30]. The selector uses -1e9
+    # when the train-only selection block has no additional usable score
+    # floor after applying the independent profitability eligibility mask.
+    # In that case, do not subtract the sentinel: shift every score above
+    # zero while preserving all within-bucket ranking differences. The
+    # evaluator applies the identical frozen profitability gate afterwards.
+    if threshold <= -1e8:
+        mapped = values + 31.0
+        policy = "PROFITABILITY_GATE_ONLY_NO_ADDITIONAL_RANK_SCORE_FLOOR"
+    else:
+        mapped = np.clip(values - threshold, -60.0, 60.0)
+        policy = "SUBTRACT_FROZEN_TRAIN_ONLY_RANK_SCORE_THRESHOLD"
+    if not np.isfinite(mapped).all():
+        raise RuntimeError("RANKER_EXECUTION_SCORE_MAPPING_NON_FINITE")
+    if values.size > 1:
+        order = np.argsort(values, kind="stable")
+        mapped_order = mapped[order]
+        if np.any(np.diff(mapped_order) < 0):
+            raise RuntimeError("RANKER_EXECUTION_SCORE_ORDER_NOT_PRESERVED")
+    return mapped, policy
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
@@ -881,9 +910,10 @@ def main():
         # Fold-specific train-only cutoff is frozen before the held-out fold.
         # Subtracting it preserves within-bucket rank order while enabling a
         # strict positive-floor abstention mask in the OOF executor.
-        execution_rank_scores = np.clip(
-            np.asarray(rank_scores, dtype=np.float64) - frozen_entry_threshold,
-            -60.0, 60.0
+        execution_rank_scores, execution_score_mapping_policy = (
+            map_ranker_scores_with_frozen_threshold(
+                rank_scores, frozen_entry_threshold
+            )
         )
         expected_y = np.asarray(
             [int(row["target"]) for row in validation_rows], dtype=np.int8
@@ -944,6 +974,7 @@ def main():
             "catboost_ranker_training": ranker_training,
             "ranker_train_only_policy_selection": {
                 "schema": policy_selection["schema"],
+                "execution_score_mapping_policy": execution_score_mapping_policy,
                 "status": policy_selection["status"],
                 "source_partition": policy_selection["source_partition"],
                 "threshold": frozen_entry_threshold,
