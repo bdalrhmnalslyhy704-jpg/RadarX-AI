@@ -204,6 +204,7 @@ export function selectDeterministicRandomControlAnchors(hourlyCandles,{
   const prepared=prepareRandomTimeControlHistory(hourlyCandles,lookbackBars,forwardBars);
   const {history,lookback,forward,validAnchorIndices}=prepared;
   const limit=Math.max(0,Math.trunc(Number(maxAnchors)||0));
+  if(limit===0)return [];
   const separation=Math.max(lookback+forward+1,
     Math.trunc(Number(minSeparationBars)||lookback+forward+1));
   const symbolKey=String(symbol).trim().toUpperCase();
