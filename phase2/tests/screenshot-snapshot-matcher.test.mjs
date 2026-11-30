@@ -74,6 +74,16 @@ test('poor price/change/volume alignment is rejected rather than promoted as a m
   assert.ok(report.top_matches.length>0);
 });
 
+test('a near score cannot bypass a failed individual volume tolerance',()=>{
+  const rows=candles(400,{price:100,step:0,quoteVolume:1000});
+  const capture={...snapshotFrom(rows,350),base_volume_24h:BASE_VOLUME*288*2};
+  const report=matchUserScreenshotCapture(capture,rows);
+  assert.equal(report.best_match,null);
+  assert.equal(report.best_ranked_match.eligible,false);
+  assert.equal(report.high_confidence_match,false);
+  assert.ok(report.top_matches.length>0);
+});
+
 test('missing source price or quote volume produces no false match',()=>{
   const rows=candles(400);
   const report=matchUserScreenshotCapture({source_row:4,pair:'AAAUSDT',price:100,change_24h_pct:5},rows);
