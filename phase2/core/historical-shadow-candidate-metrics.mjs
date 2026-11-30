@@ -63,6 +63,13 @@ export function buildShadowCandidateMetrics(records=[]){
     byCohort[cohort]=cohortConfusion(complete.filter(row=>String(row.cohort??'UNKNOWN')===cohort));
   }
   const overall=cohortConfusion(complete);
+  const controlRows=complete.filter(row=>String(row.cohort??'').toUpperCase()==='CONTROL');
+  const controlSymbols=new Set(controlRows.map(row=>String(row.symbol??'').toUpperCase()).filter(Boolean));
+  const controlSymbolCounts=new Map();
+  for(const row of controlRows){
+    const symbol=String(row.symbol??'').toUpperCase();
+    if(symbol)controlSymbolCounts.set(symbol,(controlSymbolCounts.get(symbol)||0)+1);
+  }
   const strictComplete=complete.filter(row=>typeof row.candidate_shadow?.strict_candidate_detected_before_anchor==='boolean');
   const strictByCohort={};
   for(const cohort of [...new Set(strictComplete.map(row=>String(row.cohort??'UNKNOWN')))].sort()){
@@ -76,6 +83,15 @@ export function buildShadowCandidateMetrics(records=[]){
     incomplete_case_ids:incomplete.map(row=>row.case_id),
     ...overall,
     by_cohort:byCohort,
+    control_sample_design:{
+      random_time_control_anchor_cases:controlRows.length,
+      unique_control_symbols:controlSymbols.size,
+      repeated_windows_per_symbol:true,
+      symbol_cluster_sizes:Object.fromEntries([...controlSymbolCounts.entries()].sort((a,b)=>a[0].localeCompare(b[0]))),
+      inferential_unit:'SYMBOL_CLUSTER_NOT_INDIVIDUAL_TIME_WINDOW',
+      user_screenshot_positive_cohort_is_outcome_selected:true,
+      case_level_precision_is_not_live_alert_precision:true
+    },
     lead_window_metrics:{
       definition:'A case counts as detected only when its most recent candidate timestamp falls within the fixed lead window immediately before the anchor. These are case-level diagnostics, not accepted alerts or trade outcomes.',
       windows_hours:[...LEAD_WINDOWS_HOURS],
@@ -92,6 +108,9 @@ export function buildShadowCandidateMetrics(records=[]){
       shadow_mode_does_not_simulate_accepted_notifications:true,
       orderbook_and_push_delivery_not_replayed:true,
       case_level_counts_are_not_independent_trade_samples:true,
+      repeated_random_time_windows_must_be_clustered_by_symbol:true,
+      user_screenshot_candidates_are_outcome_selected_not_a_representative_positive_sample:true,
+      case_level_precision_is_not_an_estimate_of_live_alert_precision:true,
       candidate_score_is_not_a_calibrated_probability:true
     }
   };
