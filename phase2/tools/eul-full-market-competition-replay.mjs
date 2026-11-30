@@ -146,7 +146,7 @@ export function rollingTickerAt(candles,at){
   // Binance may omit a minute kline when no trades occurred. Sum the available
   // closed bars in the window instead of falsely treating a quiet minute as a data gap.
   const rows=candles.filter(row=>row.openTime>=start&&row.openTime<at&&row.closeTime<at);
-  if(!rows.length||rows[0].openTime!==start)return null;
+  if(!rows.length)return null;
   const first=rows[0],last=rows.at(-1);
   const quoteVolume24h=rows.reduce((sum,row)=>sum+row.quoteVolume,0);
   const tradeCount24h=rows.reduce((sum,row)=>sum+row.tradeCount,0);
@@ -177,19 +177,21 @@ export function buildMarketRankingAtTime({at,universe,marketCandles}){
     const current=rollingTickerAt(candles,at);
     const latest=rollingTickerAt(candles,at-MINUTE);
     const older=rollingTickerAt(candles,at-2*MINUTE);
-    if(!current||!latest||!older)continue;
+    if(!current)continue;
     current.symbol=symbol.symbol;
     tickerRows.push({
       symbol:symbol.symbol,lastPrice:current.lastPrice,quoteVolume:current.quoteVolume24h,
       count:current.tradeCount24h,priceChangePercent:current.priceChange24h,
       highPrice:current.highPrice24h,lowPrice:current.lowPrice24h,closeTime:at-1
     });
-    recentRows[symbol.symbol]={
-      quote_volume_24h:latest.quoteVolume24h,trade_count_24h:latest.tradeCount24h
-    };
-    priorRows[symbol.symbol]={
-      quote_volume_24h:older.quoteVolume24h,trade_count_24h:older.tradeCount24h
-    };
+    if(latest&&older){
+      recentRows[symbol.symbol]={
+        quote_volume_24h:latest.quoteVolume24h,trade_count_24h:latest.tradeCount24h
+      };
+      priorRows[symbol.symbol]={
+        quote_volume_24h:older.quoteVolume24h,trade_count_24h:older.tradeCount24h
+      };
+    }
     metricsReady.push({
       symbol:symbol.symbol,quote_volume_24h:current.quoteVolume24h,
       trade_count_24h:current.tradeCount24h,price:current.lastPrice,
@@ -213,8 +215,7 @@ export function buildMarketRankingAtTime({at,universe,marketCandles}){
   })).filter(x=>x.ticker&&x.activity.score>=3&&
     x.activity.volume_acceleration_ratio>=1.35&&
     x.activity.trade_acceleration_ratio>=1.30);
-  const pinnedCount=discovery.length>SCAN_LIMIT?Math.ceil(SCAN_LIMIT*PINNED_FRACTION):
-    (discovery.length>1?Math.ceil(SCAN_LIMIT*PINNED_FRACTION):0);
+  const pinnedCount=tickerRows.length>SCAN_LIMIT?Math.min(Math.ceil(SCAN_LIMIT*PINNED_FRACTION),discovery.length):0;
   const pinnedSymbols=new Set(discovery.slice(0,pinnedCount).map(x=>x.symbol));
   const lowVolumeCompetitors=activityRows.filter(x=>
     !pinnedSymbols.has(x.symbol)&&
