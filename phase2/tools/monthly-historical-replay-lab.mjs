@@ -318,6 +318,9 @@ async function main(){
       processed_cases:processed,complete_replays:coverageComplete,
       failed_or_skipped_cases:replayFailures,missing_or_failed_case_ids:records.filter(x=>x.status!=='COMPLETE').map(x=>x.case_id),
       independent_control_anchor_cases:records.filter(x=>x.cohort==='CONTROL'&&x.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'&&x.status==='COMPLETE').length,
+      independent_control_symbol_count:new Set(records.filter(x=>x.cohort==='CONTROL'&&
+        x.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'&&x.status==='COMPLETE').map(x=>x.symbol)).size,
+      control_sampling_dependence:'MULTIPLE_NON_OVERLAPPING_RANDOM_TIME_WINDOWS_CLUSTERED_BY_SYMBOL',
       positive_anchor_cases:positiveAnchors,
       positive_anchors_with_candidate_shadow_before_anchor:positiveAnchorsWithCandidate,
       positive_anchors_with_strict_candidate_before_anchor:positiveAnchorsWithStrictCandidate,
