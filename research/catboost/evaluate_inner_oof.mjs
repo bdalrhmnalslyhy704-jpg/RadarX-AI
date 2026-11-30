@@ -33,7 +33,7 @@ const probabilityThresholdForRow=index=>probabilityThresholdIsPerRow
   ?Number(positiveNetReturnProbabilityThresholds[index])
   :Number(positiveNetReturnProbabilityThresholds);
 
-if(input.schema!=='RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V1'||
+if(input.schema!=='RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V2'||
   !Array.isArray(rows)||!rows.length||
   !Array.isArray(logisticProbabilities)||logisticProbabilities.length!==rows.length||
   !Array.isArray(logisticScores)||logisticScores.length!==rows.length||
@@ -327,7 +327,7 @@ const gates={
     bootstrap.execution?.matched_comparator_trade_counts_by_decision_bucket===true
 };
 const report={
-  schema:'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V1',
+  schema:'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V2',
   status:'EVALUATED_DIAGNOSTIC_ONLY',
   evaluation_partition:'INNER_OOF_VALIDATION_ONLY',
   cohort_sha256:input.cohort_sha256,
