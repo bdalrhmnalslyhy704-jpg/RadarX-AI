@@ -138,10 +138,10 @@ test('independent controls reject bStocks tokenized equities even when volume an
     coin('BMNRBUSDT','BMNRB',2_000_000,-35,90),
     coin('HOODBUSDT','HOODB',1_900_000,20,90),
     coin('INTCBUSDT','INTCB',1_800_000,-10,90),
-    coin('TRXUSDT','TRX',1_700_000,50,90),
-    coin('EGLDUSDT','EGLD',1_600_000,-50,90)
+    coin('CRYPTUSDT','CRYPT',1_700_000,50,90),
+    coin('BLOCKUSDT','BLOCK',1_600_000,-50,90)
   ],{targetQuoteVolume:1_800_000,maxControls:100,seed:'BSTOCK-EXCLUSION'});
-  assert.deepEqual(new Set(selected.map(row=>row.symbol)),new Set(['TRXUSDT','EGLDUSDT']));
+  assert.deepEqual(new Set(selected.map(row=>row.symbol)),new Set(['CRYPTUSDT','BLOCKUSDT']));
 });
 
 test('multiple random-time control anchors are deterministic, price-blind and non-overlapping',()=>{
