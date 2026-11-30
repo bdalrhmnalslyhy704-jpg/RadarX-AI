@@ -273,6 +273,8 @@ function markdown(report){
   lines.push('','## Guardrails','','- The selected strong/mid cohorts and control group are not a full unbiased backtest; cohort selection uses the completed 30-day return window.',
     '- Do not reduce anti-chase or data-quality protections just because a coin later advanced.',
     '- Evidence for an improvement requires an increase in alerts before a move on strong and medium cases, alongside bounded false positives on controls and full matured closed-candle outcomes.',
+    '- Screenshot capture timestamps are absent; rolling-window event anchors are research proxies and cannot be claimed to match the screenshots.',
+    '- The MA reclaim comparison is exploratory, selected on a small cohort, and must be independently validated before it changes RadarX or becomes a neural feature.',
     '- No actual signal precision/recall claim is possible unless the full historical detector state and signal-stage/rejection path can be replayed at each historical timestamp.','');
   return lines.join('\n');
 }
