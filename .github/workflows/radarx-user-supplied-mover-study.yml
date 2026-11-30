@@ -5,6 +5,7 @@ on:
     branches:
       - experiment/build224-eul-low-volume-watch-priority-20261130
       - experiment/build224-independent-random-controls-20261130
+      - experiment/build224-radar8-100-controls-lead-window-20261130
     paths:
       - research/experiments/USER_SUPPLIED_MOVER_SCREENSHOTS_20261130.json
       - phase2/tools/monthly-move-forensics.mjs
@@ -141,8 +142,8 @@ jobs:
             --max-trades 1000000 \
             --outcome-horizon-hours 24 \
             --case-timeout-ms 900000 \
-            --max-cases 100 \
-            --max-input-cases 100
+            --max-cases 200 \
+            --max-input-cases 200
 
       - name: Print replay coverage and learning audit
         if: always() && hashFiles('reports/radarx-user-supplied-mover-study/pre-move-replay/monthly-learning-summary.json') != ''
@@ -157,6 +158,7 @@ jobs:
             metrics:report.metrics,
             walk_forward:report.walk_forward,
             candidate_shadow_metrics:report.candidate_shadow_metrics,
+            lead_window_metrics:report.candidate_shadow_metrics?.lead_window_metrics,
             policy:report.policy
           },null,2));
           NODE
@@ -172,7 +174,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Require complete replay coverage and 20 independent random-time controls
+      - name: Require complete replay coverage and 100 independent random-time controls
         if: always()
         run: |
           node --input-type=module <<'NODE'
@@ -181,8 +183,8 @@ jobs:
           const path='reports/radarx-user-supplied-mover-study/pre-move-replay/monthly-learning-summary.json';
           if(!fs.existsSync(path)) throw new Error('MONTHLY_REPLAY_SUMMARY_MISSING');
           const report=JSON.parse(fs.readFileSync(path,'utf8'));
-          const readiness=evaluateHistoricalStudyReadiness(report,{minimumCandidateCases:27,minimumControlCases:20});
+          const readiness=evaluateHistoricalStudyReadiness(report,{minimumCandidateCases:27,minimumControlCases:100});
           console.log(JSON.stringify(readiness,null,2));
-          if((report.coverage?.independent_control_anchor_cases??0)<20) throw new Error('FEWER_THAN_20_INDEPENDENT_RANDOM_TIME_CONTROL_ANCHORS');
+          if((report.coverage?.independent_control_anchor_cases??0)<100) throw new Error('FEWER_THAN_100_INDEPENDENT_RANDOM_TIME_CONTROL_ANCHORS');
           if(!readiness.study_integrity.passed) throw new Error('HISTORICAL_REPLAY_COVERAGE_GATE_FAILED');
           NODE
