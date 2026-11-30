@@ -1017,6 +1017,7 @@ def main():
     all_ranker_pair_scores = []
     all_ranker_execution_scores = []
     all_positive_net_return_probabilities = []
+    all_positive_net_return_logistic_probabilities = []
     all_positive_net_return_probability_thresholds = []
     for fold in folds[:3]:
         validation_rows = fold["validation"]
@@ -1034,8 +1035,10 @@ def main():
             rank_y, rank_scores, ranker_training,
             policy_selection_rows, policy_selection_scores,
             policy_selection_logistic_scores,
-            policy_selection_profitability_probabilities,
-            validation_profitability_probabilities
+            policy_selection_profitability_catboost_probabilities,
+            validation_profitability_catboost_probabilities,
+            policy_selection_profitability_logistic_probabilities,
+            validation_profitability_logistic_probabilities
         ) = fit_catboost_ranker(
             fold["train"], validation_rows
         )
@@ -1055,7 +1058,10 @@ def main():
             "ranker_scores": [float(value) for value in policy_selection_scores],
             "logistic_scores": [float(value) for value in policy_selection_logistic_scores],
             "positive_net_return_probabilities": [
-                float(value) for value in policy_selection_profitability_probabilities
+                float(value) for value in policy_selection_profitability_catboost_probabilities
+            ],
+            "logistic_positive_net_return_probabilities": [
+                float(value) for value in policy_selection_profitability_logistic_probabilities
             ],
             "profitability_probability_threshold_grid": PROFITABILITY_GATE_THRESHOLD_GRID,
             "minimum_eligible_decision_groups": MIN_PROFITABILITY_ELIGIBLE_DECISION_GROUPS,
@@ -1186,7 +1192,10 @@ def main():
         all_ranker_pair_scores.extend(rank_scores.tolist())
         all_ranker_execution_scores.extend(execution_rank_scores.tolist())
         all_positive_net_return_probabilities.extend(
-            validation_profitability_probabilities.tolist()
+            validation_profitability_catboost_probabilities.tolist()
+        )
+        all_positive_net_return_logistic_probabilities.extend(
+            validation_profitability_logistic_probabilities.tolist()
         )
         all_positive_net_return_probability_thresholds.extend(
             [fold_profitability_gate_threshold] * len(validation_rows)
@@ -1199,6 +1208,7 @@ def main():
         zip(all_validation_rows, all_logistic, all_logistic_pair_scores,
             all_ranker_pair_scores, all_ranker_execution_scores,
             all_positive_net_return_probabilities,
+            all_positive_net_return_logistic_probabilities,
             all_positive_net_return_probability_thresholds),
         key=lambda item: (
             int(item[0]["at"]), str(item[0].get("symbol", "")), str(item[0].get("id", ""))
@@ -1210,7 +1220,8 @@ def main():
     oof_ranker_pair_scores = [float(item[3]) for item in ordered]
     oof_ranker_execution_scores = [float(item[4]) for item in ordered]
     oof_positive_net_return_probabilities = [float(item[5]) for item in ordered]
-    oof_positive_net_return_probability_thresholds = [float(item[6]) for item in ordered]
+    oof_positive_net_return_logistic_probabilities = [float(item[6]) for item in ordered]
+    oof_positive_net_return_probability_thresholds = [float(item[7]) for item in ordered]
 
     # Run the exact project-native paper simulator and paired moving-block
     # bootstrap on the chronologically ordered walk-forward OOF windows only.
@@ -1243,6 +1254,7 @@ def main():
         "logistic_rank_scores": oof_logistic_scores,
         "pairlogit_ranker_scores": oof_ranker_execution_scores,
         "positive_net_return_probabilities": oof_positive_net_return_probabilities,
+        "positive_net_return_logistic_probabilities": oof_positive_net_return_logistic_probabilities,
         "positive_net_return_probability_thresholds": oof_positive_net_return_probability_thresholds,
     }
     execution_input_path.write_text(json.dumps(execution_input, separators=(",", ":")) + "\n")
@@ -1272,7 +1284,7 @@ def main():
     }
 
     report = {
-        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_POSITIVE_RETURN_GATE_INNER_ONLY_V6",
+        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_POSITIVE_RETURN_GATE_INNER_ONLY_V7",
         "status": "METRICS_ONLY_NO_PROMOTION",
         "integrity": {
             "dataset_sha256": digest,
@@ -1292,12 +1304,15 @@ def main():
         "comparator_id": "PROJECT_TEMPORAL_LOGISTIC_FULL_BATCH_GD_NESTED_IN_EACH_OUTER_TRAIN_FOLD",
         "profitability_gate_policy": {
             "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V2",
-            "model": "PROJECT_LOGISTIC_FULL_BATCH_GD_NESTED_ON_RANKER_FIT_STAGE",
+            "model": "CATBOOST_CLASSIFIER_LOGLOSS_NESTED_PURGED_ON_RANKER_FIT_STAGE",
+            "logistic_reference": "PROJECT_LOGISTIC_FULL_BATCH_GD_NESTED_ON_RANKER_FIT_STAGE",
             "target": "REALIZED_RETURN_PCT_GT_30_BPS",
             "round_trip_cost_bps": 30,
             "threshold_selection_method": "TRAIN_ONLY_PREDECLARED_GRID_WITH_MINIMUM_ELIGIBLE_DECISION_GROUP_SUPPORT",
             "threshold_grid": PROFITABILITY_GATE_THRESHOLD_GRID,
             "minimum_eligible_decision_groups": MIN_PROFITABILITY_ELIGIBLE_DECISION_GROUPS,
+            "classifier_tuning_grid": POSITIVE_RETURN_CATBOOST_GRID,
+            "classifier_tuning_nested_purged_cv": True,
             "threshold_selected_on_oof": False,
             "fold_specific_thresholds_frozen_before_oof": True,
             "shared_eligibility_applied_to_ranker_and_both_logistic_controls": True,
@@ -1367,7 +1382,7 @@ def main():
             "The CatBoost classifier remains a probability diagnostic; the primary pairwise challenger is a CatBoost Ranker trained with PairLogit.",
             "Ranker training pairs use realized net return after 30 bps, a 0.50 percentage-point gap, and at most four return-extreme pairs per 15-minute decision group.",
             "Ranker tree count is selected by PairLogit early stopping on the latest 20% of each fold's training chronology, with a full UTC-day purge and resolved-label maturity check.",
-            "The independent positive-net-return probability gate predicts realized return above 30 bps; each fold selects the strictest cutoff from a predeclared grid that preserves at least 20 eligible 15-minute decision groups, using predictions only in its training-only policy-selection block, then freezes it before OOF.",
+            "The independent nonlinear positive-net-return CatBoost classifier is tuned by purged temporal CV inside each ranker fit block; each fold selects its strictest probability cutoff from a predeclared grid that preserves at least 20 eligible 15-minute decision groups using the disjoint train-only policy-selection block, then freezes it before OOF. A nested project Logistic head is retained as a classifier reference."
             "The three non-overlapping validation windows are evaluated with the project-native event-driven paper simulator at 30 bps, Top-1 per 15-minute group, and 1,000 paired three-day moving-block bootstrap repetitions.",
             "Both Logistic controls use the exact same positive-net-return eligibility mask as PairLogit: the original-target Logistic ranker and the standalone positive-net-return Logistic probability ranker. Each is matched to the PairLogit selected count in every 15-minute decision bucket.",
             "The PairLogit challenger must show positive paired PnL improvement over both Logistic controls; an advantage over only the ungated baseline is not sufficient.",
