@@ -225,10 +225,10 @@ async function main(){
       ...watchInput,liquidity_quality:65
     }],{minScore:40});
     const sample=summarizeContext(ticker,pre,bottom,at,activity);
-    sample.historical_orderbook:'UNAVAILABLE';
-    sample.strict_watch_with_unknown_book:strictWatch.length>0;
-    sample.counterfactual_watch_if_book_quality_ge_65:counterfactual.length>0;
-    sample.counterfactual_watch_reasons:counterfactual[0]?.watch_reason_codes??[];
+    sample.historical_orderbook='UNAVAILABLE';
+    sample.strict_watch_with_unknown_book=strictWatch.length>0;
+    sample.counterfactual_watch_if_book_quality_ge_65=counterfactual.length>0;
+    sample.counterfactual_watch_reasons=counterfactual[0]?.watch_reason_codes??[];
     fifteenSamples.push(sample);
     if(counterfactual.length&&!firstCounterfactualWatch)firstCounterfactualWatch=sample;
     if(strictWatch.length&&!firstStrictWatch)firstStrictWatch=sample;
