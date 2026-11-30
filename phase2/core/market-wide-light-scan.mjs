@@ -27,12 +27,15 @@ const NON_DIRECTIONAL_BASE_ASSETS = new Set([
   // Wrapped majors and tokenized equities remain in market coverage, but do not
   // consume scarce crypto-altcoin slots in the directional-only scanners.
   'WBTC','WBETH','AAPLB','AMZNB','COINB','CRCLB','GOOGLB','MSTRB','MSFTB','NVDAB','QQQB','SOXLB','SPXLB','TSLAB',
+  // Additional bStocks/ETFs found in the independent control audit; not crypto pairs.
+  'BMNRB','HOODB','INTWB','MRVLB','SHAZB','LITEB','TQQQB','INTCB','DRAMB','SNXXB','SNDKB','NBISB','KORUB','SKHYB',
   // Additional Binance bStocks pairs; tokenized securities/ETFs are not crypto altcoins.
   'APPB','BSPB','GEVB','SKDDB','SKUUB','SOXSB','SQQQB','UVXYB'
 ]);
 const TOKENIZED_SECURITY_BASE_ASSETS = new Set([
   'AAPLB','AMZNB','COINB','CRCLB','GOOGLB','MSTRB','MSFTB','NVDAB','QQQB',
-  'SOXLB','SPXLB','TSLAB','APPB','BSPB','GEVB','SKDDB','SKUUB','SOXSB','SQQQB','UVXYB'
+  'SOXLB','SPXLB','TSLAB','APPB','BSPB','GEVB','SKDDB','SKUUB','SOXSB','SQQQB','UVXYB',
+  'BMNRB','HOODB','INTWB','MRVLB','SHAZB','LITEB','TQQQB','INTCB','DRAMB','SNXXB','SNDKB','NBISB','KORUB','SKHYB'
 ]);
 
 export function isDirectionalCandidateSymbol(value) {
