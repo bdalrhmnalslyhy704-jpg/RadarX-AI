@@ -139,7 +139,7 @@ function summarizeWindow(rows,baseline,at){
     taker_buy_share:rnd(q>0?buy/q:null,4),mean_close_location:rnd(avg(locs)),green_candle_pct:rnd(100*a.filter(c=>c.close>c.open).length/a.length,2),
     range_vs_baseline:rnd(ratio(med(ranges),br)),phase_return_pct:rnd(pct(a.at(-1).close,a[0].open))};
 }
-function forensics(raw,at,symbol,hourlyRows=[]){
+function forensics(raw,at,symbol,hourlyRows=[],fourHourRows=[]){
   const a=klines(raw,M5),base=a.filter(c=>c.openTime>=at-48*HOUR&&c.closeTime<at-24*HOUR),wins={};
   // Match the live Radar 8 transition lane: last 12 closed 5m bars vs preceding 36.
   const beforeAnchor=a.filter(c=>c.openTime<at&&c.closeTime<at);
@@ -186,7 +186,7 @@ function forensics(raw,at,symbol,hourlyRows=[]){
   const next=(rows,field,fn)=>rows.length&&start>0?rnd(fn(rows.map(c=>c[field]))/start-1)*100:null;
   const baseQuote=med(base.map(c=>c.quoteVolume)),baseTrades=med(base.map(c=>c.trades));
   return {symbol,anchor_time:time(at),
-    moving_average_audit:buildPreEventMovingAverageAudit({fiveMinuteCandles:a,hourlyCandles:hourlyRows,eventAt:at,leadMinutes:[240,60,30,15,5]}),
+    moving_average_audit:buildPreEventMovingAverageAudit({fiveMinuteCandles:a,hourlyCandles:hourlyRows,fourHourCandles:fourHourRows,eventAt:at,leadMinutes:[240,60,30,15,5]}),
     anchor_candle:bar?{open:bar.open,high:bar.high,low:bar.low,close:bar.close,return_pct:rnd(pct(bar.close,bar.open)),
       volume_vs_baseline:rnd(ratio(bar.quoteVolume,baseQuote)),trades_vs_baseline:rnd(ratio(bar.trades,baseTrades)),taker_buy_share:rnd(taker(bar),4),close_location:rnd(loc(bar)),range_pct:rnd(rangePct(bar),4)}:null,
     baseline_24h:{bars:base.length,median_quote_volume_5m:rnd(baseQuote),median_trades_5m:rnd(baseTrades),median_range_pct:rnd(med(base.map(rangePct).filter(Number.isFinite)),4),
@@ -328,8 +328,14 @@ async function main(){
     const hourly=await getJson('/api/v3/klines',{symbol:coin.symbol,interval:'1h',startTime:start-DAY,endTime:END,limit:800});
     const anchor=findAnchor(hourly);
     if(!anchor.rows.length)throw new Error('NO_CLOSED_HOURLY_CANDLES');
-    const five=await getJson('/api/v3/klines',{symbol:coin.symbol,interval:'5m',startTime:Math.max(start-2*DAY,anchor.at-48*HOUR),endTime:Math.min(END,anchor.at+DAY+M5),limit:1000});
-    return {anchorMarker:anchor.marker,anchorDiagnostics:{rise_pct:rnd(anchor.rise),follow_through_pct:rnd(anchor.follow)},forensics:forensics(five,anchor.at,coin.symbol,anchor.rows)};
+    const [five,hourlyWarmup,fourHourWarmup]=await Promise.all([
+      getJson('/api/v3/klines',{symbol:coin.symbol,interval:'5m',startTime:Math.max(start-2*DAY,anchor.at-48*HOUR),endTime:Math.min(END,anchor.at+DAY+M5),limit:1000}),
+      getJson('/api/v3/klines',{symbol:coin.symbol,interval:'1h',startTime:anchor.at-130*HOUR,endTime:anchor.at-1,limit:140}),
+      getJson('/api/v3/klines',{symbol:coin.symbol,interval:'4h',startTime:anchor.at-120*4*HOUR,endTime:anchor.at-1,limit:125})
+    ]);
+    const hourlyMA=klines(hourlyWarmup,HOUR),fourHourMA=klines(fourHourWarmup,4*HOUR);
+    return {anchorMarker:anchor.marker,anchorDiagnostics:{rise_pct:rnd(anchor.rise),follow_through_pct:rnd(anchor.follow)},
+      forensics:forensics(five,anchor.at,coin.symbol,hourlyMA,fourHourMA)};
   });
   const cases=selected.map((coin,i)=>({symbol:coin.symbol,baseAsset:coin.baseAsset,cohort:coin.cohort,monthlyReturnPct:rnd(coin.monthlyReturnPct),
     quoteVolume24h:rnd(coin.quoteVolume24h,0),trades24h:coin.trades24h,monthStart:time(coin.monthStart),monthEnd:time(coin.monthEnd),
