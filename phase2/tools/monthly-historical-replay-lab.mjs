@@ -250,7 +250,7 @@ async function main(){
     await writeFile(replayPath,JSON.stringify(report,null,2)+'\n',{encoding:'utf8'});
     reports.push(report);
     if(eventPositive)positiveAnchors++;
-    if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.detected_before_anchor)positiveAnchorsWithCandidate++;
+    if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.candidate_detected_before_anchor)positiveAnchorsWithCandidate++;
     if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.accepted_before_anchor)positiveAnchorsAccepted++;
     process.stdout.write('[MONTHLY_REPLAY] '+(index+1)+'/'+allCases.length+' '+cohort+' '+symbol+
       ' '+baseRecord.status+' steps='+(report.results?.[0]?.summary?.replay_steps??0)+'\n');
