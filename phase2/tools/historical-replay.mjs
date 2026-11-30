@@ -395,6 +395,9 @@ export function historicalProfileRequirements(profile, config = CONFIG) {
   }
   return {base, frames, externalEvidence, unavailableEvidence, tradeHistoryRequired};
 }
+export function shouldFetchHistoricalAggTrades(profile,config=CONFIG){
+  return historicalProfileRequirements(profile,config).tradeHistoryRequired===true;
+}
 export function assessHistoricalFrameFetchCoverage(profile, timeframeCoverage = {}, config = CONFIG) {
   const requirements = historicalProfileRequirements(profile, config);
   const frames = requirements.frames;
@@ -687,8 +690,7 @@ async function main() {
     }
     let tradeFetch;
     let archiveAttempt = null;
-    const replayRequirements=historicalProfileRequirements(detectorProfile,config);
-    if(replayRequirements.tradeHistoryRequired!==true){
+    if(!shouldFetchHistoricalAggTrades(detectorProfile,config)){
       // Radar 8 is defined as a closed-candle profile. Do not spend time and API
       // quota downloading aggTrades that are neither required nor used by its
       // candle/micro fingerprint decision. Keep exact trade timestamps unavailable.
