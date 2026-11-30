@@ -360,6 +360,36 @@ async function main(){
   const sets=pickCohorts(coins), selected=[];
   for(const cohort of Object.keys(sets))for(const coin of sets[cohort])selected.push({...coin,cohort});
   console.log('[FORENSICS] completed daily histories '+coins.length+'; selected '+JSON.stringify(Object.fromEntries(Object.keys(sets).map(key=>[key,sets[key].length])))+'.');
+  const screenshotMatchStart=END-SCREENSHOT_MATCH_DAYS*DAY;
+  const screenshotMatchSymbols=[...REQUESTED_SYMBOLS];
+  const screenshotHistoryRows=await mapLimit(screenshotMatchSymbols,3,async symbol=>
+    fetchClosedKlineHistory(symbol,screenshotMatchStart,END-1));
+  const screenshotHistoryBySymbol=new Map(screenshotMatchSymbols.map((symbol,index)=>[symbol,screenshotHistoryRows[index]]));
+  const screenshotMatches=sourceCaptures.filter(row=>row.asset_class==='CRYPTO_SPOT_CANDIDATE'&&
+    /^[A-Z0-9]{2,16}USDT$/.test(String(row.pair||''))).map(capture=>{
+      const symbol=String(capture.pair).toUpperCase(),history=screenshotHistoryBySymbol.get(symbol);
+      if(!history||history.error)return {source_row:capture.source_row,symbol,status:'HISTORY_FETCH_FAILED',error:history?.error||'NO_MATCH_HISTORY'};
+      const match=matchUserScreenshotCapture(capture,history.candles,{topMatches:5,maxScore:2.5});
+      return {...match,status:match.high_confidence_match?'HIGH_CONFIDENCE_MATCH':match.best_match?'MATCH':'NO_CONFIDENT_MATCH'};
+    });
+  const screenshotMatchSummary={
+    source_capture_timestamp_known:Boolean(sourceManifest?.source_capture_timestamp),
+    lookback_days:SCREENSHOT_MATCH_DAYS,window_start_utc:time(screenshotMatchStart),window_end_utc:time(END),
+    source_crypto_capture_rows:screenshotMatches.length,
+    history_symbols_attempted:screenshotHistoryRows.length,
+    history_symbols_complete:screenshotHistoryRows.filter(row=>row?.complete===true).length,
+    history_failures:screenshotHistoryRows.filter(row=>row?.error).map(row=>({symbol:row.symbol,error:row.error})),
+    high_confidence_matches:screenshotMatches.filter(row=>row.status==='HIGH_CONFIDENCE_MATCH').length,
+    matches_within_tolerance:screenshotMatches.filter(row=>row.status==='MATCH'||row.status==='HIGH_CONFIDENCE_MATCH').length,
+    no_confident_match:screenshotMatches.filter(row=>row.status==='NO_CONFIDENT_MATCH').length,
+    history_fetch_failed:screenshotMatches.filter(row=>row.status==='HISTORY_FETCH_FAILED').length,
+    policy:SCREENSHOT_MATCH_POLICY,
+    note:'A matched close time is a hypothesis only. It is not a verified screenshot timestamp, event label, or training row.'
+  };
+  console.log('[SCREENSHOT_MATCH] '+JSON.stringify({lookback_days:SCREENSHOT_MATCH_DAYS,rows:screenshotMatches.length,
+    high_confidence_matches:screenshotMatchSummary.high_confidence_matches,
+    matches_within_tolerance:screenshotMatchSummary.matches_within_tolerance,
+    history_failures:screenshotMatchSummary.history_fetch_failed}));
   const rawCases=await mapLimit(selected,3,async coin=>{
     const hourly=await getJson('/api/v3/klines',{symbol:coin.symbol,interval:'1h',startTime:start-DAY,endTime:END,limit:800});
     const anchor=findAnchor(hourly);
@@ -405,6 +435,8 @@ async function main(){
       case_errors:cases.filter(x=>x.error).map(x=>({symbol:x.symbol,cohort:x.cohort,error:x.error}))},
     top_20:coins.slice(0,20).map(x=>({symbol:x.symbol,return_pct:rnd(x.monthlyReturnPct,2),quote_volume_24h:x.quoteVolume24h,trades_24h:x.trades24h})),
     cohort_summary:Object.keys(sets).map(c=>aggregate(cases,c)),
+    screenshot_time_alignment:screenshotMatchSummary,
+    screenshot_capture_matches:screenshotMatches,
     moving_average_pattern_audit:buildPreEventMovingAveragePatternAudit(cases),
     source_alignment:{screenshot_capture_time_known:Boolean(sourceManifest?.source_capture_timestamp),
       event_anchors_reconstructed_from:'rolling 30-day Binance Spot history independent of screenshot capture time',
