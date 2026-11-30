@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {isTokenizedSecurityCandidateSymbol} from '../core/market-wide-light-scan.mjs';
 import {buildPreEventMovingAverageAudit,buildPreEventMovingAveragePatternAudit} from '../core/pre-event-moving-average-audit.mjs';
-import {isDirectionalResearchBaseAsset,selectMatchedResearchControls,RESEARCH_CONTROL_POLICY,selectIndependentResearchControls,selectDeterministicRandomControlAnchor,INDEPENDENT_RESEARCH_CONTROL_POLICY} from '../core/source-mover-research-universe.mjs';
+import {isDirectionalResearchBaseAsset,selectMatchedResearchControls,RESEARCH_CONTROL_POLICY,selectIndependentResearchControls,selectDeterministicRandomControlAnchors,INDEPENDENT_RESEARCH_CONTROL_POLICY} from '../core/source-mover-research-universe.mjs';
 import {matchUserScreenshotCapture,SCREENSHOT_MATCH_POLICY} from '../core/screenshot-snapshot-matcher.mjs';
 
 const HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
@@ -398,29 +398,44 @@ async function main(){
   const rawCases=await mapLimit(selected,3,async coin=>{
     const hourly=await getJson('/api/v3/klines',{symbol:coin.symbol,interval:'1h',startTime:start-DAY,endTime:END,limit:800});
     const hourlyRows=klines(hourly,HOUR);
-    const anchor=coin.cohort==='CONTROL'
-      ?selectDeterministicRandomControlAnchor(hourlyRows,{symbol:coin.symbol,seed:CONTROL_ANCHOR_SEED,lookbackBars:24,forwardBars:24})
-      :{...findAnchor(hourly),anchorSelectionType:'EX_POST_FIRST_CONFIRMED_EVENT'};
-    if(!anchor.rows?.length||!Number.isFinite(Number(anchor.at)))throw new Error(anchor.error||'NO_VALID_CLOSED_HOURLY_ANCHOR');
-    const [five,hourlyWarmup,fourHourWarmup]=await Promise.all([
-      getJson('/api/v3/klines',{symbol:coin.symbol,interval:'5m',startTime:Math.max(start-2*DAY,anchor.at-48*HOUR),endTime:Math.min(END,anchor.at+DAY+M5),limit:1000}),
-      getJson('/api/v3/klines',{symbol:coin.symbol,interval:'1h',startTime:anchor.at-130*HOUR,endTime:anchor.at-1,limit:140}),
-      getJson('/api/v3/klines',{symbol:coin.symbol,interval:'4h',startTime:anchor.at-120*4*HOUR,endTime:anchor.at-1,limit:125})
-    ]);
-    const hourlyMA=klines(hourlyWarmup,HOUR),fourHourMA=klines(fourHourWarmup,4*HOUR);
-    return {anchorMarker:anchor.marker,anchorSelectionType:anchor.anchorSelectionType||'EX_POST_FIRST_CONFIRMED_EVENT',
-      anchorDiagnostics:{rise_pct:rnd(anchor.rise),follow_through_pct:rnd(anchor.follow),...(anchor.diagnostics||{})},
-      forensics:forensics(five,anchor.at,coin.symbol,hourlyMA,fourHourMA)};
+    const anchors=coin.cohort==='CONTROL'
+      ?selectDeterministicRandomControlAnchors(hourlyRows,{
+        symbol:coin.symbol,seed:CONTROL_ANCHOR_SEED,lookbackBars:24,forwardBars:24,
+        maxAnchors:INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_control_symbol
+      })
+      :[{...findAnchor(hourlyRows),anchorSelectionType:'EX_POST_FIRST_CONFIRMED_EVENT'}];
+    if(!anchors.length)throw new Error('NO_VALID_CLOSED_HOURLY_CONTROL_ANCHORS:'+coin.symbol);
+    const result=[];
+    for(const anchor of anchors){
+      if(!Number.isFinite(Number(anchor.at)))throw new Error(anchor.error||'NO_VALID_CLOSED_HOURLY_ANCHOR');
+      const [five,hourlyWarmup,fourHourWarmup]=await Promise.all([
+        getJson('/api/v3/klines',{symbol:coin.symbol,interval:'5m',startTime:Math.max(start-2*DAY,anchor.at-48*HOUR),endTime:Math.min(END,anchor.at+DAY+M5),limit:1000}),
+        getJson('/api/v3/klines',{symbol:coin.symbol,interval:'1h',startTime:anchor.at-130*HOUR,endTime:anchor.at-1,limit:140}),
+        getJson('/api/v3/klines',{symbol:coin.symbol,interval:'4h',startTime:anchor.at-120*4*HOUR,endTime:anchor.at-1,limit:125})
+      ]);
+      const hourlyMA=klines(hourlyWarmup,HOUR),fourHourMA=klines(fourHourWarmup,4*HOUR);
+      result.push({
+        anchorMarker:anchor.marker,
+        anchorSelectionType:anchor.anchorSelectionType||'EX_POST_FIRST_CONFIRMED_EVENT',
+        anchorAt:Number(anchor.at),
+        anchorDiagnostics:{rise_pct:rnd(anchor.rise),follow_through_pct:rnd(anchor.follow),...(anchor.diagnostics||{})},
+        forensics:forensics(five,anchor.at,coin.symbol,hourlyMA,fourHourMA)
+      });
+    }
+    return result;
   });
-  const cases=selected.map((coin,i)=>({symbol:coin.symbol,baseAsset:coin.baseAsset,cohort:coin.cohort,monthlyReturnPct:rnd(coin.monthlyReturnPct),
+  const cases=selected.flatMap((coin,i)=>(rawCases[i]||[]).map((rawCase,anchorIndex)=>({
+    symbol:coin.symbol,baseAsset:coin.baseAsset,cohort:coin.cohort,monthlyReturnPct:rnd(coin.monthlyReturnPct),
     quoteVolume24h:rnd(coin.quoteVolume24h,0),trades24h:coin.trades24h,monthStart:time(coin.monthStart),monthEnd:time(coin.monthEnd),
     source_screenshot_captures:sourceCapturesBySymbol.get(coin.symbol)||[],
-    anchorMarker:rawCases[i]?.anchorMarker||'FAILED',anchorSelectionType:rawCases[i]?.anchorSelectionType||'UNKNOWN',
-    anchorDiagnostics:rawCases[i]?.anchorDiagnostics||null,forensics:rawCases[i]?.forensics||null,error:rawCases[i]?.error||null}));
+    anchorMarker:rawCase?.anchorMarker||'FAILED',anchorSelectionType:rawCase?.anchorSelectionType||'UNKNOWN',
+    anchorAt:rawCase?.anchorAt??null,control_anchor_ordinal:coin.cohort==='CONTROL'?anchorIndex+1:null,
+    anchorDiagnostics:rawCase?.anchorDiagnostics||null,forensics:rawCase?.forensics||null,error:rawCase?.error||null
+  })));
   const report={schema_version:'radarx.monthly-move-forensics.v1',build:'Build 224',generated_at_utc:time(Date.now()),
     window:{days:DAYS,start_utc:time(start),end_utc:time(END),closed_daily_return:'last 31 completed daily candles: 30 close-to-close days'},
     policy:{quote:'USDT',minimum_24h_quote_volume_usdt:MIN_QV,paper_trading:true,real_order_execution:false,confidence_score:'UNKNOWN',
-      research_controls:'independent directional crypto Spot USDT controls selected by quote-volume matching and 45 closed daily bars only; monthly returns do not filter controls; a deterministic hash selects each control timestamp before its future 24h event label is evaluated',
+      research_controls:'directional crypto Spot USDT controls selected by quote-volume matching, 45 closed daily bars and explicit bStocks exclusion; monthly returns do not filter controls; five deterministic, non-overlapping hourly windows per control symbol are selected without OHLC inputs, then labeled from each subsequent 24h outcome; repeated windows are clustered by symbol',
       market_data:'BINANCE_SPOT_PUBLIC_READ_ONLY',historical_order_book_depth:'UNAVAILABLE_FROM_STANDARD_KLINES',taker_buy_ratio:'aggressor-flow proxy only',
       source_candidates_are_not_training_labels:true,below_floor_candidate_mode:REQUESTED_SYMBOLS.size>0,entry_eligible:false},
     source_manifest:sourceManifest?{schema_version:sourceManifest.schema_version,source_file:sourceManifest.source_file,
@@ -437,7 +452,9 @@ async function main(){
       requested_candidate_symbols_missing:[...REQUESTED_SYMBOLS].filter(symbol=>!coins.some(x=>x.symbol===symbol)),
       requested_candidate_symbols_not_currently_listed:requestedNotCurrentlyListed,
       detailed_user_candidates:sets.USER_SCREENSHOT_CANDIDATE?.length||0,detailed_strong:sets.STRONG?.length||0,
-      detailed_medium:sets.MEDIUM?.length||0,detailed_controls:sets.CONTROL?.length||0,
+      detailed_medium:sets.MEDIUM?.length||0,detailed_control_symbols:sets.CONTROL?.length||0,
+      detailed_controls:cases.filter(x=>x.cohort==='CONTROL').length,
+      control_anchor_count_per_symbol:INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_control_symbol||1,
       matched_control_policy:REQUESTED_SYMBOLS.size?INDEPENDENT_RESEARCH_CONTROL_POLICY:RESEARCH_CONTROL_POLICY,
       control_anchor_seed:CONTROL_ANCHOR_SEED,
       matched_controls_with_minimum_age:sets.CONTROL?.filter(x=>x.dailyCandlesAvailable>=(REQUESTED_SYMBOLS.size?INDEPENDENT_RESEARCH_CONTROL_POLICY.min_daily_history_candles:RESEARCH_CONTROL_POLICY.min_daily_history_candles)).length||0},
@@ -451,7 +468,9 @@ async function main(){
     moving_average_pattern_audit:buildPreEventMovingAveragePatternAudit(cases),
     source_alignment:{screenshot_capture_time_known:Boolean(sourceManifest?.source_capture_timestamp),
       control_selection_uses_realized_monthly_return:false,control_anchor_timestamp_price_independent:true,
-      control_anchor_method:'DETERMINISTIC_HASHED_RANDOM_HOURLY_TIMESTAMP',
+      control_anchor_method:'DETERMINISTIC_HASHED_RANDOM_NON_OVERLAPPING_HOURLY_WINDOWS',
+      control_anchor_windows_per_symbol:INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_control_symbol||1,
+      repeated_control_windows_are_clustered_by_symbol:true,
       event_anchors_reconstructed_from:'rolling 30-day Binance Spot history independent of screenshot capture time',
       screenshot_price_and_24h_change_used_as_training_labels:false,matching_screenshot_to_historical_anchor_proven:false},cases};
   await fs.mkdir(path.dirname(path.resolve(JSON_OUT)),{recursive:true});
