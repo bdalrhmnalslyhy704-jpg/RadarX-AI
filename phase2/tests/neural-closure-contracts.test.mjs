@@ -80,7 +80,7 @@ test('train-only profitability cutoff chooses strictest grid value with 20 eligi
     ...Array(5).fill(0.20)
   ];
   const input={
-    schema:'RADARX_BUILD224_RANKER_TRAIN_ONLY_POLICY_SELECTION_V2',
+    schema:'RADARX_BUILD224_RANKER_TRAIN_ONLY_POLICY_SELECTION_V3',
     fold:2,
     rows,
     ranker_scores:rows.map((_,index)=>0.5+index/100),
@@ -1589,7 +1589,7 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
   const logisticScores=rows.map(row=>row.target===1?-1:1);
   const logisticProbabilities=rows.map(row=>row.target===1?0.7:0.3);
   const input={
-    schema:'RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V2',
+    schema:'RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V3',
     cohort_sha256:'f'.repeat(64),
     fold_ids:[1,2,3],
     rows,
@@ -1613,7 +1613,7 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     });
     assert.equal(run.status,0,run.stderr||run.stdout);
     const report=JSON.parse(readFileSync(outputPath,'utf8'));
-    assert.equal(report.schema,'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V2');
+    assert.equal(report.schema,'RADARX_BUILD224_PAIRLOGIT_INNER_OOF_EXECUTION_AND_BOOTSTRAP_V4');
     assert.equal(report.bootstrap_status,'AVAILABLE');
     assert.equal(report.bootstrap.sampling.repetitions,100);
     assert.equal(report.bootstrap.sampling.block_length_days,3);
