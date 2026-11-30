@@ -398,13 +398,14 @@ async function main(){
   const rawCases=await mapLimit(selected,3,async coin=>{
     const hourly=await getJson('/api/v3/klines',{symbol:coin.symbol,interval:'1h',startTime:start-DAY,endTime:END,limit:800});
     const hourlyRows=klines(hourly,HOUR);
-    const anchors=coin.cohort==='CONTROL'
-      ?selectDeterministicRandomControlAnchors(hourlyRows,{
-        symbol:coin.symbol,seed:CONTROL_ANCHOR_SEED,lookbackBars:24,forwardBars:24,
-        maxAnchors:INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_control_symbol
-      })
-      :[{...findAnchor(hourlyRows),anchorSelectionType:'EX_POST_FIRST_CONFIRMED_EVENT'}];
-    if(!anchors.length)throw new Error('NO_VALID_CLOSED_HOURLY_CONTROL_ANCHORS:'+coin.symbol);
+    // Both screenshot-selected symbols and matched controls use the same outcome-blind
+    // timestamp sampler. Screenshot membership identifies a symbol cohort only; it is
+    // never used to declare a positive event or to choose an anchor around a price move.
+    const anchors=selectDeterministicRandomControlAnchors(hourlyRows,{
+      symbol:coin.symbol,seed:CONTROL_ANCHOR_SEED,lookbackBars:24,forwardBars:24,
+      maxAnchors:INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_symbol
+    });
+    if(!anchors.length)throw new Error('NO_VALID_RANDOM_TIME_HOURLY_ANCHORS:'+coin.symbol);
     const result=[];
     for(const anchor of anchors){
       if(!Number.isFinite(Number(anchor.at)))throw new Error(anchor.error||'NO_VALID_CLOSED_HOURLY_ANCHOR');
@@ -452,7 +453,9 @@ async function main(){
       requested_candidate_symbols_missing:[...REQUESTED_SYMBOLS].filter(symbol=>!coins.some(x=>x.symbol===symbol)),
       requested_candidate_symbols_not_currently_listed:requestedNotCurrentlyListed,
       detailed_user_candidates:sets.USER_SCREENSHOT_CANDIDATE?.length||0,detailed_strong:sets.STRONG?.length||0,
-      detailed_medium:sets.MEDIUM?.length||0,detailed_control_symbols:sets.CONTROL?.length||0,
+      detailed_medium:sets.MEDIUM?.length||0,detailed_user_candidate_windows:cases.filter(x=>x.cohort==='USER_SCREENSHOT_CANDIDATE').length,
+      detailed_control_symbols:sets.CONTROL?.length||0,
+      detailed_control_windows:cases.filter(x=>x.cohort==='CONTROL').length,
       detailed_controls:cases.filter(x=>x.cohort==='CONTROL').length,
       control_anchor_count_per_symbol:INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_control_symbol||1,
       matched_control_policy:REQUESTED_SYMBOLS.size?INDEPENDENT_RESEARCH_CONTROL_POLICY:RESEARCH_CONTROL_POLICY,
@@ -469,6 +472,8 @@ async function main(){
     source_alignment:{screenshot_capture_time_known:Boolean(sourceManifest?.source_capture_timestamp),
       control_selection_uses_realized_monthly_return:false,control_anchor_timestamp_price_independent:true,
       control_anchor_method:'DETERMINISTIC_HASHED_RANDOM_NON_OVERLAPPING_HOURLY_WINDOWS',
+      all_symbol_cohorts_use_outcome_blind_random_anchors:true,
+      random_time_anchor_windows_per_symbol:INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_symbol||1,
       control_anchor_windows_per_symbol:INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_control_symbol||1,
       repeated_control_windows_are_clustered_by_symbol:true,
       event_anchors_reconstructed_from:'rolling 30-day Binance Spot history independent of screenshot capture time',
