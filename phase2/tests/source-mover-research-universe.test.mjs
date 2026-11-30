@@ -180,7 +180,8 @@ test('multiple control anchors do not bridge an hourly data gap',()=>{
   assert.ok(selected.length>=4);
   for(const anchor of selected){
     assert.equal(anchor.diagnostics.contiguous_window_verified,true);
-    for(let i=anchor.index-24+1;i<=anchor.index+24;i++)
-      assert.equal(candles.find(row=>row.openTime===i*60*60_000)?.openTime,i*60*60_000);
+    const selectedOpenTime=anchor.diagnostics.selected_open_time;
+    for(let at=selectedOpenTime-24*60*60_000;at<=selectedOpenTime+24*60*60_000;at+=60*60_000)
+      assert.ok(candles.some(row=>row.openTime===at),'missing hourly candle at '+at);
   }
 });
