@@ -52,6 +52,26 @@ test('positive net return gate masks ineligible candidates before cross-sectiona
   ),/POSITIVE_NET_RETURN_GATE_INPUT_INVALID/);
 });
 
+test('positive net return gate applies frozen per-row training-only cutoffs',()=>{
+  const scores=[1.2,0.8,-0.4,2.1];
+  const probabilities=[0.35,0.39,0.41,0.48];
+  const thresholds=[0.30,0.40,0.35,0.50];
+  const gate=maskRankingScoresByPositiveNetReturnProbability(
+    scores,probabilities,thresholds
+  );
+  assert.equal(gate.threshold_mode,'PER_ROW_FROZEN_TRAIN_ONLY_CUTOFF');
+  assert.equal(gate.minimum_probability,null);
+  assert.equal(gate.minimum_probability_min,0.30);
+  assert.equal(gate.minimum_probability_max,0.50);
+  assert.deepEqual(gate.unique_minimum_probabilities,[0.30,0.35,0.40,0.50]);
+  assert.equal(gate.eligible_rows,2);
+  assert.equal(gate.ineligible_rows,2);
+  assert.deepEqual(gate.scores,[1.2,INELIGIBLE_RANK_SCORE,-0.4,INELIGIBLE_RANK_SCORE]);
+  assert.throws(()=>maskRankingScoresByPositiveNetReturnProbability(
+    [1,2],[0.4,0.6],[0.3]
+  ),/POSITIVE_NET_RETURN_GATE_INPUT_INVALID/);
+});
+
 test('holdout opening protocol fails closed unless all fourteen research checks are explicitly true',()=>{
   const locked=evaluateNeuralClosureHoldoutOpeningProtocol({});
   assert.equal(locked.schema,'RADARX_NEURAL_CLOSURE_HOLDOUT_OPENING_PROTOCOL_V1');
@@ -1529,6 +1549,7 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     logistic_rank_scores:logisticScores,
     pairlogit_ranker_scores:rankerScores,
     positive_net_return_probabilities:logisticProbabilities,
+    positive_net_return_probability_thresholds:Array(rows.length).fill(0.5),
     bootstrap_repetitions:100
   };
   const directory=mkdtempSync(join(tmpdir(),'radarx-inner-oof-eval-'));
@@ -1550,7 +1571,13 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
     assert.equal(report.bootstrap.sampling.block_length_days,3);
     assert.equal(report.policy.strict_frozen_score_floor,0);
     assert.equal(report.policy.fold_specific_train_only_thresholds,true);
-    assert.equal(report.policy.positive_net_return_gate.minimum_probability,0.5);
+    assert.equal(report.policy.positive_net_return_gate.minimum_probability,null);
+    assert.equal(report.policy.positive_net_return_gate.minimum_probability_min,0.5);
+    assert.equal(report.policy.positive_net_return_gate.minimum_probability_max,0.5);
+    assert.equal(
+      report.policy.positive_net_return_gate.threshold_mode,
+      'PER_ROW_FROZEN_TRAIN_ONLY_CUTOFF'
+    );
     assert.equal(report.policy.positive_net_return_gate.applied_before_top1,true);
     assert.equal(
       report.policy.both_logistic_controls_use_identical_positive_net_return_eligibility,
@@ -1588,7 +1615,7 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
       report.ranker_metrics.trade_count
     );
     assert.equal(
-      report.profitability_logistic_matched_eligibility.all_selected_meet_fixed_probability_gate,
+      report.profitability_logistic_matched_eligibility.all_selected_meet_frozen_probability_gate,
       true
     );
     assert.equal(
