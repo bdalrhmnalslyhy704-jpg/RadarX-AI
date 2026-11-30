@@ -537,6 +537,27 @@ export function runHistoricalReplay({
       strict_candidate_duplicate_observation:strictCandidateDuplicateObservation,
       strict_candidate_mode:String(raw?.strict_candidate_mode??'NONE'),
       strict_candidate_gate_reasons:Array.isArray(raw?.strict_candidate_gate?.reason_codes)?raw.strict_candidate_gate.reason_codes.slice(0,12):[],
+      // Preserve only bounded, decision-time gate diagnostics so candidate
+      // false positives can be audited without reopening raw evaluator objects.
+      strict_candidate_gate:raw?.strict_candidate_gate&&typeof raw.strict_candidate_gate==='object'?{
+        eligible:raw.strict_candidate_gate.eligible===true,
+        quote_volume_24h:finite(raw.strict_candidate_gate.quote_volume_24h),
+        minimum_quote_volume_24h:finite(raw.strict_candidate_gate.minimum_quote_volume_24h),
+        quote_volume_eligible:typeof raw.strict_candidate_gate.quote_volume_eligible==='boolean'
+          ?raw.strict_candidate_gate.quote_volume_eligible:null,
+        radar_alert_and_micro_gate_eligible:typeof raw.strict_candidate_gate.radar_alert_and_micro_gate_eligible==='boolean'
+          ?raw.strict_candidate_gate.radar_alert_and_micro_gate_eligible:null,
+        micro_fingerprint_eligible:typeof raw.strict_candidate_gate.micro_fingerprint_eligible==='boolean'
+          ?raw.strict_candidate_gate.micro_fingerprint_eligible:null,
+        micro_fingerprint_score:finite(raw.strict_candidate_gate.micro_fingerprint_score),
+        deep_score:finite(raw.strict_candidate_gate.deep_score),
+        final_score:finite(raw.strict_candidate_gate.final_score),
+        final_band:raw.strict_candidate_gate.final_band==null?null:String(raw.strict_candidate_gate.final_band).slice(0,80),
+        micro_confirmation_count:finite(raw.strict_candidate_gate.micro_confirmation_count),
+        micro_stage:raw.strict_candidate_gate.micro_stage==null?null:String(raw.strict_candidate_gate.micro_stage).slice(0,80),
+        reason_codes:Array.isArray(raw.strict_candidate_gate.reason_codes)
+          ?raw.strict_candidate_gate.reason_codes.slice(0,12).map(code=>String(code).slice(0,120)):[]
+      }:null,
       replay_data_mode:tradeCoverageComplete?'FULL_TRADE':(candleOnlyFallback?'CANDLE_ONLY_FALLBACK':'BLOCKED_INCOMPLETE'),
       rejection_group: rejectionGroup, reason_codes: reasons,
       strict_gate_failures:Array.isArray(raw?.strict_gate_failures)?raw.strict_gate_failures.slice(0,20):[],

@@ -532,6 +532,57 @@ test('a candidate episode resets only after a sustained absence and respects epi
   ]);
 });
 
+
+test('historical replay preserves compact Radar 8 strict-gate diagnostics per decision step', () => {
+  const rows = candles(260);
+  const start = rows[180].openTime;
+  const expectedGate = {
+    eligible: true,
+    quote_volume_24h: 1_250_000,
+    minimum_quote_volume_24h: 750_000,
+    quote_volume_eligible: true,
+    radar_alert_and_micro_gate_eligible: true,
+    micro_fingerprint_eligible: true,
+    micro_fingerprint_score: 71.25,
+    deep_score: 63.5,
+    final_score: 71.25,
+    final_band: 'PRE_EXPANSION',
+    micro_confirmation_count: 4,
+    micro_stage: 'BUY_PRESSURE_BUILDING',
+    reason_codes: ['STRICT_GATE_TEST']
+  };
+  const replay = runHistoricalReplay({
+    symbol: 'GATEAUDITUSDT',
+    oneMinuteCandles: rows,
+    aggTrades: syntheticTrades(rows),
+    startTime: start,
+    endTime: rows[184].closeTime,
+    tradeCoverageComplete: true,
+    outcomeHorizonMs: 0,
+    evaluate() {
+      return {
+        accepted: false,
+        strict_candidate_detected: true,
+        strict_candidate_mode: 'RADAR8_ALERT_AND_MICRO_GATE_CANDIDATE_SHADOW',
+        strict_candidate_gate: {
+          ...expectedGate,
+          // These must not be serialized into the bounded audit record.
+          evaluator_private_payload: {secret: 'discard'},
+          unbounded_debug: 'x'.repeat(100_000)
+        },
+        reason_codes: ['STRICT_GATE_TEST']
+      };
+    }
+  });
+  assert.ok(replay.steps.length > 0);
+  const step = replay.steps.find(row => row.strict_candidate_raw_detected);
+  assert.ok(step, 'strict candidate telemetry should be present');
+  assert.deepEqual(step.strict_candidate_gate, expectedGate);
+  assert.equal(step.strict_candidate_detected, true);
+  assert.equal(JSON.stringify(step).includes('evaluator_private_payload'), false);
+  assert.equal(JSON.stringify(step).includes('unbounded_debug'), false);
+});
+
 test('incomplete aggregate-trade coverage fails closed without scoring', () => {
   const rows = candles(250);
   let called = false;
