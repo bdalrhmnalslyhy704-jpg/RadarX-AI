@@ -142,8 +142,8 @@ jobs:
             --max-trades 1000000 \
             --outcome-horizon-hours 24 \
             --case-timeout-ms 900000 \
-            --max-cases 200 \
-            --max-input-cases 200
+            --max-cases 700 \
+            --max-input-cases 700
 
       - name: Print replay coverage and learning audit
         if: always() && hashFiles('reports/radarx-user-supplied-mover-study/pre-move-replay/monthly-learning-summary.json') != ''
@@ -174,7 +174,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Require complete replay coverage and 100 independent random-time controls
+      - name: Require complete replay coverage and 100 random-time windows per cohort
         if: always()
         run: |
           node --input-type=module <<'NODE'
@@ -183,8 +183,10 @@ jobs:
           const path='reports/radarx-user-supplied-mover-study/pre-move-replay/monthly-learning-summary.json';
           if(!fs.existsSync(path)) throw new Error('MONTHLY_REPLAY_SUMMARY_MISSING');
           const report=JSON.parse(fs.readFileSync(path,'utf8'));
-          const readiness=evaluateHistoricalStudyReadiness(report,{minimumCandidateCases:27,minimumControlCases:100});
+          const readiness=evaluateHistoricalStudyReadiness(report,{minimumCandidateCases:100,minimumControlCases:100,minimumControlSymbols:20});
           console.log(JSON.stringify(readiness,null,2));
           if((report.coverage?.independent_control_anchor_cases??0)<100) throw new Error('FEWER_THAN_100_INDEPENDENT_RANDOM_TIME_CONTROL_ANCHORS');
+          if((report.coverage?.candidate_random_time_anchor_cases??0)<100) throw new Error('FEWER_THAN_100_INDEPENDENT_RANDOM_TIME_CANDIDATE_ANCHORS');
+          if(report.coverage?.all_symbol_cohorts_random_time_sampled!==true) throw new Error('NOT_ALL_SYMBOL_COHORTS_RANDOM_TIME_SAMPLED');
           if(!readiness.study_integrity.passed) throw new Error('HISTORICAL_REPLAY_COVERAGE_GATE_FAILED');
           NODE
