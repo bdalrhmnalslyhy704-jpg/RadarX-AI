@@ -204,7 +204,7 @@ class CatBoostParityContractTests(unittest.TestCase):
         profit_gate = metadata["positive_net_return_classifier"]
         self.assertEqual(
             profit_gate["schema"],
-            "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V1",
+            "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V2",
         )
         self.assertEqual(profit_gate["target"], "REALIZED_RETURN_PCT_GT_30_BPS")
         self.assertEqual(profit_gate["fixed_minimum_probability"], 0.50)
