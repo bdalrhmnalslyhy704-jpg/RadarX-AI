@@ -34,6 +34,16 @@ LOGISTIC_GRID = [
     {"l2": 0.1, "learning_rate": 0.03},
     {"l2": 1.0, "learning_rate": 0.03},
 ]
+POSITIVE_RETURN_CATBOOST_GRID = [
+    {"iterations": 150, "depth": 3, "learning_rate": 0.03, "l2_leaf_reg": 5},
+    {"iterations": 300, "depth": 3, "learning_rate": 0.03, "l2_leaf_reg": 5},
+    {"iterations": 150, "depth": 4, "learning_rate": 0.03, "l2_leaf_reg": 5},
+    {"iterations": 300, "depth": 4, "learning_rate": 0.03, "l2_leaf_reg": 5},
+    {"iterations": 150, "depth": 5, "learning_rate": 0.03, "l2_leaf_reg": 10},
+    {"iterations": 300, "depth": 5, "learning_rate": 0.03, "l2_leaf_reg": 10},
+    {"iterations": 200, "depth": 4, "learning_rate": 0.05, "l2_leaf_reg": 10},
+    {"iterations": 200, "depth": 5, "learning_rate": 0.05, "l2_leaf_reg": 10},
+]
 RANKER_SCORE_SCALE_GRID = [0.05, 0.10, 0.15, 0.20, 0.30, 0.40, 0.50, 0.65, 0.80, 1.00]
 PROFITABILITY_GATE_THRESHOLD_GRID = [0.50, 0.45, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05]
 MIN_PROFITABILITY_ELIGIBLE_DECISION_GROUPS = 20
@@ -600,11 +610,27 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         profitability_fit_rows, profitability_selection_rows
     )
     (
-        profitability_validation_y, profitability_validation_probabilities, _
+        profitability_validation_y, profitability_validation_logistic_probabilities, _
     ) = fit_full_project_logistic(
         profitability_fit_rows,
         profitability_validation_rows,
         profitability_logistic_tuning["selected_configuration"]
+    )
+    (
+        profitability_catboost_selection_y,
+        profitability_selection_catboost_probabilities,
+        profitability_catboost_tuning
+    ) = tune_catboost_positive_return_inside_training_partition(
+        profitability_fit_rows, profitability_selection_rows
+    )
+    (
+        profitability_catboost_validation_y,
+        profitability_validation_catboost_probabilities,
+        _
+    ) = fit_catboost_positive_return_model(
+        profitability_fit_rows,
+        profitability_validation_rows,
+        profitability_catboost_tuning["selected_configuration"]
     )
     expected_selection_profitability_y = np.asarray([
         int(float(row["realized_return_pct"]) > 0.30) for row in selection_rows
@@ -613,14 +639,22 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         int(float(row["realized_return_pct"]) > 0.30) for row in valid_rows
     ], dtype=np.int8)
     if (not np.array_equal(profitability_selection_y, expected_selection_profitability_y)
-            or not np.array_equal(profitability_validation_y, expected_validation_profitability_y)):
+            or not np.array_equal(profitability_validation_y, expected_validation_profitability_y)
+            or not np.array_equal(profitability_catboost_selection_y,
+                                  expected_selection_profitability_y)
+            or not np.array_equal(profitability_catboost_validation_y,
+                                  expected_validation_profitability_y)):
         raise RuntimeError("POSITIVE_NET_RETURN_LABEL_ALIGNMENT_FAILURE")
-    if (not np.isfinite(profitability_selection_probabilities).all()
-            or not np.isfinite(profitability_validation_probabilities).all()
-            or (profitability_selection_probabilities < 0).any()
-            or (profitability_selection_probabilities > 1).any()
-            or (profitability_validation_probabilities < 0).any()
-            or (profitability_validation_probabilities > 1).any()):
+    probability_arrays = (
+        profitability_selection_logistic_probabilities,
+        profitability_validation_logistic_probabilities,
+        profitability_selection_catboost_probabilities,
+        profitability_validation_catboost_probabilities,
+    )
+    if any(
+        not np.isfinite(values).all() or (values < 0).any() or (values > 1).any()
+        for values in probability_arrays
+    ):
         raise RuntimeError("POSITIVE_NET_RETURN_PROBABILITY_INVALID")
 
     metadata = {
@@ -654,11 +688,12 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         ),
         "selection_logistic_tuning": selection_logistic_tuning,
         "positive_net_return_classifier": {
-            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V2",
+            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V3",
             "target": "REALIZED_RETURN_PCT_GT_30_BPS",
             "target_cost_boundary_pct": 0.30,
             "round_trip_cost_bps": 30,
-            "fixed_minimum_probability": 0.50,
+            "execution_gate_model": "NESTED_PURGED_CATBOOST_CLASSIFIER",
+            "logistic_reference_model": "NESTED_PURGED_PROJECT_LOGISTIC",
             "training_rows": len(profitability_fit_rows),
             "training_positive": int(sum(row["target"] for row in profitability_fit_rows)),
             "training_negative": int(len(profitability_fit_rows) -
@@ -668,7 +703,8 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
             "selection_negative": int(len(profitability_selection_rows) -
                                       sum(row["target"] for row in profitability_selection_rows)),
             "validation_rows": len(profitability_validation_rows),
-            "nested_tuning": profitability_logistic_tuning,
+            "logistic_reference_nested_tuning": profitability_logistic_tuning,
+            "catboost_nested_tuning": profitability_catboost_tuning,
             "validation_rows_used_for_hyperparameter_selection": False,
             "selection_probabilities_source": "FINAL_FIT_ON_RANKER_FIT_BLOCK_ONLY",
             "validation_probabilities_source": "SAME_FIT_BLOCK_AND_FROZEN_CONFIGURATION",
@@ -686,8 +722,141 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
     return (
         validation_y, validation_scores, metadata,
         selection_rows, selection_scores, logistic_selection_scores,
-        profitability_selection_probabilities, profitability_validation_probabilities
+        profitability_selection_catboost_probabilities,
+        profitability_validation_catboost_probabilities,
+        profitability_selection_logistic_probabilities,
+        profitability_validation_logistic_probabilities
     )
+
+def fit_catboost_positive_return_model(train_rows, score_rows, config):
+    """Fit the nonlinear positive-net-return head on training rows only."""
+    X, y = xy(train_rows)
+    V, vy = xy(score_rows, require_two_classes=False)
+    model = CatBoostClassifier(
+        iterations=int(config["iterations"]),
+        depth=int(config["depth"]),
+        learning_rate=float(config["learning_rate"]),
+        loss_function="Logloss",
+        eval_metric="Logloss",
+        l2_leaf_reg=float(config["l2_leaf_reg"]),
+        random_seed=SEED,
+        verbose=False,
+        allow_writing_files=False,
+        thread_count=1,
+        random_strength=1.0,
+        bootstrap_type="Bayesian",
+        allow_const_label=False,
+    )
+    model.fit(X, y, verbose=False)
+    probabilities = np.clip(
+        np.asarray(model.predict_proba(V)[:, 1], dtype=np.float64),
+        1e-6, 1 - 1e-6
+    )
+    if not np.isfinite(probabilities).all():
+        raise RuntimeError("CATBOOST_POSITIVE_RETURN_PROBABILITY_NON_FINITE")
+    return vy, probabilities, {
+        "iterations": int(config["iterations"]),
+        "depth": int(config["depth"]),
+        "learning_rate": float(config["learning_rate"]),
+        "l2_leaf_reg": float(config["l2_leaf_reg"]),
+        "training_rows": len(train_rows),
+        "training_positive": int(y.sum()),
+        "training_negative": int(len(y) - int(y.sum())),
+        "class_weighting": "NONE_UNWEIGHTED_LOGLOSS",
+        "feature_count": int(X.shape[1]),
+        "tree_count": int(model.tree_count_),
+    }
+
+
+def tune_catboost_positive_return_inside_training_partition(training_rows, score_rows):
+    """Nested purged temporal tuning for nonlinear positive-net-return probabilities."""
+    inner_folds = build_project_logistic_folds(training_rows)
+    tuning_folds = inner_folds[:LOGISTIC_FOLD_POLICY["hyperparameter_selection_folds"]]
+    reports = []
+    progress(
+        f"POSITIVE_RETURN_CATBOOST_TUNE_BEGIN train_rows={len(training_rows)} "
+        f"score_rows={len(score_rows)} candidates={len(POSITIVE_RETURN_CATBOOST_GRID)}"
+    )
+    for candidate_index, config in enumerate(POSITIVE_RETURN_CATBOOST_GRID, 1):
+        fold_results = []
+        progress(
+            f"POSITIVE_RETURN_CATBOOST_CANDIDATE_BEGIN "
+            f"index={candidate_index}/{len(POSITIVE_RETURN_CATBOOST_GRID)} "
+            f"depth={config['depth']} iterations={config['iterations']} "
+            f"lr={config['learning_rate']} l2={config['l2_leaf_reg']}"
+        )
+        for inner_fold in tuning_folds:
+            labels, probabilities, fit = fit_catboost_positive_return_model(
+                inner_fold["train"], inner_fold["validation"], config
+            )
+            fold_results.append({
+                "fold": inner_fold["fold"],
+                "training_rows": len(inner_fold["train"]),
+                "validation_rows": len(inner_fold["validation"]),
+                "metrics": metrics(labels, probabilities),
+                "fit": fit,
+            })
+        reports.append({
+            "candidate_index": candidate_index,
+            **{key: config[key] for key in (
+                "iterations", "depth", "learning_rate", "l2_leaf_reg"
+            )},
+            "mean_fold_brier": float(np.mean([
+                item["metrics"]["brier"] for item in fold_results
+            ])),
+            "sd_fold_brier": float(np.std([
+                item["metrics"]["brier"] for item in fold_results
+            ])),
+            "mean_fold_log_loss": float(np.mean([
+                item["metrics"]["log_loss"] for item in fold_results
+            ])),
+            "folds": fold_results,
+        })
+        progress(
+            f"POSITIVE_RETURN_CATBOOST_CANDIDATE_DONE index={candidate_index} "
+            f"mean_brier={reports[-1]['mean_fold_brier']:.8f}"
+        )
+    reports.sort(key=lambda item: (
+        item["mean_fold_brier"], item["mean_fold_log_loss"],
+        -item["depth"], item["iterations"], item["candidate_index"]
+    ))
+    selected = reports[0]
+    selected_config = {
+        key: selected[key] for key in (
+            "iterations", "depth", "learning_rate", "l2_leaf_reg"
+        )
+    }
+    progress(f"POSITIVE_RETURN_CATBOOST_SELECTED config={selected_config}")
+    labels, probabilities, fit = fit_catboost_positive_return_model(
+        training_rows, score_rows, selected_config
+    )
+    progress(
+        f"POSITIVE_RETURN_CATBOOST_TUNE_DONE train_rows={len(training_rows)} "
+        f"score_rows={len(score_rows)}"
+    )
+    return labels, probabilities, {
+        "schema": "RADARX_NESTED_CATBOOST_POSITIVE_RETURN_TUNING_V1",
+        "status": "COMPLETE",
+        "training_partition_only": True,
+        "fold_count": len(inner_folds),
+        "hyperparameter_selection_folds": len(tuning_folds),
+        "purge_ms": DAY_MS,
+        "selection_metric": "LOWEST_MEAN_FOLD_RAW_BRIER_WITH_LOG_LOSS_TIE_BREAK",
+        "selected_configuration": selected_config,
+        "candidate_results": [{
+            key: item[key] for key in (
+                "candidate_index", "iterations", "depth", "learning_rate",
+                "l2_leaf_reg", "mean_fold_brier", "sd_fold_brier",
+                "mean_fold_log_loss"
+            )
+        } for item in reports],
+        "selected_candidate_fold_reports": selected["folds"],
+        "final_fit": fit,
+        "final_fit_rows": len(training_rows),
+        "scored_rows": len(score_rows),
+        "score_rows_used_for_hyperparameter_selection": False,
+    }
+
 
 def fit_full_project_logistic(train_rows, score_rows, config):
     """Refit selected official Logistic config on all outer-training rows."""
