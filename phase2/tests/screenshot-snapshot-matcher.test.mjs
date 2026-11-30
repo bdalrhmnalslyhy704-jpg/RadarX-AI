@@ -36,7 +36,7 @@ function snapshotFrom(rows,index){
 }
 
 test('finds an exact screenshot match from 288 complete closed 5m candles',()=>{
-  const rows=candles(400,{price:100,step:0});
+  const rows=candles(400,{price:100,step:0.01});
   const capture=snapshotFrom(rows,350);
   const report=matchUserScreenshotCapture(capture,rows);
   assert.equal(report.source_row,1);
