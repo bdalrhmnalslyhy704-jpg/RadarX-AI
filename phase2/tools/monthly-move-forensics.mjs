@@ -10,11 +10,13 @@ import path from 'node:path';
 import {isTokenizedSecurityCandidateSymbol} from '../core/market-wide-light-scan.mjs';
 import {buildPreEventMovingAverageAudit,buildPreEventMovingAveragePatternAudit} from '../core/pre-event-moving-average-audit.mjs';
 import {isDirectionalResearchBaseAsset,selectMatchedResearchControls,RESEARCH_CONTROL_POLICY} from '../core/source-mover-research-universe.mjs';
+import {matchUserScreenshotCapture,SCREENSHOT_MATCH_POLICY} from '../core/screenshot-snapshot-matcher.mjs';
 
 const HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
 const DAY = 86400000, HOUR = 3600000, M5 = 300000;
 const END = Number(process.env.FORENSICS_END_TIME_MS || Date.now());
 const DAYS = Math.max(30, Math.min(60, Number(process.env.FORENSICS_DAYS || 30)));
+const SCREENSHOT_MATCH_DAYS=Math.max(30,Math.min(180,Number(process.env.FORENSICS_SCREENSHOT_MATCH_DAYS||60)));
 const MIN_QV = 750000;
 const REQUESTED_SYMBOLS = new Set(String(process.env.FORENSICS_SYMBOLS || '').split(',').map(x=>x.trim().toUpperCase()).filter(x=>/^[A-Z0-9]{2,16}USDT$/.test(x)));
 const SOURCE_MANIFEST_PATH = process.env.FORENSICS_SOURCE_MANIFEST || '';
@@ -68,6 +70,31 @@ async function mapLimit(list,limit,fn){
   const out=new Array(list.length);let next=0;
   await Promise.all(Array.from({length:limit},async()=>{while(true){const i=next++;if(i>=list.length)return;try{out[i]=await fn(list[i],i);}catch(e){out[i]={error:String(e&&e.message||e)};}}}));
   return out;
+}
+async function fetchClosedKlineHistory(symbol,start,end){
+  const rows=[];let cursor=Math.floor(start/M5)*M5,pages=0;
+  const maxPages=Math.min(200,Math.max(1,Math.ceil((end-cursor+1)/(1000*M5))+2));
+  while(cursor<=end&&pages<maxPages){
+    const raw=await getJson('/api/v3/klines',{symbol,interval:'5m',limit:1000,startTime:cursor,endTime:end});
+    if(!Array.isArray(raw)||raw.length===0)break;
+    rows.push(...raw);pages++;
+    const lastOpen=num(raw.at(-1)?.[0]);
+    if(lastOpen===null||lastOpen<cursor)throw new Error('SCREENSHOT_MATCH_KLINE_PAGINATION_STALLED');
+    cursor=lastOpen+M5;
+    if(raw.length<1000)break;
+  }
+  const candles=rows.map(row=>{
+    if(!Array.isArray(row)||row.length<11)return null;
+    const candle={openTime:num(row[0]),open:num(row[1]),high:num(row[2]),low:num(row[3]),
+      close:num(row[4]),volume:num(row[5]),closeTime:num(row[6]),quoteVolume:num(row[7]),
+      closed:num(row[6])!==null&&num(row[6])<END};
+    if(Object.values(candle).some(value=>value===null)||candle.closed!==true||candle.open<=0||candle.close<=0||
+      candle.high<candle.low||candle.volume<0||candle.quoteVolume<0)return null;
+    return candle;
+  }).filter(Boolean).sort((a,b)=>a.openTime-b.openTime)
+    .filter((row,index,all)=>!index||row.openTime>all[index-1].openTime);
+  return {symbol,interval:'5m',requested_start:start,requested_end:end,pages,rows:candles.length,candles,
+    complete:pages>0&&candles.length>=Math.floor((end-start)/M5)*0.90};
 }
 function klines(raw, intervalMs){
   return (Array.isArray(raw)?raw:[]).map(r=>{
@@ -273,10 +300,16 @@ function markdown(report){
   for(const c of report.cohort_summary){const t=c.transition;lines.push('| '+c.cohort+' | '+c.cases+' | '+(t.volume_median_ratio??'n/a')+' | '+(t.trades_median_ratio??'n/a')+' | '+(t.taker_buy_share??'n/a')+' | '+(t.prior_taker_buy_share??'n/a')+' | '+(t.taker_buy_share_delta??'n/a')+' | '+(t.mean_close_location??'n/a')+' | '+(t.return_1h_pct??'n/a')+' | '+(t.prior_base_range_pct??'n/a')+' |');}
   lines.push('','## Top gainers within the eligible universe','','| Pair | 30d return | 24h quote volume | trades in 24h |','|---|---:|---:|---:|');
   for(const x of report.top_20)lines.push('| '+x.symbol+' | '+fmt(x.return_pct)+' | '+Math.round(x.quote_volume_24h)+' | '+x.trades_24h+' |');
+  lines.push('','## Screenshot-to-candle time alignment','','The source PDF has no capture timestamps. Candidate screenshots were compared with rolling 24h windows made from closed 5m Binance candles. Matches remain timestamp hypotheses only.','','| Source row | Pair | Status | Best UTC close | Score | Price error % | Change error pp | High error % | Low error % | Base volume ratio | Quote volume ratio |','|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|');
+  for(const match of report.screenshot_capture_matches||[]){
+    const best=match.best_match||match.top_matches?.[0]||{};const errors=best.errors||{};
+    lines.push('| '+(match.source_row??'n/a')+' | '+(match.symbol||'n/a')+' | '+match.status+' | '+(best.close_at?time(best.close_at):'n/a')+' | '+(best.score??'n/a')+' | '+(errors.price_pct??'n/a')+' | '+(errors.change_percentage_points??'n/a')+' | '+(errors.high_pct??'n/a')+' | '+(errors.low_pct??'n/a')+' | '+(errors.base_volume_ratio??'n/a')+' | '+(errors.quote_volume_ratio??'n/a')+' |');
+  }
   lines.push('','## Guardrails','','- The selected strong/mid cohorts and control group are not a full unbiased backtest; cohort selection uses the completed 30-day return window.',
     '- Do not reduce anti-chase or data-quality protections just because a coin later advanced.',
     '- Evidence for an improvement requires an increase in alerts before a move on strong and medium cases, alongside bounded false positives on controls and full matured closed-candle outcomes.',
-    '- Screenshot capture timestamps are absent; rolling-window event anchors are research proxies and cannot be claimed to match the screenshots.',
+    '- Screenshot capture timestamps are absent. A 5m closed-candle match search uses screenshot price, change, high, low, base volume and USDT quote volume; any returned timestamp remains a hypothesis until independently verified.',
+    '- Screenshot matches are metadata only and are not event labels, neural features or training examples.',
     '- The MA reclaim comparison is exploratory, selected on a small cohort, and must be independently validated before it changes RadarX or becomes a neural feature.',
     '- No actual signal precision/recall claim is possible unless the full historical detector state and signal-stage/rejection path can be replayed at each historical timestamp.','');
   return lines.join('\n');
