@@ -65,6 +65,8 @@ export function evaluateHistoricalStudyReadiness(report = {}, {
   const controlCases = count(controls.cases);
   const independentControlAnchors = count(coverage.independent_control_anchor_cases);
   const independentControlSymbols = count(coverage.independent_control_symbol_count);
+  const candidateRandomAnchors = count(coverage.candidate_random_time_anchor_cases);
+  const candidateRandomSymbols = count(coverage.candidate_random_time_symbol_count);
 
   const checks = {
     coverage_flag_complete: coverage.complete === true,
@@ -73,7 +75,10 @@ export function evaluateHistoricalStudyReadiness(report = {}, {
     all_expected_replays_complete: expectedCases !== null && completeReplays === expectedCases,
     no_failed_or_skipped_cases: failedCases === 0,
     explicit_empty_gap_list: Array.isArray(missingIds) && missingIds.length === 0,
-    candidate_case_minimum_met: candidateCases !== null && candidateCases === minimumCandidateCases,
+    candidate_case_minimum_met: candidateCases !== null && candidateCases >= minimumCandidateCases,
+    candidate_random_time_anchor_minimum_met: candidateRandomAnchors !== null && candidateRandomAnchors >= minimumCandidateCases,
+    candidate_random_time_symbol_minimum_met: candidateRandomSymbols !== null && candidateRandomSymbols >= minimumControlSymbols,
+    all_symbol_cohorts_use_random_time_anchors: coverage.all_symbol_cohorts_random_time_sampled === true,
     control_case_minimum_met: controlCases !== null && controlCases >= minimumControlCases,
     independent_control_time_anchor_minimum_met: independentControlAnchors !== null && independentControlAnchors >= minimumControlCases,
     independent_control_symbol_minimum_met: independentControlSymbols !== null && independentControlSymbols >= minimumControlSymbols,
@@ -107,6 +112,9 @@ export function evaluateHistoricalStudyReadiness(report = {}, {
       control_cases: controlCases,
       independent_control_time_anchors: independentControlAnchors,
       independent_control_symbols: independentControlSymbols,
+      candidate_random_time_anchors: candidateRandomAnchors,
+      candidate_random_time_symbols: candidateRandomSymbols,
+      all_symbol_cohorts_random_time_sampled:coverage.all_symbol_cohorts_random_time_sampled===true,
       control_sampling_dependence:coverage.control_sampling_dependence??'ONE_RANDOM_TIME_ANCHOR_PER_CONTROL_SYMBOL',
       checks
     },
