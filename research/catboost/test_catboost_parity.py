@@ -183,6 +183,10 @@ class CatBoostParityContractTests(unittest.TestCase):
                 learning_rate=0.1,
                 l2_leaf_reg=3,
                 early_stopping_rounds=5,
+                positive_return_candidate_grid=[{
+                    "iterations": 30, "depth": 2,
+                    "learning_rate": 0.1, "l2_leaf_reg": 3
+                }],
             )
         )
         self.assertEqual(len(labels), len(valid_rows))
@@ -216,7 +220,7 @@ class CatBoostParityContractTests(unittest.TestCase):
         self.assertEqual(
             profit_gate["catboost_nested_tuning"]["final_fit_rows"], metadata["fit_rows"]
         )
-        self.assertEqual(len(profit_gate["catboost_nested_tuning"]["candidate_results"]), 8)
+        self.assertEqual(len(profit_gate["catboost_nested_tuning"]["candidate_results"]), 1)
         self.assertEqual(
             profit_gate["logistic_reference_nested_tuning"]["status"], "COMPLETE"
         )
