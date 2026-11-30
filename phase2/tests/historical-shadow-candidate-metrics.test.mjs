@@ -57,3 +57,41 @@ test('case-level metrics omit unknown or incomplete labels and preserve cohort b
   assert.equal(report.positive_cases,1);
   assert.equal(report.negative_cases,1);
 });
+
+test('fixed lead windows use the most recent pre-anchor candidate without treating missing times as zero',()=>{
+  const report=buildShadowCandidateMetrics([
+    record('p30','USER_SCREENSHOT_CANDIDATE',true,true,'COMPLETE',{
+      nearest_candidate_lead_minutes:30,nearest_strict_lead_minutes:30,
+      strict_candidate_detected_before_anchor:true
+    }),
+    record('p300','USER_SCREENSHOT_CANDIDATE',true,true,'COMPLETE',{
+      nearest_candidate_lead_minutes:300,nearest_strict_lead_minutes:300,
+      strict_candidate_detected_before_anchor:true
+    }),
+    record('n15','CONTROL',false,true,'COMPLETE',{
+      nearest_candidate_lead_minutes:15,nearest_strict_lead_minutes:15,
+      strict_candidate_detected_before_anchor:true
+    }),
+    record('n180','CONTROL',false,true,'COMPLETE',{
+      nearest_candidate_lead_minutes:180,nearest_strict_lead_minutes:180,
+      strict_candidate_detected_before_anchor:true
+    }),
+    record('nNone','CONTROL',false,false,'COMPLETE',{
+      nearest_candidate_lead_minutes:null,nearest_strict_lead_minutes:null,
+      strict_candidate_detected_before_anchor:false
+    })
+  ]);
+  const broad1h=report.lead_window_metrics.broad.find(row=>row.lead_window_hours===1);
+  assert.equal(broad1h.true_positive_cases,1);
+  assert.equal(broad1h.false_positive_cases,1);
+  assert.equal(broad1h.false_negative_cases,1);
+  assert.equal(broad1h.true_negative_cases,2);
+  assert.equal(broad1h.positive_recall_pct,50);
+  assert.equal(broad1h.negative_false_positive_rate_pct,33.33);
+  const strict4h=report.lead_window_metrics.strict.find(row=>row.lead_window_hours===4);
+  assert.equal(strict4h.true_positive_cases,2);
+  assert.equal(strict4h.false_positive_cases,2);
+  assert.equal(strict4h.false_negative_cases,0);
+  assert.equal(strict4h.true_negative_cases,1);
+  assert.equal(report.lead_window_metrics.windows_hours.length,8);
+});
