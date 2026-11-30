@@ -126,6 +126,8 @@ test('independent matched control policy expands to 100 symbols without monthly-
     seed:'EXPANDED-100-CONTROLS'
   });
   assert.equal(INDEPENDENT_RESEARCH_CONTROL_POLICY.max_controls,100);
+  assert.equal(INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_symbol,10);
+  assert.equal(INDEPENDENT_RESEARCH_CONTROL_POLICY.random_time_anchors_per_control_symbol,10);
   assert.equal(selected.length,100);
   assert.equal(new Set(selected.map(row=>row.symbol)).size,100);
   assert.ok(selected.some(row=>row.monthlyReturnPct===65));
