@@ -38,8 +38,10 @@ async function getJson(route, params={}) {
   const urlSuffix = qs.toString() ? '?' + qs.toString() : '';
   let last = null;
   for(let attempt=0;attempt<4;attempt++){
+    // Freeze the preferred host for this attempt; requests changes inside the loop.
+    const preferredHost=(requests+attempt)%HOSTS.length;
     for(let off=0;off<HOSTS.length;off++){
-      const hi=(requests+attempt+off)%HOSTS.length, controller=new AbortController();
+      const hi=(preferredHost+off)%HOSTS.length, controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),18000);
       try{
         requests++;
@@ -68,7 +70,10 @@ async function getJson(route, params={}) {
 }
 async function mapLimit(list,limit,fn){
   const out=new Array(list.length);let next=0;
-  await Promise.all(Array.from({length:limit},async()=>{while(true){const i=next++;if(i>=list.length)return;try{out[i]=await fn(list[i],i);}catch(e){out[i]={error:String(e&&e.message||e)};}}}));
+  await Promise.all(Array.from({length:limit},async()=>{while(true){const i=next++;if(i>=list.length)return;try{out[i]=await fn(list[i],i);}catch(e){
+    const input=list[i],symbol=typeof input==='string'?input:(input&&typeof input==='object'?input.symbol:null);
+    out[i]={...(symbol?{symbol:String(symbol)}:{}),error:String(e&&e.message||e)};
+  }}}));
   return out;
 }
 async function fetchClosedKlineHistory(symbol,start,end){
