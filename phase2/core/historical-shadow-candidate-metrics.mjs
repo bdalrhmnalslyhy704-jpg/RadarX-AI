@@ -1,4 +1,29 @@
 const pct=(value,total)=>total>0?Number((100*value/total).toFixed(2)):null;
+
+const LEAD_WINDOWS_HOURS=Object.freeze([0.5,1,2,4,6,8,12,24]);
+
+function leadWindowConfusion(rows,leadField,hours){
+  const positive=rows.filter(row=>row.positive_event_label===true);
+  const negative=rows.filter(row=>row.positive_event_label===false);
+  const detected=row=>{
+    const lead=row?.candidate_shadow?.[leadField];
+    return typeof lead==='number'&&Number.isFinite(lead)&&lead>=0&&lead<=hours*60;
+  };
+  const tp=positive.filter(detected).length;
+  const fp=negative.filter(detected).length;
+  const fn=positive.length-tp,tn=negative.length-fp;
+  const predicted=tp+fp;
+  return {
+    lead_window_hours:hours,
+    cases:rows.length,positive_cases:positive.length,negative_cases:negative.length,
+    detected_cases:predicted,true_positive_cases:tp,false_positive_cases:fp,
+    false_negative_cases:fn,true_negative_cases:tn,
+    precision_pct:pct(tp,predicted),
+    positive_recall_pct:pct(tp,positive.length),
+    negative_specificity_pct:pct(tn,negative.length),
+    negative_false_positive_rate_pct:pct(fp,negative.length)
+  };
+}
 const validCase=row=>row&&row.status==='COMPLETE'&&typeof row.positive_event_label==='boolean'&&
   typeof row.candidate_shadow?.candidate_detected_before_anchor==='boolean';
 
@@ -51,6 +76,12 @@ export function buildShadowCandidateMetrics(records=[]){
     incomplete_case_ids:incomplete.map(row=>row.case_id),
     ...overall,
     by_cohort:byCohort,
+    lead_window_metrics:{
+      definition:'A case counts as detected only when its most recent candidate timestamp falls within the fixed lead window immediately before the anchor. These are case-level diagnostics, not accepted alerts or trade outcomes.',
+      windows_hours:[...LEAD_WINDOWS_HOURS],
+      broad:LEAD_WINDOWS_HOURS.map(hours=>leadWindowConfusion(complete,'nearest_candidate_lead_minutes',hours)),
+      strict:LEAD_WINDOWS_HOURS.map(hours=>leadWindowConfusion(strictComplete,'nearest_strict_lead_minutes',hours))
+    },
     strict_candidate_metrics:{
       cases_with_strict_gate_audit:strictComplete.length,
       ...strictOverall,
