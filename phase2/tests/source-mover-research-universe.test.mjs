@@ -11,17 +11,17 @@ const coin=(symbol,baseAsset,quoteVolume24h,monthlyReturnPct=0,dailyHistoryCandl
 });
 
 test('stablecoins, USD earn receipts, tokenized securities and leveraged tokens are not directional controls',()=>{
-  for(const base of ['XUSD','RLUSD','U','BFUSD','USDT','USDC','RWUSD','LDUSDT','KSTRB','RE','BTCUP','ETHDOWN','SOL3L'])
+  for(const base of ['XUSD','RLUSD','U','BFUSD','USDT','USDC','RWUSD','LDUSDT','KSTRB','RE','AVGOB','SPCXB','BTCUP','ETHDOWN','SOL3L'])
     assert.equal(isDirectionalResearchBaseAsset(base),false,base);
   for(const base of ['BTC','ETH','EUL','GNS','ACE','INIT','ALGO'])
     assert.equal(isDirectionalResearchBaseAsset(base),true,base);
 });
 
-test('matched controls require 40 daily candles, directional crypto, volume floor and flat 30d return',()=>{
+test('matched controls require 45 daily candles, directional crypto, volume floor and flat 30d return',()=>{
   const selected=selectMatchedResearchControls([
     coin('GOODAUSDT','GOODA',1_000_000,0,75),
     coin('GOODBUSDT','GOODB',1_300_000,4.9,72),
-    coin('NEWUSDT','NEW',1_100_000,0,69),
+    coin('NEWUSDT','NEW',1_100_000,0,44),
     coin('STABLEUSDT','XUSD',1_050_000,0,75),
     coin('PLATFORMUSDT','RWUSD',1_050_000,0,75),
     coin('LOWQVUSDT','LOWQV',100_000,0,75),
