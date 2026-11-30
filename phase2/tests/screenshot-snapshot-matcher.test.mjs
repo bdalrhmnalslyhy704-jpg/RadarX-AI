@@ -6,6 +6,7 @@ import {
 } from '../core/screenshot-snapshot-matcher.mjs';
 
 const INTERVAL=5*60_000;
+const BASE_VOLUME=1250;
 function candles(count,{start=0,price=100,step=0,quoteVolume=1000,gapIndex=null}={}){
   const out=[];
   for(let i=0;i<count;i++){
@@ -15,7 +16,7 @@ function candles(count,{start=0,price=100,step=0,quoteVolume=1000,gapIndex=null}
     out.push({
       openTime,closeTime:openTime+INTERVAL-1,
       open:close,high:close+2,low:close-2,close,
-      quoteVolume,closed:true
+      volume:BASE_VOLUME,quoteVolume,closed:true
     });
   }
   return out;
@@ -29,6 +30,7 @@ function snapshotFrom(rows,index){
     change_24h_pct:(rows[index].close/prior-1)*100,
     high_24h:Math.max(...window.map(row=>row.high)),
     low_24h:Math.min(...window.map(row=>row.low)),
+    base_volume_24h:window.reduce((sum,row)=>sum+row.volume,0),
     quote_volume_24h_usdt:window.reduce((sum,row)=>sum+row.quoteVolume,0)
   };
 }
@@ -46,7 +48,9 @@ test('finds an exact screenshot match from 288 complete closed 5m candles',()=>{
   assert.equal(report.best_match.change_24h_pct,capture.change_24h_pct);
   assert.equal(report.best_match.high_24h,capture.high_24h);
   assert.equal(report.best_match.low_24h,capture.low_24h);
+  assert.equal(report.best_match.base_volume_24h,capture.base_volume_24h);
   assert.equal(report.best_match.quote_volume_24h_usdt,capture.quote_volume_24h_usdt);
+  assert.equal(report.best_match.errors.base_volume_ratio,1);
   assert.equal(report.best_match.no_future_data,true);
   assert.equal(report.training_label,false);
   assert.equal(SCREENSHOT_MATCH_POLICY.event_label,false);
@@ -63,7 +67,7 @@ test('does not synthesize a 24h window across missing candles and resumes after 
 
 test('poor price/change/volume alignment is rejected rather than promoted as a match',()=>{
   const rows=candles(400,{price:50,step:0.001});
-  const capture={...snapshotFrom(rows,350),price:80,change_24h_pct:90,quote_volume_24h_usdt:8_000_000};
+  const capture={...snapshotFrom(rows,350),price:80,change_24h_pct:90,base_volume_24h:8_000_000,quote_volume_24h_usdt:8_000_000};
   const report=matchUserScreenshotCapture(capture,rows);
   assert.equal(report.high_confidence_match,false);
   assert.equal(report.best_match,null);
