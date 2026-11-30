@@ -95,3 +95,31 @@ test('fixed lead windows use the most recent pre-anchor candidate without treati
   assert.equal(strict4h.true_negative_cases,1);
   assert.equal(report.lead_window_metrics.windows_hours.length,8);
 });
+
+test('multiple time anchors remain clustered under one control symbol',()=>{
+  const control=row=>({
+    case_id:row.case_id,symbol:'TRXUSDT',cohort:'CONTROL',positive_event_label:false,status:'COMPLETE',
+    candidate_shadow:{
+      candidate_detected_before_anchor:row.detected,
+      strict_candidate_detected_before_anchor:row.detected,
+      detected_steps:row.detected?1:0,raw_detected_steps:row.detected?3:0,
+      core_trigger_detected_steps:0,accepted_before_anchor:false,
+      nearest_candidate_lead_minutes:row.detected?25:null,
+      nearest_strict_lead_minutes:row.detected?25:null
+    }
+  });
+  const report=buildShadowCandidateMetrics([
+    control({case_id:'c1',detected:true}),
+    control({case_id:'c2',detected:false}),
+    control({case_id:'c3',detected:true}),
+    record('p1','USER_SCREENSHOT_CANDIDATE',true,true,'COMPLETE',{
+      nearest_candidate_lead_minutes:20,nearest_strict_lead_minutes:20,
+      strict_candidate_detected_before_anchor:true
+    })
+  ]);
+  assert.equal(report.control_sample_design.random_time_control_anchor_cases,3);
+  assert.equal(report.control_sample_design.unique_control_symbols,1);
+  assert.equal(report.control_sample_design.inferential_unit,'SYMBOL_CLUSTER_NOT_INDIVIDUAL_TIME_WINDOW');
+  assert.equal(report.limitations.repeated_random_time_windows_must_be_clustered_by_symbol,true);
+  assert.equal(report.limitations.case_level_precision_is_not_an_estimate_of_live_alert_precision,true);
+});
