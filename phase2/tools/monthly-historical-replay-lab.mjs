@@ -204,6 +204,8 @@ async function main(){
     const firstCandidateAt=Number(candidateSteps[0]?.timestamp);
     const firstStrictCandidateAt=Number(strictCandidateSteps[0]?.timestamp);
     const firstAcceptedAt=Number(acceptedSteps[0]?.timestamp);
+    const lastCandidateAt=Number(candidateSteps.at(-1)?.timestamp);
+    const lastStrictCandidateAt=Number(strictCandidateSteps.at(-1)?.timestamp);
     baseRecord.candidate_shadow={
       detected_steps:Number.isFinite(Number(replaySummary.candidate_detections))?Number(replaySummary.candidate_detections):candidateSteps.length,
       raw_detected_steps:Number.isFinite(Number(replaySummary.candidate_raw_detections))?Number(replaySummary.candidate_raw_detections):
@@ -211,9 +213,15 @@ async function main(){
       core_trigger_detected_steps:Number.isFinite(Number(replaySummary.core_trigger_candidate_detections))?
         Number(replaySummary.core_trigger_candidate_detections):replaySteps.filter(step=>step?.core_trigger_candidate_detected===true).length,
       first_candidate_detected_at:Number.isFinite(firstCandidateAt)?firstCandidateAt:null,
+      last_candidate_detected_at:Number.isFinite(lastCandidateAt)?lastCandidateAt:null,
+      nearest_candidate_lead_minutes:Number.isFinite(lastCandidateAt)&&lastCandidateAt<anchorAt
+        ?Number(((anchorAt-lastCandidateAt)/MINUTE).toFixed(3)):null,
       candidate_detected_before_anchor:Number.isFinite(firstCandidateAt)&&firstCandidateAt<anchorAt,
       strict_detected_steps:strictCandidateSteps.length,
       first_strict_candidate_detected_at:Number.isFinite(firstStrictCandidateAt)?firstStrictCandidateAt:null,
+      last_strict_candidate_detected_at:Number.isFinite(lastStrictCandidateAt)?lastStrictCandidateAt:null,
+      nearest_strict_lead_minutes:Number.isFinite(lastStrictCandidateAt)&&lastStrictCandidateAt<anchorAt
+        ?Number(((anchorAt-lastStrictCandidateAt)/MINUTE).toFixed(3)):null,
       strict_candidate_detected_before_anchor:Number.isFinite(firstStrictCandidateAt)&&firstStrictCandidateAt<anchorAt,
       first_accepted_at:Number.isFinite(firstAcceptedAt)?firstAcceptedAt:null,
       accepted_before_anchor:Number.isFinite(firstAcceptedAt)&&firstAcceptedAt<anchorAt
