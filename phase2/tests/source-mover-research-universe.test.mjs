@@ -113,3 +113,20 @@ test('random-time control label is computed only after the independent timestamp
   assert.equal(labeled.marker,'FIRST_4PCT_RANGE_BREAK_WITH_8PCT_24H_FOLLOW_THROUGH');
   assert.ok(labeled.follow>=8);
 });
+
+test('independent matched control policy expands to 100 symbols without monthly-return filtering', () => {
+  const rows = Array.from({length:150},(_,index) => {
+    const base = 'ALT' + String(index).padStart(3,'0');
+    return coin(base + 'USDT',base,750_000 + index * 1_000,index % 2 ? -75 : 65,90);
+  });
+  const selected = selectIndependentResearchControls(rows,{
+    targetQuoteVolume:825_000,minQuoteVolume:750_000,
+    minDailyHistoryCandles:45,maxControls:INDEPENDENT_RESEARCH_CONTROL_POLICY.max_controls,
+    seed:'EXPANDED-100-CONTROLS'
+  });
+  assert.equal(INDEPENDENT_RESEARCH_CONTROL_POLICY.max_controls,100);
+  assert.equal(selected.length,100);
+  assert.equal(new Set(selected.map(row=>row.symbol)).size,100);
+  assert.ok(selected.some(row=>row.monthlyReturnPct===65));
+  assert.ok(selected.some(row=>row.monthlyReturnPct===-75));
+});
