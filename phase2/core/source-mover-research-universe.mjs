@@ -116,15 +116,47 @@ export function selectDeterministicRandomControlAnchor(hourlyCandles, {
   const forward = Math.max(4, Math.trunc(Number(forwardBars) || 24));
   const firstIndex = lookback;
   const lastIndexExclusive = history.length - forward;
-  const available = lastIndexExclusive - firstIndex;
-  if (available < 1) return {
+  const hourMs = 60 * 60 * 1000;
+  const validAnchorIndices = [];
+  // Require the full pre-anchor, anchor, and post-anchor window to be exact,
+  // contiguous hourly candles. A missing candle must not stretch the nominal
+  // control horizon across a longer wall-clock interval.
+  for (let index = firstIndex; index < lastIndexExclusive; index++) {
+    const windowStart = index - lookback;
+    const windowEnd = index + forward;
+    let contiguous = true;
+    for (let cursor = windowStart; cursor <= windowEnd; cursor++) {
+      const row = history[cursor];
+      const openTime = Number(row?.openTime);
+      const closeTime = Number(row?.closeTime);
+      if (!Number.isFinite(openTime) || closeTime !== openTime + hourMs - 1 ||
+          (cursor > windowStart &&
+            openTime !== Number(history[cursor - 1]?.openTime) + hourMs)) {
+        contiguous = false;
+        break;
+      }
+    }
+    if (contiguous) validAnchorIndices.push(index);
+  }
+  if (validAnchorIndices.length < 1) return {
     rows: history, index: null, at: null,
-    marker: 'RANDOM_TIME_CONTROL_INSUFFICIENT_HISTORY',
+    marker: history.length < lookback + forward + 1
+      ? 'RANDOM_TIME_CONTROL_INSUFFICIENT_HISTORY'
+      : 'RANDOM_TIME_CONTROL_NO_CONTIGUOUS_WINDOW',
     anchorSelectionType: 'DETERMINISTIC_RANDOM_TIME',
-    error: 'INSUFFICIENT_PRE_AND_POST_ANCHOR_HOURLY_HISTORY'
+    error: history.length < lookback + forward + 1
+      ? 'INSUFFICIENT_PRE_AND_POST_ANCHOR_HOURLY_HISTORY'
+      : 'NO_CONTIGUOUS_PRE_AND_POST_ANCHOR_HOURLY_WINDOW',
+    diagnostics: {
+      contiguous_window_verified: false,
+      required_hourly_bars: lookback + 1 + forward,
+      valid_contiguous_anchor_count: 0
+    }
   };
-  const offset = stableResearchHash(String(seed) + ':' + String(symbol).trim().toUpperCase()) % available;
-  const index = firstIndex + offset;
+  // Select only among eligible timestamps, without consulting OHLC values or
+  // any post-anchor outcome.
+  const offset = stableResearchHash(String(seed) + ':' + String(symbol).trim().toUpperCase()) % validAnchorIndices.length;
+  const index = validAnchorIndices[offset];
   const current = history[index];
   const prior = history.slice(index - lookback, index);
   const priorBreakRange = history.slice(Math.max(0, index - 12), index);
@@ -148,6 +180,9 @@ export function selectDeterministicRandomControlAnchor(hourlyCandles, {
       selected_index: index, selected_open_time: Number(current.openTime),
       selected_close_time: Number(current.closeTime),
       prior_lookback_bars: prior.length, future_observation_bars: future.length,
+      contiguous_window_verified: true,
+      required_hourly_bars: lookback + 1 + forward,
+      valid_contiguous_anchor_count: validAnchorIndices.length,
       anchor_time_selected_without_price_inputs: true,
       event_label_uses_post_anchor_outcomes: true
     }
@@ -157,8 +192,10 @@ export const INDEPENDENT_RESEARCH_CONTROL_POLICY = Object.freeze({
   quote_asset: 'USDT', min_quote_volume_usdt: 750_000,
   min_daily_history_candles: 45, max_controls: 24,
   monthly_return_filter_applied: false,
-  control_selection_basis: 'QUOTE_VOLUME_MATCH_AND_CLOSED_HISTORY_ONLY',
-  anchor_selection: 'DETERMINISTIC_HASHED_RANDOM_HOURLY_TIMESTAMP',
+  control_selection_basis: 'VOLUME_MATCHED_ELIGIBLE_UNIVERSE_WITH_STABLE_HASH_TIE_BREAK',
+  symbol_selection_is_random: false,
+  anchor_selection: 'DETERMINISTIC_HASHED_RANDOM_HOURLY_TIMESTAMP_FROM_CONTIGUOUS_WINDOWS',
+  anchor_requires_contiguous_hourly_bars: true,
   event_label: 'POST_ANCHOR_4PCT_RANGE_BREAK_AND_8PCT_24H_FOLLOW_THROUGH',
   exclude_stable_and_usd_yield_products: true,
   exclude_tokenized_securities: true, exclude_leveraged_tokens: true

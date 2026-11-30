@@ -95,6 +95,37 @@ test('random-time control anchor is deterministic and its index ignores candle p
   assert.equal(first.diagnostics.anchor_time_selected_without_price_inputs,true);
 });
 
+
+test('random-time control anchors only select fully contiguous hourly windows', () => {
+  const makeCandles = (count, spacingMs = 60 * 60_000) =>
+    Array.from({length:count},(_,index)=>({
+      openTime:index*spacingMs, closeTime:index*spacingMs+60*60_000-1,
+      open:100,high:101,low:99,close:100
+    }));
+  const gapped = makeCandles(120);
+  gapped.splice(61,1);
+  const selected = selectDeterministicRandomControlAnchor(gapped,{
+    symbol:'GAPCHECKUSDT',seed:'CONTIGUOUS-WINDOW-SEED'
+  });
+  assert.notEqual(selected.index,null);
+  assert.equal(selected.diagnostics.contiguous_window_verified,true);
+  const window = selected.rows.slice(selected.index-24,selected.index+25);
+  assert.equal(window.length,49);
+  for(let i=1;i<window.length;i++) {
+    assert.equal(window[i].openTime,window[i-1].openTime+60*60_000);
+    assert.equal(window[i].closeTime,window[i].openTime+60*60_000-1);
+  }
+
+  const discontinuous = selectDeterministicRandomControlAnchor(
+    makeCandles(120,2*60*60_000),{
+      symbol:'NOCONTIGUOUSUSDT',seed:'CONTIGUOUS-WINDOW-SEED'
+    }
+  );
+  assert.equal(discontinuous.index,null);
+  assert.equal(discontinuous.marker,'RANDOM_TIME_CONTROL_NO_CONTIGUOUS_WINDOW');
+  assert.equal(discontinuous.diagnostics.contiguous_window_verified,false);
+});
+
 test('random-time control label is computed only after the independent timestamp selection', () => {
   const baseline = Array.from({length:120},(_,index)=>({
     openTime:index*60*60_000, closeTime:(index+1)*60*60_000-1,
