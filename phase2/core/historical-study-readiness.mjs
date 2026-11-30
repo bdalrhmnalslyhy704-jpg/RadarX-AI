@@ -43,7 +43,7 @@ function summarizeDiscrimination(metrics = {}) {
  * A completed replay may correctly return NO_GO for the detector.
  */
 export function evaluateHistoricalStudyReadiness(report = {}, {
-  minimumCandidateCases = 27,
+  minimumCandidateCases = 100,
   minimumControlCases = 100,
   minimumControlSymbols = 20
 } = {}) {
