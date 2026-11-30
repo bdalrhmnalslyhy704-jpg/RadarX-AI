@@ -170,7 +170,7 @@ function activityCompare(a,b){
     a.symbol.localeCompare(b.symbol);
 }
 
-export function buildMarketRankingAtTime({at,universe,marketCandles}){
+export function buildMarketRankingAtTime({at,universe,marketCandles,lowVolumeWatchRotationOffset=0}){
   const tickerRows=[];
   const recentRows={};
   const priorRows={};
@@ -212,7 +212,8 @@ export function buildMarketRankingAtTime({at,universe,marketCandles}){
   const discovery=rankPreMoveTickerRows(tickerRows,universe,{
     minQuoteVolume24h:MARKET_RADAR_DEFAULTS.minQuoteVolume24h,
     limit:SCAN_LIMIT,rotationOffset:0,activitySignals,
-    pinnedFraction:PINNED_FRACTION,activityPriorityLimit:ACTIVITY_PRIORITY_LIMIT
+    pinnedFraction:PINNED_FRACTION,activityPriorityLimit:ACTIVITY_PRIORITY_LIMIT,
+    lowVolumeWatchRotationOffset
   });
   const tickerBySymbol=new Map(tickerRows.map(row=>[row.symbol,row]));
   const activityRows=[...activitySignals.entries()].map(([symbol,activity])=>({
@@ -263,8 +264,13 @@ export function buildMarketRankingAtTime({at,universe,marketCandles}){
       selected_in_pinned_lane:pinnedSymbols.has('EULUSDT'),
       selected_in_deep_scan_at_rotation_offset_zero:!!eulSelected,
       selected_independent_of_rotation_cursor:
-        eulSelected?.ticker_activity_priority_selected===true||pinnedSymbols.has('EULUSDT')
+        eulSelected?.ticker_activity_priority_selected===true||pinnedSymbols.has('EULUSDT'),
+      selected_under_previous_top_rank_policy:eulLowVolumeIndex===0,
+      low_volume_watch_rotation_offset:lowVolumeWatchRotationOffset
     },
+    low_volume_watch_rotation_pool_size:discovery.low_volume_watch_rotation_pool_size??0,
+    low_volume_watch_rotation_advance_count:discovery.low_volume_watch_rotation_advance_count??0,
+    low_volume_watch_rotation_selected_symbol:discovery.low_volume_watch_rotation_selected_symbol??null,
     selected_deep_scan_symbols:discovery.map((row,index)=>({
       position:index+1,symbol:row.symbol,
       quote_volume_24h_usdt:row.quoteVolume24h,
@@ -325,13 +331,21 @@ async function main(){
     symbols_with_history:marketCandles.size,fetch_failed:failed.length,
     no_historical_data:noHistory.length,integrity_issues:integrityIssues.length
   }));
+  // Counterfactual: each minute is treated as one completed discovery cycle.
+  // This evaluates the round-robin policy but is NOT a claim about the historical
+  // live service cadence or its unarchived durable cursor.
+  let lowVolumeWatchRotationOffset=0;
   const snapshots=SNAPSHOT_TIMES.map((at,index)=>{
-    const snapshot=buildMarketRankingAtTime({at,universe,marketCandles});
+    const snapshot=buildMarketRankingAtTime({
+      at,universe,marketCandles,lowVolumeWatchRotationOffset
+    });
+    if(snapshot.low_volume_watch_rotation_advance_count>0)lowVolumeWatchRotationOffset++;
     if((index+1)%10===0)console.log('MARKET_COMPETITION_RANK_PROGRESS '+JSON.stringify({
       completed:index+1,total:SNAPSHOT_TIMES.length,at:snapshot.at,
       eul_qualifies:snapshot.eul.qualifies_activity_priority,
       eul_low_volume_rank:snapshot.eul.rank_in_low_volume_activity_competitors,
-      eul_reserved_lane:snapshot.eul.selected_in_reserved_low_volume_lane
+      eul_reserved_lane:snapshot.eul.selected_in_reserved_low_volume_lane,
+      rotation_offset:snapshot.eul.low_volume_watch_rotation_offset
     }));
     return snapshot;
   });
@@ -345,6 +359,14 @@ async function main(){
   const eulReservedLaneWindows=snapshots.filter(x=>x.eul.selected_in_reserved_low_volume_lane);
   const eulAnyPriorityWindows=snapshots.filter(x=>x.eul.selected_in_any_activity_priority_lane);
   const eulDeepScanOffsetZeroWindows=snapshots.filter(x=>x.eul.selected_in_deep_scan_at_rotation_offset_zero);
+  const eulPreviousTopRankPolicyWindows=snapshots.filter(x=>x.eul.selected_under_previous_top_rank_policy);
+  const lowVolumeLaneSelectedSymbols=[...new Set(snapshots
+    .map(x=>x.low_volume_watch_rotation_selected_symbol).filter(Boolean))];
+  const lowVolumeLaneSymbolCounts={};
+  for(const snapshot of snapshots){
+    const symbol=snapshot.low_volume_watch_rotation_selected_symbol;
+    if(symbol)lowVolumeLaneSymbolCounts[symbol]=(lowVolumeLaneSymbolCounts[symbol]||0)+1;
+  }
   const eulRankedLowVolumeWindows=snapshots.filter(x=>
     Number.isFinite(x.eul.rank_in_low_volume_activity_competitors)
   );
@@ -364,6 +386,11 @@ async function main(){
     eul_reserved_low_volume_lane_minutes:eulReservedLaneWindows.length,
     eul_any_activity_priority_lane_minutes:eulAnyPriorityWindows.length,
     eul_selected_in_deep_scan_at_rotation_offset_zero_minutes:eulDeepScanOffsetZeroWindows.length,
+    eul_selected_under_previous_top_rank_policy_minutes:eulPreviousTopRankPolicyWindows.length,
+    low_volume_lane_distinct_symbols_selected:lowVolumeLaneSelectedSymbols.length,
+    low_volume_lane_selected_symbol_counts:lowVolumeLaneSymbolCounts,
+    simulated_low_volume_rotation_final_offset:lowVolumeWatchRotationOffset,
+    simulation_assumption:'ONE_MINUTE_EQUALS_ONE_COMPLETED_SCAN_CYCLE; ACTUAL_HISTORICAL_SERVICE_CADENCE_AND_CURSOR_ARE_UNAVAILABLE',
     first_reserved_lane_utc:eulReservedLaneWindows[0]?.at??null,
     first_any_activity_priority_utc:eulAnyPriorityWindows[0]?.at??null,
     first_deep_scan_offset_zero_utc:eulDeepScanOffsetZeroWindows[0]?.at??null,
@@ -375,7 +402,10 @@ async function main(){
       trade_acceleration_ratio:x.eul.trade_acceleration_ratio,
       low_volume_competitor_rank:x.eul.rank_in_low_volume_activity_competitors,
       selected_reserved_lane:x.eul.selected_in_reserved_low_volume_lane,
+      selected_under_previous_top_rank_policy:x.eul.selected_under_previous_top_rank_policy,
       selected_any_activity_lane:x.eul.selected_in_any_activity_priority_lane,
+      low_volume_watch_rotation_offset:x.eul.low_volume_watch_rotation_offset,
+      reserved_lane_selected_symbol:x.low_volume_watch_rotation_selected_symbol,
       deep_scan_offset_zero:x.eul.selected_in_deep_scan_at_rotation_offset_zero
     }))
   };
@@ -417,7 +447,9 @@ async function main(){
       scan_limit:SCAN_LIMIT,pinned_fraction:PINNED_FRACTION,
       activity_priority_limit:ACTIVITY_PRIORITY_LIMIT,
       rotation_offset:0,
-      rotation_cursor_history:'NOT_ARCHIVED; ACTIVITY_AND_PINNED_SELECTIONS_ARE_CURSOR_INDEPENDENT',
+      low_volume_watch_rotation_policy:'ROTATE_ACROSS_TOP_FOUR_QUALIFIED_LOW_VOLUME_ACTIVITY_CANDIDATES',
+      low_volume_watch_rotation_cycle_assumption:'ONE_MINUTE_PER_COMPLETED_CYCLE_IN_COUNTERFACTUAL_REPLAY',
+      rotation_cursor_history:'NOT_ARCHIVED; ACTUAL_HISTORICAL_CURSOR_NOT_RECONSTRUCTED',
       market_competition_temporal_resolution:'EVERY_MINUTE_FROM_22_10_UTC_TO_23_59_UTC_BEFORE_EVENT_ONSET',
       price_inputs:'CLOSED_1M_CANDLES_ONLY',
       orderbook:'NOT_RECONSTRUCTED; THIS TEST EVALUATES_DISCOVERY_PRIORITY_ONLY'
