@@ -157,7 +157,8 @@ async function main(){
     const baseRecord={
       case_id:caseId,symbol,cohort,monthly_return_pct:Number.isFinite(Number(row.monthlyReturnPct))?Number(row.monthlyReturnPct):null,
       anchor_at:Number.isFinite(anchorAt)?anchorAt:null,anchor_at_iso:Number.isFinite(anchorAt)?new Date(anchorAt).toISOString():null,
-      anchor_marker:anchorMarker,positive_event_label:eventPositive,market_regime:null,status:'PENDING',
+      anchor_marker:anchorMarker,anchor_selection_type:String(row.anchorSelectionType??(cohort==='CONTROL'?'LEGACY_POST_HOC':'EX_POST_FIRST_CONFIRMED_EVENT')),
+      positive_event_label:eventPositive,market_regime:null,status:'PENDING',
       replay_path:null,coverage:null,error:null
     };
     records.push(baseRecord);expectedCaseIds.push(caseId);
@@ -231,8 +232,13 @@ async function main(){
     const event={
       id,at:anchorAt,cohort,is_positive:eventPositive,anchor_type:anchorMarker,
       monthly_return_pct:baseRecord.monthly_return_pct,
-      label_source:'MONTHLY_MOVE_FORENSICS_EX_POST_EVENT_MARKER',
-      note:'Event anchor is metadata for post-decision lead-time scoring only; it is never passed to the historical evaluator.'
+      label_source:baseRecord.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'
+        ?'PRESELECTED_RANDOM_TIME_WITH_POST_ANCHOR_24H_EVENT_LABEL'
+        :'MONTHLY_MOVE_FORENSICS_EX_POST_EVENT_MARKER',
+      anchor_selection_type:baseRecord.anchor_selection_type,
+      note:baseRecord.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'
+        ?'The control timestamp was selected from the closed hourly index using a stable symbol hash before checking its post-anchor price outcome; neither the timestamp nor outcome label is passed to the evaluator.'
+        :'The ex-post event anchor is metadata for post-decision lead-time scoring only; it is never passed to the historical evaluator.'
     };
     report.id=id;
     report.window={id,start,end,start_time:start,end_time:end,start_iso:new Date(start).toISOString(),end_iso:new Date(end).toISOString()};
@@ -295,7 +301,7 @@ async function main(){
     label_definitions:{
       moderate_move_pct:5,strong_move_pct:15,outcome_horizon_hours:outcomeHorizonHours,
       positive_external_event:'Confirmed 4% range-break marker with at least 8% follow-through in a complete 24h observation; the label applies to candidate and control cases and does not use the source screenshot return as a label.',
-      control_policy:'CONTROL anchors are not positive events; their replayed alerts contribute to cohort-specific false-alert analysis only.',
+      control_policy:'CONTROL symbols are selected using quote-volume matching and history completeness only, with no monthly-return screen. Their hourly anchor is chosen by deterministic symbol hash independently of OHLC values; the event label is evaluated from the subsequent 24h and may be positive or negative.',
       exact_event_time:'The ex-post hourly anchor is not an exact trade-crossing timestamp.',
       thresholds_updated:false
     },
@@ -303,6 +309,7 @@ async function main(){
       source_cases:allCases.length,expected_case_ids:expectedCaseIds.length,
       processed_cases:processed,complete_replays:coverageComplete,
       failed_or_skipped_cases:replayFailures,missing_or_failed_case_ids:records.filter(x=>x.status!=='COMPLETE').map(x=>x.case_id),
+      independent_control_anchor_cases:records.filter(x=>x.cohort==='CONTROL'&&x.anchor_selection_type==='DETERMINISTIC_RANDOM_TIME'&&x.status==='COMPLETE').length,
       positive_anchor_cases:positiveAnchors,
       positive_anchors_with_candidate_shadow_before_anchor:positiveAnchorsWithCandidate,
       positive_anchors_with_strict_candidate_before_anchor:positiveAnchorsWithStrictCandidate,
@@ -337,6 +344,7 @@ async function main(){
     '# RadarX monthly historical replay lab','',
     '- Rolling monthly source cases: '+allCases.length,
     '- Complete detector replays: '+coverageComplete,
+    '- Independently selected random-time control anchors: '+summary.coverage.independent_control_anchor_cases,
     '- Failed or skipped cases: '+replayFailures,
     '- Detector profile: '+detectorSpec.canonical+' (requested '+detectorProfile+')',
     '- Evaluation mode: '+detectorSpec.mode,

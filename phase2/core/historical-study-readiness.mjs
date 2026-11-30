@@ -44,7 +44,7 @@ function summarizeDiscrimination(metrics = {}) {
  */
 export function evaluateHistoricalStudyReadiness(report = {}, {
   minimumCandidateCases = 27,
-  minimumControlCases = 8
+  minimumControlCases = 20
 } = {}) {
   const coverage = report.coverage ?? {};
   const audit = report.candidate_shadow_metrics ?? {};
@@ -62,6 +62,7 @@ export function evaluateHistoricalStudyReadiness(report = {}, {
   const strictAuditCases = count(strict.cases_with_strict_gate_audit);
   const candidateCases = count(candidates.cases);
   const controlCases = count(controls.cases);
+  const independentControlAnchors = count(coverage.independent_control_anchor_cases);
 
   const checks = {
     coverage_flag_complete: coverage.complete === true,
@@ -72,6 +73,7 @@ export function evaluateHistoricalStudyReadiness(report = {}, {
     explicit_empty_gap_list: Array.isArray(missingIds) && missingIds.length === 0,
     candidate_case_minimum_met: candidateCases !== null && candidateCases === minimumCandidateCases,
     control_case_minimum_met: controlCases !== null && controlCases >= minimumControlCases,
+    independent_control_time_anchor_minimum_met: independentControlAnchors !== null && independentControlAnchors >= minimumControlCases,
     audit_case_count_matches: completeMetricCases !== null && completeMetricCases === completeReplays &&
       metricCases === completeReplays,
     strict_gate_audit_covers_all_cases: strictAuditCases !== null && strictAuditCases === completeReplays
@@ -100,6 +102,7 @@ export function evaluateHistoricalStudyReadiness(report = {}, {
       missing_or_failed_case_ids: Array.isArray(missingIds) ? missingIds : null,
       candidate_cases: candidateCases,
       control_cases: controlCases,
+      independent_control_time_anchors: independentControlAnchors,
       checks
     },
     detector_efficacy: {

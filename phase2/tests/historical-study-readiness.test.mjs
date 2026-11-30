@@ -34,7 +34,7 @@ function reportFixture(overrides = {}) {
     negative_case_false_positive_rate_pct: 100,
     by_cohort: {
       USER_SCREENSHOT_CANDIDATE: {cases: 27},
-      CONTROL: {cases: 9}
+      CONTROL: {cases: 24}
     },
     strict_candidate_metrics: strict
   };
@@ -45,6 +45,7 @@ function reportFixture(overrides = {}) {
       processed_cases: 36,
       complete_replays: 36,
       failed_or_skipped_cases: 0,
+      independent_control_anchor_cases: 24,
       missing_or_failed_case_ids: []
     },
     candidate_shadow_metrics: audit,
@@ -56,7 +57,7 @@ function reportFixture(overrides = {}) {
 }
 
 test('complete replay coverage passes integrity while a zero-specificity detector is explicitly NO_GO', () => {
-  const result = evaluateHistoricalStudyReadiness(reportFixture());
+  const result = evaluateHistoricalStudyReadiness(reportFixture(),{minimumControlCases:20});
   assert.equal(result.study_integrity.status, 'COMPLETE');
   assert.equal(result.study_integrity.passed, true);
   assert.equal(result.study_integrity.checks.all_expected_replays_complete, true);
@@ -78,7 +79,7 @@ test('an incomplete replay cannot pass merely because 27 candidates and enough c
   fixture.candidate_shadow_metrics.strict_candidate_metrics.cases_with_strict_gate_audit = 35;
   fixture.candidate_shadow_metrics.strict_candidate_metrics.cases = 35;
 
-  const result = evaluateHistoricalStudyReadiness(fixture);
+  const result = evaluateHistoricalStudyReadiness(fixture,{minimumControlCases:20});
   assert.equal(result.study_integrity.passed, false);
   assert.equal(result.study_integrity.status, 'INCOMPLETE');
   assert.equal(result.study_integrity.checks.coverage_flag_complete, false);
@@ -100,4 +101,14 @@ test('specificity is not estimated when the study has no negative cases', () => 
   const result = evaluateHistoricalStudyReadiness(fixture);
   assert.equal(result.detector_efficacy.status, 'NOT_EVALUABLE');
   assert.equal(result.detector_efficacy.strict_gate.status, 'NOT_EVALUABLE_NO_NEGATIVE_CASES');
+});
+
+
+test('controls cannot pass readiness if their timestamps were not independently sampled', () => {
+  const fixture = reportFixture();
+  fixture.coverage.independent_control_anchor_cases = 0;
+  const result = evaluateHistoricalStudyReadiness(fixture,{minimumControlCases:20});
+  assert.equal(result.study_integrity.checks.control_case_minimum_met,true);
+  assert.equal(result.study_integrity.checks.independent_control_time_anchor_minimum_met,false);
+  assert.equal(result.study_integrity.passed,false);
 });
