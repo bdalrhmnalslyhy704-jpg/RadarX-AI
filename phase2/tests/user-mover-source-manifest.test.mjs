@@ -37,7 +37,13 @@ test('screenshot 24h observations remain metadata, not event labels or model pre
     assert.ok(Number.isFinite(row.change_24h_pct));
     assert.ok(Number.isFinite(row.price)&&row.price>0);
     assert.ok(Number.isFinite(row.quote_volume_24h_usdt)&&row.quote_volume_24h_usdt>=0);
+    assert.ok(Number.isFinite(row.base_volume_24h)&&row.base_volume_24h>=0);
+    assert.ok(typeof row.base_volume_asset_24h==='string'&&row.base_volume_asset_24h.length>0);
   }
+  assert.equal(captures.find(row=>row.source_row===37).chart_timeframe,'1h');
+  assert.equal(captures.find(row=>row.source_row===38).chart_timeframe,'1h');
+  assert.equal(captures.find(row=>row.source_row===39).chart_timeframe,'1h');
+  assert.equal(captures.find(row=>row.source_row===40).chart_timeframe,'4h');
   assert.match(manifest.source_timestamp_note,/not timestamps or training labels/);
   assert.match(manifest.rules.screenshot_metrics,/documentary metadata only/);
   assert.match(manifest.rules.crypto_training_replay,/CRYPTO_SPOT_CANDIDATE/);
