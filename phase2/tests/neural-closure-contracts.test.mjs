@@ -72,6 +72,54 @@ test('positive net return gate applies frozen per-row training-only cutoffs',()=
   ),/POSITIVE_NET_RETURN_GATE_INPUT_INVALID/);
 });
 
+test('train-only profitability cutoff chooses strictest grid value with 20 eligible decision groups',()=>{
+  const rows=makeRows({days:12,rowsPerDay:60})
+    .filter((row,index)=>index%15===0).slice(0,25);
+  const probabilities=[
+    ...Array(20).fill(0.40),
+    ...Array(5).fill(0.20)
+  ];
+  const input={
+    schema:'RADARX_BUILD224_RANKER_TRAIN_ONLY_POLICY_SELECTION_V1',
+    fold:2,
+    rows,
+    ranker_scores:rows.map((_,index)=>0.5+index/100),
+    logistic_scores:rows.map((_,index)=>0.5-index/100),
+    positive_net_return_probabilities:probabilities,
+    profitability_probability_threshold_grid:[0.50,0.40,0.30,0.20],
+    minimum_eligible_decision_groups:20
+  };
+  const directory=mkdtempSync(join(tmpdir(),'radarx-train-only-gate-'));
+  const inputPath=join(directory,'input.json');
+  const outputPath=join(directory,'output.json');
+  try{
+    writeFileSync(inputPath,JSON.stringify(input));
+    const selectorPath=fileURLToPath(new URL(
+      '../../research/catboost/select_fold_entry_threshold.mjs',import.meta.url
+    ));
+    const run=spawnSync(process.execPath,[selectorPath,inputPath,outputPath],{
+      encoding:'utf8',timeout:120000
+    });
+    assert.equal(run.status,0,run.stderr||run.stdout);
+    const report=JSON.parse(readFileSync(outputPath,'utf8'));
+    const gate=report.profitability_gate;
+    assert.equal(report.status,'SELECTED_FROM_TRAINING_ONLY_POLICY_BLOCK');
+    assert.equal(gate.minimum_probability,0.40);
+    assert.equal(gate.threshold_selection_method,
+      'STRICTEST_PREDECLARED_CUTOFF_WITH_MINIMUM_ELIGIBLE_DECISION_GROUP_SUPPORT');
+    assert.equal(gate.threshold_selected_on_policy_selection_rows,true);
+    assert.equal(gate.threshold_selection_used_realized_outcomes,false);
+    assert.equal(gate.threshold_frozen_before_oof,true);
+    assert.equal(gate.threshold_support_passed,true);
+    assert.equal(gate.eligible_decision_groups,20);
+    assert.equal(gate.eligible_rows,20);
+    assert.deepEqual(gate.threshold_grid.map(item=>item.minimum_probability),
+      [0.50,0.40,0.30,0.20]);
+  }finally{
+    rmSync(directory,{recursive:true,force:true});
+  }
+});
+
 test('holdout opening protocol fails closed unless all fourteen research checks are explicitly true',()=>{
   const locked=evaluateNeuralClosureHoldoutOpeningProtocol({});
   assert.equal(locked.schema,'RADARX_NEURAL_CLOSURE_HOLDOUT_OPENING_PROTOCOL_V1');
