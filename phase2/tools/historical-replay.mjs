@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {CONFIG} from '../config.mjs';
 import {RestClient} from '../market/binance-rest.mjs';
 import {buildStrongMoveAlert} from '../core/strong-move-radar.mjs';
-import {buildEarlyExpansionEvidence} from '../core/early-expansion-radar.mjs';
+import {buildEarlyExpansionEvidence,buildMicroFingerprint,isEarlyExpansionCandidateAlertEligible,EARLY_EXPANSION_RADAR_DEFAULTS} from '../core/early-expansion-radar.mjs';
 import {buildAlMuqawimAnalysis} from '../core/al-muqawim-radar.mjs';
 import {buildDoomsdayAnalysis} from '../core/doomsday-radar.mjs';
 import {buildKahirAnalysis} from '../core/kahir-radar.mjs';
@@ -201,7 +201,39 @@ export function qualifiesHighActivityStructurePendingShadow({
 function uniqueReasonCodes(...groups){
   return [...new Set(groups.flatMap(x=>Array.isArray(x)?x:[]).map(x=>String(x??'').trim()).filter(Boolean))].slice(0,30);
 }
-export function attachHistoricalMoveOutcomeAnalysis(replay={}){
+
+export function buildRadar8StrictShadowGate(evidence={},input={},config={}){
+  const cfg={...EARLY_EXPANSION_RADAR_DEFAULTS,...(config||{})};
+  const microFingerprint=buildMicroFingerprint({
+    oneMinute:input?.oneMinute||[],
+    fiveMinute:input?.fiveMinute||[],
+    btcFiveMinute:input?.timeframes?.['BTCUSDT:5m']||[],
+    ticker:input?.ticker||{},
+    now:input?.now??Date.now(),
+    config:cfg
+  });
+  const quoteVolume=Number(input?.ticker?.quoteVolume24h);
+  const minQuoteVolume=Number(cfg.minQuoteVolume24h??750_000);
+  const quoteVolumeEligible=Number.isFinite(quoteVolume)&&quoteVolume>=minQuoteVolume;
+  const candidate={...evidence,micro_fingerprint:microFingerprint,low_liquidity_burst_bypass:false};
+  const radarGateEligible=isEarlyExpansionCandidateAlertEligible(candidate,cfg);
+  return {
+    eligible:Boolean(quoteVolumeEligible&&radarGateEligible),
+    quote_volume_24h:Number.isFinite(quoteVolume)?quoteVolume:null,
+    minimum_quote_volume_24h:minQuoteVolume,
+    quote_volume_eligible:quoteVolumeEligible,
+    radar_alert_and_micro_gate_eligible:radarGateEligible,
+    micro_fingerprint_eligible:microFingerprint?.eligible===true,
+    micro_fingerprint_score:numericOrNull(microFingerprint?.score),
+    micro_confirmation_count:numericOrNull(microFingerprint?.confirmation_count),
+    micro_stage:String(microFingerprint?.stage||'DATA_INSUFFICIENT'),
+    reason_codes:[
+      ...(!quoteVolumeEligible?['ACTIONABLE_QUOTE_VOLUME_FLOOR_NOT_MET']:[]),
+      ...(!radarGateEligible?['RADAR8_ALERT_OR_MICRO_GATE_NOT_MET']:[])
+    ]
+  };
+}
+\nexport function attachHistoricalMoveOutcomeAnalysis(replay={}){
   return {...replay,evaluation:buildMoveOutcomeAnalysis(replay)};
 }
 
@@ -755,12 +787,19 @@ async function main() {
           const forbidden=new Set(['ALREADY_EXTENDED','HIGH_RISK_PUMP','HIGH_RISK_DUMP','RECENT_FAKEOUT','CONTINUATION_NOT_CONFIRMED']);
           const risk=(Array.isArray(evidence.risk_flags)?evidence.risk_flags:[]).some(x=>forbidden.has(String(x).toUpperCase()));
           const eligible=valid&&!risk&&['PRE_EXPANSION','WATCH_EARLY'].includes(stage);
-          return buildCandidateShadowResult(detectorProfile,evidence,input,{
+          const strictGate=buildRadar8StrictShadowGate(evidence,input,config.earlyExpansionRadar||{});
+          const result=buildCandidateShadowResult(detectorProfile,evidence,input,{
             eligible,score:evidence.forensic_evidence_score??evidence.early_expansion_score,stage,
             reasonCodes:[...(evidence.reason_codes||[]),...(!valid?['HISTORICAL_DATA_OR_FRESHNESS_GATE_FAILED']:[]),
               ...(risk?['ANTI_CHASE_OR_FAKEOUT_GATE_FAILED']:[])],
             extraGateFailures:['HISTORICAL_ORDERBOOK_UNAVAILABLE','LIVE_PUSH_GATE_NOT_SIMULATED']
           });
+          // Keep broad WATCH sensitivity separate from the live-equivalent candle gate.
+          // Historical order-book and push delivery remain explicitly unavailable.
+          result.strict_candidate_detected=strictGate.eligible;
+          result.strict_candidate_mode=strictGate.eligible?'RADAR8_ALERT_AND_MICRO_GATE_CANDIDATE_SHADOW':'NONE';
+          result.strict_candidate_gate=strictGate;
+          return result;
         }
         if(detectorProfile==='ALMUQAWIM_RADAR'){
           const series={
