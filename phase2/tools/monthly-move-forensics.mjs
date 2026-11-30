@@ -281,7 +281,11 @@ async function main(){
   });
   const coins=daily.filter(x=>x&&!x.error&&
     (Number.isFinite(x.monthlyReturnPct)||REQUESTED_SYMBOLS.has(x.symbol)))
-    .sort((a,b)=>(Number(b.monthlyReturnPct)||-Infinity)-(Number(a.monthlyReturnPct)||-Infinity));
+    .sort((a,b)=>{
+      const left=Number.isFinite(a.monthlyReturnPct)?a.monthlyReturnPct:-Infinity;
+      const right=Number.isFinite(b.monthlyReturnPct)?b.monthlyReturnPct:-Infinity;
+      return right-left;
+    });
   const sets=pickCohorts(coins), selected=[];
   for(const cohort of Object.keys(sets))for(const coin of sets[cohort])selected.push({...coin,cohort});
   console.log('[FORENSICS] completed daily histories '+coins.length+'; selected '+JSON.stringify(Object.fromEntries(Object.keys(sets).map(key=>[key,sets[key].length])))+'.');
