@@ -7,7 +7,7 @@ if(!inputPath||!outputPath)
   throw new Error('RANKER_THRESHOLD_SELECTION_ARGUMENTS_REQUIRED');
 
 const input=JSON.parse(await readFile(inputPath,'utf8'));
-if(input.schema!=='RADARX_BUILD224_RANKER_TRAIN_ONLY_POLICY_SELECTION_V1'||
+if(input.schema!=='RADARX_BUILD224_RANKER_TRAIN_ONLY_POLICY_SELECTION_V2'||
   !Array.isArray(input.rows)||input.rows.length<20||
   !Array.isArray(input.ranker_scores)||input.ranker_scores.length!==input.rows.length||
   !Array.isArray(input.logistic_scores)||input.logistic_scores.length!==input.rows.length||
