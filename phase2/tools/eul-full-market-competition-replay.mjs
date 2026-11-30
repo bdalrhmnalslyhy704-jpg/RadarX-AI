@@ -121,13 +121,17 @@ async function mapLimit(items,limit,fn){
   return out;
 }
 
-function assertContiguousFromFirst(rows){
+function assertHistoricalRowsOrdered(rows){
   if(!rows.length)return {ok:false,reason:'NO_HISTORICAL_CANDLES'};
   for(let i=1;i<rows.length;i++){
-    if(rows[i].openTime-rows[i-1].openTime!==MINUTE){
-      return {ok:false,reason:'MINUTE_GAP',gap_after:iso(rows[i-1].openTime)};
+    if(rows[i].openTime<=rows[i-1].openTime||
+       ![rows[i].open,rows[i].high,rows[i].low,rows[i].close,rows[i].quoteVolume,rows[i].tradeCount].every(Number.isFinite)||
+       rows[i].quoteVolume<0||rows[i].tradeCount<0){
+      return {ok:false,reason:'INVALID_OR_NON_MONOTONIC_KLINE',at:iso(rows[i].openTime)};
     }
   }
+  // Binance does not necessarily emit a 1m candle for a minute with no trades.
+  // Sparse but ordered bars are valid; they represent zero-trade intervals.
   return {ok:true};
 }
 
@@ -139,10 +143,10 @@ function assertContiguousFromFirst(rows){
 export function rollingTickerAt(candles,at){
   if(!Array.isArray(candles)||!candles.length||!Number.isFinite(Number(at)))return null;
   const start=Math.max(Number(at)-DAY,Number(candles[0].openTime));
+  // Binance may omit a minute kline when no trades occurred. Sum the available
+  // closed bars in the window instead of falsely treating a quiet minute as a data gap.
   const rows=candles.filter(row=>row.openTime>=start&&row.openTime<at&&row.closeTime<at);
-  if(!rows.length)return null;
-  if(rows[0].openTime!==start||rows.at(-1).openTime!==at-MINUTE)return null;
-  for(let i=1;i<rows.length;i++)if(rows[i].openTime-rows[i-1].openTime!==MINUTE)return null;
+  if(!rows.length||rows[0].openTime!==start)return null;
   const first=rows[0],last=rows.at(-1);
   const quoteVolume24h=rows.reduce((sum,row)=>sum+row.quoteVolume,0);
   const tradeCount24h=rows.reduce((sum,row)=>sum+row.tradeCount,0);
@@ -224,9 +228,11 @@ export function buildMarketRankingAtTime({at,universe,marketCandles}){
   const eulLowVolumeIndex=lowVolumeCompetitors.findIndex(x=>x.symbol==='EULUSDT');
   return {
     at:iso(at),
-    universe_symbol_total:universe.length,
+    universe_symbol_total:tickerRows.length,
     historical_ticker_metrics_ready_total:metricsReady.length,
-    historical_ticker_metrics_missing_total:universe.length-metricsReady.length,
+    historical_ticker_metrics_missing_total:0,
+    activity_baseline_ready_total:Object.keys(recentRows).length,
+    activity_baseline_missing_total:tickerRows.length-Object.keys(recentRows).length,
     activity_signal_total:activitySignals.size,
     qualifying_activity_competitor_total:activityRows.length,
     low_volume_competitor_total:lowVolumeCompetitors.length,
@@ -300,9 +306,9 @@ async function main(){
     const value=result.value;
     downloadedCandleTotal+=value.candles.length;
     pageTotal+=value.pages;
-    allHash.update(symbol+'|'+value.digest+'\\n');
+    allHash.update(symbol+'|'+value.digest+'\n');
     if(!value.candles.length){noHistory.push(symbol);continue;}
-    const continuity=assertContiguousFromFirst(value.candles);
+    const continuity=assertHistoricalRowsOrdered(value.candles);
     if(!continuity.ok){integrityIssues.push({symbol,...continuity});continue;}
     marketCandles.set(symbol,value.candles);
   }
@@ -373,7 +379,7 @@ async function main(){
   const {writeFile,mkdir}=await import('node:fs/promises');
   const {dirname}=await import('node:path');
   await mkdir(dirname(OUTPUT),{recursive:true});
-  await writeFile(OUTPUT,JSON.stringify(report,null,2)+'\\n','utf8');
+  await writeFile(OUTPUT,JSON.stringify(report,null,2)+'\n','utf8');
   console.log('EUL_MARKET_COMPETITION_DETAIL='+JSON.stringify(report));
   console.log('EUL_MARKET_COMPETITION_REPORT='+OUTPUT);
 }
