@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {aggregateFiveMinuteCandles, normalizeHistoricalCandles, runHistoricalReplay} from '../core/historical-replay.mjs';
-import {fetchAggregateTrades, withHistoricalRateLimitRetry, historicalProfileRequirements, assessHistoricalProfileCoverage, buildCandidateShadowResult, attachHistoricalMoveOutcomeAnalysis, countExpectedClosedMinuteCandles, HISTORICAL_DETECTOR_PROFILES, qualifiesHighActivityStructurePendingShadow} from '../tools/historical-replay.mjs';
+import {fetchAggregateTrades, withHistoricalRateLimitRetry, historicalProfileRequirements, assessHistoricalProfileCoverage, buildCandidateShadowResult, buildRadar8StrictShadowGate, attachHistoricalMoveOutcomeAnalysis, countExpectedClosedMinuteCandles, HISTORICAL_DETECTOR_PROFILES, qualifiesHighActivityStructurePendingShadow} from '../tools/historical-replay.mjs';
 
 
 const MINUTE = 60_000;
@@ -748,3 +748,32 @@ test('exact +5/+15 event timestamps remain unavailable when aggregate-trade cove
   assert.equal(replay.steps[0].outcome.actual_window_5pct_timestamp_source,'UNAVAILABLE_INCOMPLETE_TRADE_COVERAGE');
 });
 
+
+test('Radar 8 strict shadow gate preserves the actionable USDT liquidity floor',()=>{
+  const evidence={
+    early_expansion_score:92,decision_band:'PRE_EXPANSION',
+    data_quality:95,data_stale:false,risk_flags:[]
+  };
+  const belowFloor=buildRadar8StrictShadowGate(evidence,{
+    oneMinute:[],fiveMinute:[],timeframes:{'BTCUSDT:5m':[]},now:Date.now(),
+    ticker:{symbol:'LOWUSDT',quoteVolume24h:749999,priceChange24h:1,lastPrice:1}
+  },{});
+  assert.equal(belowFloor.quote_volume_eligible,false);
+  assert.equal(belowFloor.eligible,false);
+  assert.ok(belowFloor.reason_codes.includes('ACTIONABLE_QUOTE_VOLUME_FLOOR_NOT_MET'));
+});
+
+test('Radar 8 strict shadow gate fails closed when the micro fingerprint is incomplete',()=>{
+  const evidence={
+    early_expansion_score:92,decision_band:'PRE_EXPANSION',
+    data_quality:95,data_stale:false,risk_flags:[]
+  };
+  const incompleteMicro=buildRadar8StrictShadowGate(evidence,{
+    oneMinute:[],fiveMinute:[],timeframes:{'BTCUSDT:5m':[]},now:Date.now(),
+    ticker:{symbol:'TESTUSDT',quoteVolume24h:2_000_000,priceChange24h:1,lastPrice:1}
+  },{});
+  assert.equal(incompleteMicro.quote_volume_eligible,true);
+  assert.equal(incompleteMicro.micro_fingerprint_eligible,false);
+  assert.equal(incompleteMicro.radar_alert_and_micro_gate_eligible,false);
+  assert.equal(incompleteMicro.eligible,false);
+});
