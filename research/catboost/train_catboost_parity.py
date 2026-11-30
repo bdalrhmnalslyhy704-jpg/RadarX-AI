@@ -688,7 +688,7 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         ),
         "selection_logistic_tuning": selection_logistic_tuning,
         "positive_net_return_classifier": {
-            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V3",
+            "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V4",
             "target": "REALIZED_RETURN_PCT_GT_30_BPS",
             "target_cost_boundary_pct": 0.30,
             "round_trip_cost_bps": 30,
@@ -1246,7 +1246,7 @@ def main():
     execution_input_path = output_path.with_suffix(".inner-oof-input.json")
     execution_output_path = output_path.with_suffix(".inner-oof-execution.json")
     execution_input = {
-        "schema": "RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V2",
+        "schema": "RADARX_BUILD224_INNER_OOF_EXECUTION_INPUT_V3",
         "cohort_sha256": digest,
         "fold_ids": [item["fold"] for item in fold_reports],
         "rows": oof_execution_rows,
@@ -1284,7 +1284,7 @@ def main():
     }
 
     report = {
-        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_POSITIVE_RETURN_GATE_INNER_ONLY_V7",
+        "schema": "RADARX_BUILD224_CATBOOST_PAIRLOGIT_POSITIVE_RETURN_GATE_INNER_ONLY_V8",
         "status": "METRICS_ONLY_NO_PROMOTION",
         "integrity": {
             "dataset_sha256": digest,
