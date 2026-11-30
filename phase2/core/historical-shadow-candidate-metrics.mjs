@@ -7,7 +7,7 @@ function cohortConfusion(rows){
   const negative=rows.filter(row=>row.positive_event_label===false);
   const tp=positive.filter(row=>row.candidate_shadow.candidate_detected_before_anchor).length;
   const fn=positive.length-tp;
-  const fp=negative.filter(row=>row.candidate_shadow.detected_before_anchor).length;
+  const fp=negative.filter(row=>row.candidate_shadow.candidate_detected_before_anchor).length;
   const tn=negative.length-fp;
   const detected=tp+fp;
   return {
