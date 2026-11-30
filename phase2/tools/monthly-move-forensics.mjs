@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {isTokenizedSecurityCandidateSymbol} from '../core/market-wide-light-scan.mjs';
 
 const HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
 const DAY = 86400000, HOUR = 3600000, M5 = 300000;
@@ -18,6 +19,7 @@ const SOURCE_MANIFEST_PATH = process.env.FORENSICS_SOURCE_MANIFEST || '';
 const JSON_OUT = process.env.FORENSICS_JSON_PATH || 'monthly-move-forensics.json';
 const MD_OUT = process.env.FORENSICS_MARKDOWN_PATH || 'monthly-move-forensics.md';
 const STABLE = new Set(['USDT','USDC','FDUSD','TUSD','BUSD','USDP','DAI','USDE','USDS','USD1','EUR','EURI','AEUR','TRY','BRL','BIDR','IDRT','UAH','RUB','GBP','AUD','BTCB','WBTC','WETH','WBETH','BETH']);
+const NON_CRYPTO_SOURCE_BASE_ASSETS = new Set(['KSTRB','RE']);
 let requests = 0, rateLimitResponses = 0, fallbackSuccesses = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const num = v => { const x=Number(v); return Number.isFinite(x)?x:null; };
@@ -75,7 +77,7 @@ function klines(raw, intervalMs){
     return c.closeTime<END&&c.closeTime<c.openTime+intervalMs?c:null;
   }).filter(Boolean).sort((a,b)=>a.openTime-b.openTime).filter((c,i,a)=>!i||c.openTime>a[i-1].openTime);
 }
-function baseIsRisky(base){return STABLE.has(base)||/(UP|DOWN|BULL|BEAR|[2356]L|[2356]S)$/.test(base);}
+function baseIsRisky(base){return STABLE.has(base)||NON_CRYPTO_SOURCE_BASE_ASSETS.has(base)||isTokenizedSecurityCandidateSymbol(String(base)+'USDT')||/(UP|DOWN|BULL|BEAR|[2356]L|[2356]S)$/.test(base);}
 function makeTickerMap(rows){return new Map((rows||[]).filter(x=>x&&x.symbol).map(x=>[x.symbol,{qv:num(x.quoteVolume)||0,trades:num(x.count)||0,day:num(x.priceChangePercent)}]));}
 function monthly(daily){
   const a=klines(daily,DAY).slice(-(DAYS+1));
@@ -282,7 +284,9 @@ async function main(){
       source_capture_timestamp:sourceManifest.source_capture_timestamp,source_capture_timestamp_missing:!sourceManifest.source_capture_timestamp,
       source_capture_rows:sourceCaptures.length,tokenized_security_rows:sourceCaptures.filter(x=>x.asset_class==='TOKENIZED_SECURITY').length,
       unresolved_source_rows:sourceCaptures.filter(x=>x.asset_class==='UNRESOLVED').map(x=>x.source_row)}:null,
-    universe:{active_usdt_spot_symbols:(info.symbols||[]).filter(s=>s.quoteAsset==='USDT'&&s.status==='TRADING').length,eligible_symbols:symbols.length,
+    universe:{active_usdt_spot_symbols:(info.symbols||[]).filter(s=>s.quoteAsset==='USDT'&&s.status==='TRADING').length,
+      eligible_symbols:symbols.filter(s=>tm.get(s.symbol).qv>=MIN_QV).length,scanned_symbols:symbols.length,
+      research_candidate_symbols_below_volume_floor:[...REQUESTED_SYMBOLS].filter(symbol=>tm.has(symbol)&&tm.get(symbol).qv<MIN_QV),
       completed_daily_histories:coins.length,insufficient_histories:daily.filter(x=>x&&x.error).length,
       requested_candidate_symbols:[...REQUESTED_SYMBOLS],requested_candidate_symbols_found:[...REQUESTED_SYMBOLS].filter(symbol=>coins.some(x=>x.symbol===symbol)),
       requested_candidate_symbols_missing:[...REQUESTED_SYMBOLS].filter(symbol=>!coins.some(x=>x.symbol===symbol)),
