@@ -1557,8 +1557,28 @@ test('inner OOF execution evaluator applies frozen abstention floor and complete
       true
     );
     assert.equal(report.positive_net_return_gate_diagnostics.status,'AVAILABLE');
+    const gateDiagnostics=report.positive_net_return_gate_diagnostics;
     assert.equal(
-      report.positive_net_return_gate_diagnostics.selected_signal_positive_net_return_precision_pct,
+      gateDiagnostics.fixed_gate_confusion_matrix.true_positive+
+        gateDiagnostics.fixed_gate_confusion_matrix.false_positive,
+      gateDiagnostics.predicted_positive_count
+    );
+    assert.equal(
+      gateDiagnostics.fixed_gate_confusion_matrix.true_positive+
+        gateDiagnostics.fixed_gate_confusion_matrix.false_negative,
+      gateDiagnostics.actual_positive_count
+    );
+    assert.ok(Number.isFinite(gateDiagnostics.brier_skill_vs_climatology));
+    assert.ok(Number.isFinite(gateDiagnostics.log_loss_skill_vs_climatology));
+    const probabilityQuantiles=Object.values(
+      gateDiagnostics.predicted_probability_quantiles
+    );
+    assert.ok(probabilityQuantiles.every(Number.isFinite));
+    assert.ok(probabilityQuantiles.every((value,index)=>
+      index===0||probabilityQuantiles[index-1]<=value
+    ));
+    assert.equal(
+      gateDiagnostics.selected_signal_positive_net_return_precision_pct,
       100
     );
     assert.equal(report.isolation.profitability_gate_threshold_selected_on_oof,false);
