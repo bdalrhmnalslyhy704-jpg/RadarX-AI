@@ -10,7 +10,8 @@ import {selectBinanceSpotUsdtUniverse,verifyProspectiveUniverseCapture} from '..
 import {
   NEURAL_CLOSURE_DATASET_SCHEMA,NEURAL_CLOSURE_DATASET_INTERVALS,
   NEURAL_CLOSURE_MARKET_DATA_POLICY,createNeuralClosureDecisionSchedule,
-  parseBinanceSpotKline,verifyNeuralClosureRawCoverage,buildNeuralClosureEventRow
+  parseBinanceSpotKline,verifyNeuralClosureRawCoverage,
+  firstProspectiveDecisionWithFullHistory,buildNeuralClosureEventRow
 } from '../core/neural-closure-data-builder.mjs';
 import {
   NEURAL_CLOSURE_HORIZON_MS,NEURAL_CLOSURE_MIN_CLASS_SUPPORT,
@@ -348,7 +349,7 @@ async function main(){
       minuteCandles:minute.candles,fiveMinuteCandles:five.candles,
       fifteenMinuteCandles:fifteen.candles,
       benchmarkFifteenMinuteCandles:btcFifteenMinute,
-      schedule
+      schedule,allowLeadingGaps:args.prospectiveOnly===true
     });
     if(!coverage.valid){
       const rejection={
@@ -362,6 +363,12 @@ async function main(){
       continue;
     }
 
+    const firstProspectiveEligibleAt=args.prospectiveOnly
+      ?firstProspectiveDecisionWithFullHistory({
+        minuteCandles:minute.candles,fiveMinuteCandles:five.candles,
+        fifteenMinuteCandles:fifteen.candles,schedule
+      })
+      :schedule.first_decision_at;
     const receivedAt=await getServerTime();
     const symbolRows=[];
     let symbolRejected=0;
@@ -369,13 +376,20 @@ async function main(){
     const symbolRejectedReasons={};
     const historicalIneligibilityReasons={};
     for(const decisionAt of schedule.decision_times){
+      if(args.prospectiveOnly&&
+        (firstProspectiveEligibleAt===null||decisionAt<firstProspectiveEligibleAt)){
+        historicallyIneligibleEvents++;
+        const key='HISTORICAL_SYMBOL_HISTORY_NOT_YET_AVAILABLE_IN_BACKFILL_WINDOW';
+        historicalIneligibilityReasons[key]=(historicalIneligibilityReasons[key]||0)+1;
+        continue;
+      }
       const built=buildNeuralClosureEventRow({
         symbol,decisionAt,
         minuteCandles:minute.candles,
         fiveMinuteCandles:five.candles,
         fifteenMinuteCandles:fifteen.candles,
         benchmarkFifteenMinuteCandles:btcFifteenMinute,
-        firstMinuteOpenAt:schedule.one_minute_start_open_at,
+        firstMinuteOpenAt:minute.candles[0]?.openTime??schedule.one_minute_start_open_at,
         sourceReceivedAt:receivedAt,
         minimumQuoteVolume24hUsdt:args.minQuoteVolumeUsdt
       });
@@ -427,6 +441,7 @@ async function main(){
       historically_ineligible_events:historicallyIneligibleEvents,
       rejected_events:symbolRejected,
       expected_events:schedule.decision_count,
+      first_eligible_decision_at:firstProspectiveEligibleAt,
       historical_ineligibility_reasons:historicalIneligibilityReasons,
       rejection_reasons:symbolRejectedReasons,
       coverage:coverage.checks
