@@ -447,6 +447,32 @@ test('05h. artifact manifest and training provenance pin the complete Hurdle sup
   assert.equal(result.reason,'CALIBRATION_SUPPORT_CONTRACT_INVALID');
 });
 
+test('05k. artifact verifier rejects class counts that do not sum to training rows even after resealing hashes',()=>{
+  const invalid=structuredClone(artifact);
+  invalid.contextual_head_parameters.probability_calibration.training_rows+=1;
+  const checked=verifyHurdleV2Artifact(resealArtifact(invalid));
+  assert.equal(checked.valid,false);
+  assert.equal(checked.reason,'HURDLE_V2_HEAD_INVALID:contextual');
+});
+
+test('05l. artifact verifier rejects different calibration partitions between contextual and pooled heads',()=>{
+  const invalid=structuredClone(artifact);
+  const pooled=invalid.pooled_head_parameters;
+  const pooledCalibrators=[
+    pooled.probability_calibration,
+    pooled.positive_conditional_mean_model.conditional_mean_calibration,
+    pooled.non_positive_conditional_mean_model.conditional_mean_calibration
+  ];
+  for(const calibration of pooledCalibrators){
+    calibration.training_max_at+=900_000;
+    calibration.training_max_resolved_at+=900_000;
+    calibration.calibration_min_at+=900_000;
+  }
+  const checked=verifyHurdleV2Artifact(resealArtifact(invalid));
+  assert.equal(checked.valid,false);
+  assert.equal(checked.reason,'HURDLE_V2_CROSS_HEAD_CALIBRATION_PARTITION_MISMATCH');
+});
+
 test('05j. default Hurdle fit refuses fewer than 50 samples in either return class',()=>{
   const features=Array.from({length:108},(_,index)=>[
     Math.sin(index*0.13),Math.cos(index*0.07)
