@@ -22,7 +22,7 @@ function neuralLiveEligibility(profile){
   const temporal=profile?.temporal_network||{};
   const temporalComparison=temporal.holdout_comparison||{};
   const pairedPnl=temporalComparison.paired_pnl_bootstrap||{};
-  const pairedPnlPassed=pairedPnl.passed===true&&
+  const pairedPnlPassed=pairedPnl.passed===true&&pairedPnl.reason===null&&
     Number(pairedPnl.paired_sample_count)>=100&&
     Number(pairedPnl.independent_utc_day_blocks)>=20&&
     Number(pairedPnl.model_trade_count)>=20&&
@@ -31,7 +31,10 @@ function neuralLiveEligibility(profile){
       Number(pairedPnl.logistic_total_net_return_pct)&&
     Number(pairedPnl.bootstrap_ci_95_lower_pct)>0&&
     Number(pairedPnl.one_sided_p_value)<=0.05&&
-    pairedPnl.resampling_unit==='UTC_DAY_CLUSTER';
+    Number(pairedPnl.round_trip_cost_pct)>=0.30&&
+    Number(pairedPnl.probability_threshold)>=0.65&&
+    pairedPnl.resampling_unit==='UTC_DAY_CLUSTER'&&
+    Number(pairedPnl.bootstrap_iterations)>=5000;
   return profile?.method==='NESTED_PURGED_WALK_FORWARD_RESIDUAL_NEURAL_MODEL_V5'&&
     network.selected===true&&network.probability_ready===true&&network.live_eligibility_ready===true&&
     network.validation?.evaluated===true&&network.validation?.beat_base_rate===true&&
