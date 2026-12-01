@@ -240,14 +240,24 @@ test('failed outer validation leaves both TCN and tree holdouts sealed',()=>{
   assert.ok(profile.supported_regimes.includes('BTC_RISK_ON'));
   assert.equal(regime.validation_passed,false);
   assert.equal(regime.holdout_model.evaluated,false);
+  assert.equal(regime.holdout_model.sample_count,0);
+  assert.equal(regime.holdout_model.partition_sample_count,regime.holdout_samples);
   assert.equal(regime.holdout_logistic.evaluated,false);
+  assert.equal(regime.holdout_logistic.sample_count,0);
+  assert.equal(regime.holdout_logistic.partition_sample_count,regime.holdout_samples);
   assert.equal(profile.holdout.evaluated,false);
+  assert.equal(profile.holdout.sample_count,0);
+  assert.equal(profile.holdout.partition_sample_count,profile.holdout_samples);
   assert.equal(profile.holdout_comparison.sample_count,0);
 
   const tree=profile.temporal_boosted_tree.regime_specialists.BTC_RISK_ON;
   assert.equal(tree.validation_passed,false);
   assert.equal(tree.holdout.evaluated,false);
+  assert.equal(tree.holdout.sample_count,0);
+  assert.equal(tree.holdout.partition_sample_count,tree.holdout_samples);
   assert.equal(tree.holdout_logistic.evaluated,false);
+  assert.equal(tree.holdout_logistic.sample_count,0);
+  assert.equal(tree.holdout_logistic.partition_sample_count,tree.holdout_samples);
 });
 
 test('temporal boosted trees compete on the same first-passage target with regime-local purged blocks',()=>{
