@@ -428,27 +428,27 @@ test('temporal network trains only on valid tensors and keeps chronological vali
 
 test('one shared TCN passes independent outer gates in each supported BTC regime',()=>{
   const rows=[];
-  // A nonlinear AND target prevents a linear Logistic anchor from solving the
-  // fixture by a single feature; the TCN must learn the interaction from the
-  // two independent causal channels before it can reach the outer holdout.
+  // Both classes have identical 24-step channel means and identical recent
+  // 8-step summaries; only temporal order differs. The pooled Logistic anchor
+  // cannot distinguish them, but the causal TCN can learn which pulse occurs first.
   for(let group=0;group<70;group++){
     for(let index=0;index<20;index++){
-      const volumeState=index%2===0;
-      const compressionState=Math.floor(index/2)%2===0;
-      const up=volumeState&&compressionState;
+      const channelZeroFirst=index%2===0;
       const sequence=Array.from({length:TEMPORAL_SEQUENCE_STEPS},()=>{
         const step=Array(TEMPORAL_SEQUENCE_CHANNELS).fill(0);
-        step[0]=volumeState?1.2:-1.2;
-        step[1]=compressionState?1.1:-1.1;
         step[19]=1.35;
         return step;
       });
-      const row=sample(group,index,{up});
+      for(let time=8;time<12;time++)
+        sequence[time][channelZeroFirst?0:1]=1.2;
+      for(let time=12;time<16;time++)
+        sequence[time][channelZeroFirst?1:0]=1.2;
+      const row=sample(group,index,{up:channelZeroFirst});
       row.temporal_sequence=sequence;
       rows.push(row);
     }
   }
-  const profile=buildTemporalNeuralProfile(rows,{epochs:24});
+  const profile=buildTemporalNeuralProfile(rows,{epochs:32});
   assert.equal(profile.trained,true);
   assert.equal(profile.regime_split_method,'SHARED_GLOBAL_TIME_SPLIT_WITH_REGIME_LOCAL_AUXILIARY_TREE_SPLITS_V1');
   assert.equal(profile.validation.evaluated,true);
