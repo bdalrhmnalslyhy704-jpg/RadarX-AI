@@ -529,3 +529,31 @@ export const NEURAL_CLOSURE_MARKET_DATA_POLICY=Object.freeze({
   no_synthetic_data:true,no_order_book_or_agg_trade_imputation:true,
   paper_trading:true,real_order_execution:false
 });
+
+/**
+ * Emit a mode-specific market-data contract. The prospective backfill does
+ * not use current 24h ticker volume to select or order candidates; its event
+ * gate is calculated from each decision-time 96-candle history window.
+ */
+export function buildNeuralClosureMarketDataPolicy({
+  prospectiveOnly=false,maxSymbols=100
+}={}){
+  if(typeof prospectiveOnly!=='boolean')
+    throw new TypeError('NEURAL_CLOSURE_POLICY_MODE_INVALID');
+  if(!prospectiveOnly)return NEURAL_CLOSURE_MARKET_DATA_POLICY;
+  if(!Number.isInteger(maxSymbols)||maxSymbols<10||maxSymbols>500)
+    throw new TypeError('NEURAL_CLOSURE_PROSPECTIVE_MAX_SYMBOLS_INVALID');
+  return {
+    ...NEURAL_CLOSURE_MARKET_DATA_POLICY,
+    candidate_universe_prefilter:
+      'CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_ALL_CANDIDATES_NO_CURRENT_TICKER_FILTER',
+    candidate_universe_scope:
+      'CURRENTLY_TRADING_BINANCE_SPOT_USDT_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS',
+    candidate_universe_max_symbols:maxSymbols,
+    current_24h_ticker_used_for_eligibility:false,
+    current_24h_ticker_used_for_ordering:false,
+    current_24h_ticker_volume_is_diagnostic_only:true,
+    historical_event_liquidity_gate:
+      'SUM_OF_96_CLOSED_15M_QUOTE_VOLUME_CANDLES_AT_EACH_DECISION_CLOSE'
+  };
+}
