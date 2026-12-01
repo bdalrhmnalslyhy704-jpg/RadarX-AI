@@ -600,6 +600,8 @@ export function buildNeuralClosureMarketDataPolicy({
     current_24h_ticker_used_for_ordering:false,
     current_24h_ticker_volume_is_diagnostic_only:true,
     historical_event_liquidity_gate:
-      'SUM_OF_96_CLOSED_15M_QUOTE_VOLUME_CANDLES_AT_EACH_DECISION_CLOSE'
+      'SUM_OF_96_CLOSED_15M_QUOTE_VOLUME_CANDLES_AT_EACH_DECISION_CLOSE',
+    history_start_handling:
+      'ALLOW_VERIFIED_LEADING_HISTORY_GAPS_ONLY_AND_ACCOUNT_PRELISTING_EVENTS'
   };
 }
