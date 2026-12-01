@@ -198,7 +198,10 @@ export function verifyProspectiveCohortRowCoverage({
         Object.keys(symbolResults.find(result=>
           String(result?.symbol??'').trim().toUpperCase()===item.symbol
         )?.historical_ineligibility_reasons??{}).some(reason=>
-          reason!=='HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM'))))
+          ![
+            'HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM',
+            'HISTORICAL_SYMBOL_HISTORY_NOT_YET_AVAILABLE_IN_BACKFILL_WINDOW'
+          ].includes(reason))))
     throw new Error('PROSPECTIVE_COHORT_SYMBOL_EVENT_COVERAGE_INVALID');
   const rowCounts=new Map(selected.map(symbol=>[symbol,0]));
   const rowIdentities=new Set();
