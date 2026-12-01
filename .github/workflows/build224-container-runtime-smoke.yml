@@ -34,12 +34,20 @@ jobs:
     steps:
       - name: Checkout Build 224 source
         uses: actions/checkout@v4
+      - name: Configure the required Node.js 22 runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - name: Install locked dependencies for behavioral tests
         run: npm ci
       - name: Run adaptive trader and radar outcome regression tests
         run: |
           node --check phase2/core/adaptive-trader-engine.mjs
           node --check phase2/core/adaptive-trader-worker.mjs
+          node --check phase2/core/adaptive-trader-execution.mjs
+          node --check phase2/core/cognitive-brain.mjs
+          node --check phase2/core/temporal-neural-brain.mjs
           node --check phase2/core/early-move-sentinel.mjs
           node --check phase2/core/radar-signal-outcomes.mjs
           node --check phase2/core/strong-move-radar.mjs
@@ -48,6 +56,7 @@ jobs:
           node --check android/app/src/main/assets/radar-outcome-audit.mjs
           node --check phase2/core/store.mjs
           node --test --test-timeout=60000 phase2/tests/radar-signal-outcomes.test.mjs phase2/tests/strong-move-radar.test.mjs
+          node --test --test-timeout=180000 phase2/tests/temporal-neural-brain.test.mjs phase2/tests/cognitive-brain.test.mjs
           node --test --test-timeout=60000 phase2/tests/adaptive-trader-engine.test.mjs phase2/tests/adaptive-trader-api.test.mjs phase2/tests/adaptive-trader-worker.test.mjs phase2/tests/adaptive-trader-execution.test.mjs phase2/tests/early-move-sentinel.test.mjs phase2/tests/pre-move-watch-notification.test.mjs phase2/tests/fcm-push.test.mjs
           node --test --test-timeout=60000 android/app/src/main/assets/tests/adaptive-trader-ui.test.mjs android/app/src/main/assets/tests/radar-outcome-audit-ui.test.mjs
       - name: Build exact container image
