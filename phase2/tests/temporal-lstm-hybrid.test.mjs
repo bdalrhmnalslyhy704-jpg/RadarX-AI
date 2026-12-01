@@ -229,7 +229,7 @@ test('Hurdle calibration split default refuses a thin positive class inside the 
   const rows=[],returns=[];
   for(let group=0;group<120;group++){
     const at=BASE+group*bucketMs;
-    for(let symbolIndex=0;symbolIndex<4;symbolIndex++){
+    for(let symbolIndex=0;symbolIndex<10;symbolIndex++){
       const index=group*4+symbolIndex;
       rows.push({
         id:'thin-default-'+index,symbol:'THINPAIR'+symbolIndex,
@@ -253,7 +253,7 @@ test('Hurdle calibration split default refuses a thin positive class inside the 
 test('Hurdle probability calibration split keeps an earlier training block, four-hour maturity purge, and later calibration block',()=>{
   const bucketMs=15*60*1000,horizonMs=4*60*60*1000;
   const rows=[],netReturns=[];
-  for(let group=0;group<50;group++){
+  for(let group=0;group<200;group++){
     const at=BASE+group*bucketMs;
     for(let symbolIndex=0;symbolIndex<4;symbolIndex++){
       const index=group*4+symbolIndex;
@@ -265,16 +265,16 @@ test('Hurdle probability calibration split keeps an earlier training block, four
     }
   }
   const split=splitTcnLstmHurdleProbabilityCalibrationRows(rows,netReturns,{
-    horizonMs,bucketMs,calibrationGroupFraction:0.2,
-    minimumTrainingGroups:20,minimumCalibrationGroups:8,minimumClassRows:8
+    horizonMs,bucketMs,calibrationGroupFraction:0.40,
+    minimumTrainingGroups:20,minimumCalibrationGroups:8,minimumClassRows:50
   });
   assert.equal(split.status,'READY');
-  assert.equal(split.diagnostics.training_groups,25);
+  assert.equal(split.diagnostics.training_groups,105);
   assert.equal(split.diagnostics.purged_groups,15);
-  assert.equal(split.diagnostics.calibration_groups,10);
-  assert.equal(split.diagnostics.training_rows,100);
-  assert.equal(split.diagnostics.purged_rows,60);
-  assert.equal(split.diagnostics.calibration_rows,40);
+  assert.equal(split.diagnostics.calibration_groups,80);
+  assert.equal(split.diagnostics.training_rows,1050);
+  assert.equal(split.diagnostics.purged_rows,150);
+  assert.equal(split.diagnostics.calibration_rows,800);
   assert.equal(split.diagnostics.chronology_valid,true);
   assert.equal(split.diagnostics.forward_label_horizon_valid,true);
   assert.equal(split.diagnostics.complete_decision_groups,true);
@@ -282,7 +282,16 @@ test('Hurdle probability calibration split keeps an earlier training block, four
   assert.ok(split.diagnostics.training_max_resolved_at<
     split.diagnostics.calibration_min_at);
   assert.ok(split.diagnostics.training_decision_time_gap_ms>=horizonMs);
+  assert.equal(split.diagnostics.training_net_return_support.positive,210);
+  assert.equal(split.diagnostics.training_net_return_support.non_positive,840);
+  assert.equal(split.diagnostics.calibration_net_return_support.positive,160);
+  assert.equal(split.diagnostics.calibration_net_return_support.non_positive,640);
+  assert.equal(split.diagnostics.minimum_class_rows,50);
+  assert.equal(split.diagnostics.minimum_probability_calibration_samples,100);
   assert.equal(split.diagnostics.validation_or_holdout_used,false);
+  assert.throws(()=>splitTcnLstmHurdleProbabilityCalibrationRows(rows,netReturns,{
+    horizonMs,bucketMs,calibrationGroupFraction:0.40,minimumClassRows:8
+  }),/HURDLE_PROBABILITY_CALIBRATION_SPLIT_INPUT_INVALID/);
 });
 
 test('auxiliary raw ranking logits drive deterministic Top-K per 15m bucket',()=>{
