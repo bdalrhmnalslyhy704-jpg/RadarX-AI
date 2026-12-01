@@ -19,6 +19,19 @@ const ALLOWED_ORIGINS=new Set(['https://api.binance.com','https://testnet.binanc
 function neuralLiveEligibility(profile){
   const network=profile?.neural_network||{};
   const comparison=network.holdout_comparison||{};
+  const temporal=profile?.temporal_network||{};
+  const temporalComparison=temporal.holdout_comparison||{};
+  const pairedPnl=temporalComparison.paired_pnl_bootstrap||{};
+  const pairedPnlPassed=pairedPnl.passed===true&&
+    Number(pairedPnl.paired_sample_count)>=100&&
+    Number(pairedPnl.independent_utc_day_blocks)>=20&&
+    Number(pairedPnl.model_trade_count)>=20&&
+    Number(pairedPnl.model_total_net_return_pct)>0&&
+    Number(pairedPnl.model_total_net_return_pct)>
+      Number(pairedPnl.logistic_total_net_return_pct)&&
+    Number(pairedPnl.bootstrap_ci_95_lower_pct)>0&&
+    Number(pairedPnl.one_sided_p_value)<=0.05&&
+    pairedPnl.resampling_unit==='UTC_DAY_CLUSTER';
   return profile?.method==='NESTED_PURGED_WALK_FORWARD_RESIDUAL_NEURAL_MODEL_V5'&&
     network.selected===true&&network.probability_ready===true&&network.live_eligibility_ready===true&&
     network.validation?.evaluated===true&&network.validation?.beat_base_rate===true&&
@@ -26,7 +39,12 @@ function neuralLiveEligibility(profile){
     Number(network.holdout?.sample_count)>=MIN_NEURAL_HOLDOUT_SAMPLES&&
     comparison.passed===true&&comparison.beats_base_rate===true&&
     comparison.beats_same_window_logistic===true&&comparison.beats_global_logistic===true&&
-    (comparison.beats_recent_logistic===true||comparison.beats_recent_logistic===null);
+    (comparison.beats_recent_logistic===true||comparison.beats_recent_logistic===null)&&
+    temporal.selected===true&&temporal.probability_ready===true&&
+    temporal.live_eligibility_ready===true&&
+    temporal.validation?.evaluated===true&&temporal.validation?.beat_base_rate===true&&
+    temporal.holdout?.evaluated===true&&temporal.holdout?.beat_base_rate===true&&
+    Number(temporal.holdout?.sample_count)>=MIN_NEURAL_HOLDOUT_SAMPLES&&pairedPnlPassed;
 }
 
 const FINITE=value=>{
