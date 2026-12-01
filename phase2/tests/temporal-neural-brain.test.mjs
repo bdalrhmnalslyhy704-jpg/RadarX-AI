@@ -73,6 +73,59 @@ test('temporal network fails closed without first-passage tensor samples',()=>{
   assert.equal(profile.temporal_label_resolution,'15M_ONLY');
 });
 
+test('first-passage hit must agree with the UP, DOWN or FLAT label',()=>{
+  const wrongUp={
+    ...sample(0,0,{up:true}),
+    first_passage:{hit:'STOP_LEVEL_REACHED_FIRST',outcome:'UP',path_resolution:'15M'}
+  };
+  const wrongDown={
+    ...sample(0,1,{up:false}),
+    first_passage:{hit:'TAKE_PROFIT_REACHED_FIRST',outcome:'DOWN',path_resolution:'15M'}
+  };
+  const wrongFlat={
+    ...sample(0,2,{up:false}),
+    outcome:'FLAT',return_pct:0,
+    first_passage:{hit:'TAKE_PROFIT_REACHED_FIRST',outcome:'FLAT',path_resolution:'15M'}
+  };
+  const validFlat={
+    ...sample(0,3,{up:false}),
+    outcome:'FLAT',return_pct:0,
+    first_passage:{hit:'NEITHER_LEVEL_REACHED_WITHIN_4H',outcome:'FLAT',path_resolution:'15M'}
+  };
+  const profile=buildTemporalNeuralProfile([wrongUp,wrongDown,wrongFlat,validFlat]);
+  assert.equal(profile.resolved_samples,1,
+    'contradictory barrier-hit metadata must not enter training, validation or holdout');
+  assert.equal(profile.probability_ready,false);
+});
+
+test('failed outer validation leaves both TCN and tree holdouts sealed',()=>{
+  const rows=[];
+  for(let group=0;group<20;group++){
+    for(let index=0;index<24;index++){
+      const row=sample(group,index,{up:index<6});
+      row.temporal_sequence=Array.from({length:TEMPORAL_SEQUENCE_STEPS},()=>{
+        const step=Array(TEMPORAL_SEQUENCE_CHANNELS).fill(0);
+        step[19]=1.35;
+        return step;
+      });
+      rows.push(row);
+    }
+  }
+  const profile=buildTemporalNeuralProfile(rows,{epochs:1});
+  const regime=profile.regime_specialists.BTC_RISK_ON;
+  assert.ok(profile.supported_regimes.includes('BTC_RISK_ON'));
+  assert.equal(regime.validation_passed,false);
+  assert.equal(regime.holdout_model.evaluated,false);
+  assert.equal(regime.holdout_logistic.evaluated,false);
+  assert.equal(profile.holdout.evaluated,false);
+  assert.equal(profile.holdout_comparison.sample_count,0);
+
+  const tree=profile.temporal_boosted_tree.regime_specialists.BTC_RISK_ON;
+  assert.equal(tree.validation_passed,false);
+  assert.equal(tree.holdout.evaluated,false);
+  assert.equal(tree.holdout_logistic.evaluated,false);
+});
+
 test('temporal boosted trees compete on the same first-passage target with regime-local purged blocks',()=>{
   const rows=[];
   const groups=70,perGroup=20;
