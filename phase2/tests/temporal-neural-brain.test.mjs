@@ -210,7 +210,7 @@ test('temporal boosted trees compete on the same first-passage target with regim
     for(let index=0;index<perGroup;index++){
       const volumeState=index%2===0;
       const compressionState=Math.floor(index/2)%2===0;
-      const up=volumeState&&compressionState;
+      const up=volumeState!==compressionState;
       const at=BASE_TIME+group*EIGHT_HOURS;
       const sequence=Array.from({length:TEMPORAL_SEQUENCE_STEPS},()=>{
         const step=Array(TEMPORAL_SEQUENCE_CHANNELS).fill(0);
@@ -399,10 +399,15 @@ test('one shared TCN passes independent outer gates in each supported BTC regime
       rows.push(row);
     }
   }
-  const profile=buildTemporalNeuralProfile(rows,{epochs:8});
+  const profile=buildTemporalNeuralProfile(rows,{epochs:24});
   assert.equal(profile.trained,true);
   assert.equal(profile.regime_split_method,'SHARED_GLOBAL_TIME_SPLIT_WITH_REGIME_LOCAL_AUXILIARY_TREE_SPLITS_V1');
   assert.equal(profile.validation.evaluated,true);
+  assert.equal(profile.shared_model_selection_passed,true,
+    'the TCN must clear the internal selection gate on a non-linearly separable XOR target');
+  assert.ok(profile.validation.pooled_logistic_brier_score-
+    profile.validation.model_brier_score>0.003,
+    'outer TCN must beat its fixed Logistic comparator by the unchanged 0.003 margin');
   assert.equal(profile.holdout.evaluated,true,JSON.stringify({
     shared_selection_passed:profile.shared_model_selection_passed,
     selected:profile.selected,
