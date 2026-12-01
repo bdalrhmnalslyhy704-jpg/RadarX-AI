@@ -151,23 +151,22 @@ function extractReportRows(report,metadata={}){
   return output;
 }
 
-export function buildHistoricalLearningDataset(reports=[],{
+export function summarizeHistoricalLearningDatasetRows(classifiedRows=[],{
   moderateMovePct=HISTORICAL_LEARNING_LAB_DEFAULTS.moderate_move_pct,
-  strongMovePct=HISTORICAL_LEARNING_LAB_DEFAULTS.strong_move_pct,
-  reportMetadata={}
+  strongMovePct=HISTORICAL_LEARNING_LAB_DEFAULTS.strong_move_pct
 }={}){
-  const rows=[];
-  for(const report of arr(reports)){
-    const metadata=reportMetadata?.[String(report?.id??report?.window?.id??report?.window?.start??'')]??{};
-    rows.push(...extractReportRows(report,metadata));
-  }
-  const classified=rows.map(row=>classifyHistoricalLearningRow(row,{moderateMovePct,strongMovePct}));
+  const classified=arr(classifiedRows);
   const byDecisionTime=classified.slice().sort((a,b)=>(a.timestamp??Infinity)-(b.timestamp??Infinity)||a.symbol.localeCompare(b.symbol));
   const counts={STRONG_MOVE:0,MODERATE_MOVE:0,NO_TARGET_MOVE:0,UNKNOWN:0};
   const decisions={EARLY_SIGNAL_SUCCESS:0,SIGNAL_SUCCESS:0,EARLY_SIGNAL_FAILED:0,FALSE_ALERT:0,MISSED_MOVE_DECISION:0,CORRECT_REJECTION:0,OUTCOME_UNAVAILABLE:0,DATA_INTEGRITY_REJECTED:0,DATA_COVERAGE_BLOCKED:0};
+  let integrityRejected=0,outcomeLabeled=0,outcomeUnavailable=0,dataCoverageBlocked=0;
   for(const row of classified){
     counts[row.move_class]=(counts[row.move_class]??0)+1;
     decisions[row.outcome_class]=(decisions[row.outcome_class]??0)+1;
+    if(row.integrity_issues?.length>0)integrityRejected++;
+    if(['STRONG_MOVE','MODERATE_MOVE','NO_TARGET_MOVE'].includes(row.move_class))outcomeLabeled++;
+    if(row.outcome_class==='OUTCOME_UNAVAILABLE')outcomeUnavailable++;
+    if(row.outcome_class==='DATA_COVERAGE_BLOCKED')dataCoverageBlocked++;
   }
   return {
     schema_version:'RADARX_HISTORICAL_LEARNING_DATASET_V1',
@@ -175,10 +174,10 @@ export function buildHistoricalLearningDataset(reports=[],{
     rows:byDecisionTime,
     dataset_summary:{
       decision_rows:byDecisionTime.length,
-      integrity_rejected_rows:byDecisionTime.filter(x=>x.integrity_issues.length>0).length,
-      outcome_labeled_rows:byDecisionTime.filter(x=>['STRONG_MOVE','MODERATE_MOVE','NO_TARGET_MOVE'].includes(x.move_class)).length,
-      outcome_unavailable_rows:byDecisionTime.filter(x=>x.outcome_class==='OUTCOME_UNAVAILABLE').length,
-    data_coverage_blocked_rows:byDecisionTime.filter(x=>x.outcome_class==='DATA_COVERAGE_BLOCKED').length,
+      integrity_rejected_rows:integrityRejected,
+      outcome_labeled_rows:outcomeLabeled,
+      outcome_unavailable_rows:outcomeUnavailable,
+      data_coverage_blocked_rows:dataCoverageBlocked,
       move_class_counts:counts,
       decision_outcome_counts:decisions,
       thresholds:{moderate_move_pct:Math.max(0.1,Number(moderateMovePct)||5),strong_move_pct:Math.max(Number(moderateMovePct)||5,Number(strongMovePct)||15)},
@@ -191,6 +190,20 @@ export function buildHistoricalLearningDataset(reports=[],{
     },
     policy:{market:'BINANCE_SPOT',paper_trading:true,real_order_execution:false,confidence_score:'UNKNOWN',live_threshold_updates:false}
   };
+}
+
+export function buildHistoricalLearningDataset(reports=[],{
+  moderateMovePct=HISTORICAL_LEARNING_LAB_DEFAULTS.moderate_move_pct,
+  strongMovePct=HISTORICAL_LEARNING_LAB_DEFAULTS.strong_move_pct,
+  reportMetadata={}
+}={}){
+  const rows=[];
+  for(const report of arr(reports)){
+    const metadata=reportMetadata?.[String(report?.id??report?.window?.id??report?.window?.start??'')]??{};
+    rows.push(...extractReportRows(report,metadata));
+  }
+  const classified=rows.map(row=>classifyHistoricalLearningRow(row,{moderateMovePct,strongMovePct}));
+  return summarizeHistoricalLearningDatasetRows(classified,{moderateMovePct,strongMovePct});
 }
 
 function validMetricRows(dataset){
