@@ -1,4 +1,4 @@
-import {ADAPTIVE_TRADER_POLICY,buildAdaptiveLearningProfile,findMissedMoverEvents,applyAdaptiveLearning,buildAdaptiveTraderRecommendation,createPaperPortfolio,openPaperPosition,advancePaperPortfolio,estimatePaperEquity} from './adaptive-trader-engine.mjs';
+import {ADAPTIVE_TRADER_POLICY,buildAdaptiveLearningProfile,findMissedMoverEvents,applyAdaptiveLearning,buildAdaptiveTraderRecommendation,createPaperPortfolio,openPaperPosition,advancePaperPortfolio,estimatePaperEquity,recordPaperEquitySnapshot} from './adaptive-trader-engine.mjs';
 import {buildAdaptiveTraderPaperValidationProfile} from './adaptive-trader-execution.mjs';
 import {COGNITIVE_MODEL_BUILD_CONTRACT,buildCognitiveLearningProfile,buildCognitivePrequentialProfile,assessCognitiveCandidate,applyCognitiveRankAdjustment} from './cognitive-brain.mjs';
 import {buildRadarOutcomeLearningSnapshot,applyRadarOutcomeLearningAdjustment} from './radar-outcome-learning.mjs';
@@ -157,7 +157,9 @@ export class AdaptiveTraderWorker{
             paper_portfolio:saved.paper_portfolio&&saved.paper_portfolio.mode==='PAPER_ONLY'&&saved.paper_portfolio.real_order_execution===false&&
               Array.isArray(saved.paper_portfolio.open_positions)&&Array.isArray(saved.paper_portfolio.closed_trades)
               ?{...createServerPaperPortfolio(),...saved.paper_portfolio,enabled:true,paper_trading:true,real_order_execution:false,
-                open_positions:saved.paper_portfolio.open_positions.slice(-3),closed_trades:saved.paper_portfolio.closed_trades.slice(-2000)}
+                open_positions:saved.paper_portfolio.open_positions.slice(-3),closed_trades:saved.paper_portfolio.closed_trades.slice(-2000),
+                equity_curve:Array.isArray(saved.paper_portfolio.equity_curve)
+                  ?saved.paper_portfolio.equity_curve.slice(-100000):[]}
               :createServerPaperPortfolio()
           };
           this.state.paper_validation_profile=buildAdaptiveTraderPaperValidationProfile(this.state.paper_portfolio);
@@ -596,6 +598,8 @@ recordServerPaperPortfolio(snapshot,now){
       if(openedResult.opened)opened++;
     }
     paper.updated_at=Number(now);
+    const afterEntryEquitySnapshot=recordPaperEquitySnapshot(
+      paper,now,'FRESH_SCAN_AFTER_PAPER_ENTRIES');
     this.state.paper_validation_profile=buildAdaptiveTraderPaperValidationProfile(paper);
     this.state.paper_activity={
       last_updated_at:Number(now),
