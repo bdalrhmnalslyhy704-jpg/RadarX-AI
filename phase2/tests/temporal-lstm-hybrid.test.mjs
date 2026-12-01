@@ -924,6 +924,7 @@ test('rank-head execution diagnostics quantify lift against the same frozen Logi
   });
 });
 
+// [RUN-HURDLE-INNER-ONLY] a thin class support must leave both Hurdle heads unfitted.
 test('TCN-LSTM fits return and downside heads on later purged rows unseen by the encoder',()=>{
   const addDownside=(rows)=>rows.map((row,index)=>({
     ...row,
@@ -975,9 +976,12 @@ test('TCN-LSTM fits return and downside heads on later purged rows unseen by the
   assert.equal(profile.training.execution_regression_heads.hurdle_return_head.validation_or_holdout_used,
     false);
   assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.fitted,
-    true);
-  assert.equal(profile.model.executionHurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED.fitted,true);
-  assert.equal(profile.model.executionHurdleReturnHeads.POOLED_ONLY.fitted,true);
+    false);
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.reason,
+    'HURDLE_RETURN_HEAD_CLASS_SUPPORT_TOO_SMALL');
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.minimum_class_rows,50);
+  assert.equal(profile.model.executionHurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED.fitted,false);
+  assert.equal(profile.model.executionHurdleReturnHeads.POOLED_ONLY.fitted,false);
   assert.equal(profile.training.execution_regression_heads.logit_context_augmented.feature_count,
     5*TCN_LSTM_HIDDEN+4);
   assert.equal(profile.training.execution_regression_heads.pooled_only_reference.feature_count,
