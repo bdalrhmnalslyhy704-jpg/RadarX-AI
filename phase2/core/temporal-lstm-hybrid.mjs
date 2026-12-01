@@ -307,6 +307,10 @@ export function splitTcnLstmHurdleProbabilityCalibrationRows(rows, netReturns, {
     horizon_ms:Number(horizonMs),
     bucket_ms:Number(bucketMs),
     calibration_group_fraction:Number(calibrationGroupFraction),
+    minimum_training_groups:Number(minimumTrainingGroups),
+    minimum_calibration_groups:Number(minimumCalibrationGroups),
+    minimum_class_rows:Number(minimumClassRows),
+    minimum_probability_calibration_samples:TCN_LSTM_HURDLE_MIN_CALIBRATION_SAMPLES,
     available_decision_groups:groups.length,
     validation_or_holdout_used:false
   };
