@@ -12,9 +12,9 @@ const clamp = (value, minimum, maximum) =>
  * purged calibration block that is disjoint from the Hurdle head fit block.
  */
 export function fitHurdlePositiveReturnCalibration(rawProbabilities, netReturns, {
-  minimumSamples = 30,
-  minimumPositive = 8,
-  minimumNegative = 8,
+  minimumSamples = 100,
+  minimumPositive = 50,
+  minimumNegative = 50,
   iterations = 800,
   learningRate = 0.03,
   regularization = 0.05
@@ -323,7 +323,7 @@ function predictConditionalMean(normalized, model) {
  * purged execution-head calibration block, disjoint from the Hurdle fit block.
  */
 export function fitHurdleConditionalMeanCalibration(rawConditionalMeans,netReturns,{
-  positiveClass=true,minimumSamples=8,iterations=400,learningRate=0.02,
+  positiveClass=true,minimumSamples=50,iterations=400,learningRate=0.02,
   regularization=0.05,huberDelta=1
 }={}) {
   if(!Array.isArray(rawConditionalMeans)||!Array.isArray(netReturns)||
