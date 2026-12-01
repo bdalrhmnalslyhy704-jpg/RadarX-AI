@@ -16,7 +16,10 @@ export const HURDLE_V2_FEATURE_SCHEMA =
 export const HURDLE_V2_OBJECTIVE =
   'RADARX_HURDLE_V2_BINARY_LOGISTIC_NLL_PLUS_CLASS_CONDITIONAL_HUBER_PURGED_AFFINE_CALIBRATION_V2';
 export const HURDLE_V2_CALIBRATION_ID =
-  'RADARX_HURDLE_V2_PURGED_EXECUTION_HEAD_PLATT_AND_CLASS_MEAN_CALIBRATION_V2';
+  'RADARX_HURDLE_V2_PURGED_EXECUTION_HEAD_PLATT_AND_CLASS_MEAN_CALIBRATION_V3_SUPPORT_50_100';
+export const HURDLE_V2_MIN_TRAINING_CLASS_ROWS = 50;
+export const HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS = 50;
+export const HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES = 100;
 
 const HURDLE_V2_FIXED_DATASET_ROWS = 32300;
 const HURDLE_V2_FIXED_DATASET_SHA256 =
@@ -133,7 +136,7 @@ function validateConditionalMeanCalibration(calibration,positive,probabilityCali
     calibration?.fitted!==true||calibration?.class_condition!==expectedClass||
     !finite(calibration?.slope)||calibration.slope<0.05||calibration.slope>8||
     !finite(calibration?.intercept)||calibration.intercept< -8||calibration.intercept>8||
-    !Number.isInteger(calibration?.samples)||calibration.samples<8||
+    !Number.isInteger(calibration?.samples)||calibration.samples<HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS||
     calibration.samples!==expectedSamples||
     calibration?.fit_boundary!=='PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY'||
     calibration?.target_definition!=='REALIZED_FIRST_TOUCH_RETURN_MINUS_FIXED_ROUND_TRIP_COST'||
@@ -185,11 +188,11 @@ function validateHead(head, names, name) {
     calibration.training_partition==='PURGED_INNER_TRAINING_EXECUTION_HEAD_TRAINING_BLOCK'&&
     calibration.calibration_partition==='PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK'&&
     Number.isInteger(calibration.training_rows)&&calibration.training_rows>=20&&
-    Number.isInteger(calibration.training_positive_rows)&&calibration.training_positive_rows>=8&&
-    Number.isInteger(calibration.training_non_positive_rows)&&calibration.training_non_positive_rows>=8&&
-    Number.isInteger(calibration.calibration_rows)&&calibration.calibration_rows>=30&&
-    Number.isInteger(calibration.calibration_positive_rows)&&calibration.calibration_positive_rows>=8&&
-    Number.isInteger(calibration.calibration_non_positive_rows)&&calibration.calibration_non_positive_rows>=8&&
+    Number.isInteger(calibration.training_positive_rows)&&calibration.training_positive_rows>=HURDLE_V2_MIN_TRAINING_CLASS_ROWS&&
+    Number.isInteger(calibration.training_non_positive_rows)&&calibration.training_non_positive_rows>=HURDLE_V2_MIN_TRAINING_CLASS_ROWS&&
+    Number.isInteger(calibration.calibration_rows)&&calibration.calibration_rows>=HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES&&
+    Number.isInteger(calibration.calibration_positive_rows)&&calibration.calibration_positive_rows>=HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS&&
+    Number.isInteger(calibration.calibration_non_positive_rows)&&calibration.calibration_non_positive_rows>=HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS&&
     Number.isInteger(calibration.purged_rows)&&calibration.purged_rows>0&&
     Number.isInteger(calibration.horizon_ms)&&calibration.horizon_ms===14_400_000&&
     finite(calibration.training_max_at)&&finite(calibration.training_max_resolved_at)&&
@@ -613,7 +616,7 @@ export function createHurdleV2Artifact({
       pooled: hashObject(pooled)
     },
     model_family: 'TCN_LSTM_HURDLE_EXPECTED_NET_RETURN',
-    model_version: 'HURDLE_V2_FEATURE_CONDITIONAL_MEANS_V5_PURGED_CLASS_MEAN_AND_PLATT_CALIBRATION_EXECUTION_POLICY',
+    model_version: 'HURDLE_V2_FEATURE_CONDITIONAL_MEANS_V6_PURGED_CLASS_MEAN_PLATT_SUPPORT_50_100_EXECUTION_POLICY',
     code_commit_sha: String(codeCommitSha).toLowerCase(),
     dataset_sha256: String(datasetSha256).toLowerCase(),
     input_file_sha256: String(inputFileSha256).toLowerCase(),
