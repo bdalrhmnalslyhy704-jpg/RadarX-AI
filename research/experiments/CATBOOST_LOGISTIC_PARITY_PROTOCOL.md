@@ -1,39 +1,50 @@
-# CatBoost vs Logistic — Build224 Inner-Only Experiment
+# CatBoost vs Logistic — Build224 Profitability Top-K Experiment
 
-Status: active research-only implementation. The classifier and PairLogit ranker have been trained and compared on the frozen cohort. The classifier did not pass the ranking-loss gate. The first PairLogit ranker improved pairwise accuracy on all three inner folds but did not beat Logistic pairwise log-loss on folds 1 and 2. A purged training-only early-stopping candidate is now under test.
+Status: active research-only challenger. This branch changes the PairLogit training-pair objective to align it with executable net profitability. It does not relax any scientific or execution gate and does not promote a model.
 
 ## Frozen controls
-- Immutable cohort SHA-256: \`f9923205db04e0356b0df078c138b8862987b42bbf81b7e329d29179392f8a77\`; 32,300 rows; 24 × 29 temporal inputs.
+- Immutable cohort SHA-256: `f9923205db04e0356b0df078c138b8862987b42bbf81b7e329d29179392f8a77`; 32,300 rows; 24 × 29 temporal inputs.
 - Preserve the existing 60/20/20 chronological split, purged expanding folds, and complete 15-minute decision groups.
 - Logistic comparator: project's full-batch gradient-descent implementation, same 696 ordered temporal features, eight fixed configurations, three early tuning folds, and one-day purge.
-- Labels: first touch +3% before -2% within four hours; 30 bps round-trip cost.
-- Holdout remains locked. Outer validation was opened once in an earlier exploratory diagnostic and is deliberately not reused for the current ranker iterations.
+- Outcome target for the classification gate: realized return strictly greater than 0.30% after 30 bps round-trip cost.
+- Pair ranking uses realized net return after the same 30 bps cost; minimum pair gap remains 0.50 percentage points.
+- Holdout remains locked. Outer validation was consumed in an earlier diagnostic and is deliberately not reused. This branch reports inner walk-forward OOF evidence only.
 - Paper/research only. No production promotion or live orders.
 
+## Why this challenger exists
+The previous 30 November CatBoost/PairLogit inner-OOF diagnostic achieved 55.07% pairwise accuracy, but execution still failed:
+- 138 trades.
+- 38.41% win rate.
+- Net PnL: -1.532%.
+- Maximum drawdown: 1.663%.
+- Paired net-PnL difference versus the positive-net-return Logistic comparator: mean -0.391%; bootstrap probability of a positive difference 21.7%.
+- The win-rate, positive-PnL and paired-superiority gates failed.
+
+The previous pair strategy, `RETURN_EXTREMES_V1`, trained on a small set of return-extreme pairs. That can improve broad return ordering without forcing the model to distinguish net-profitable opportunities from non-profitable ones. This branch directly targets that mismatch.
+
 ## Implemented challenger
-- CatBoost classifier with Logloss is retained as a probability diagnostic.
-- Primary ranker: CatBoostRanker with \`PairLogit\`.
-- Training pairs reproduce \`RETURN_EXTREMES_V1\`: realized net return after 30 bps, minimum 0.50 percentage-point gap, up to four return-extreme pairs per simultaneous 15-minute group.
-- Pair construction for each fold's ranker fit uses only that fold's training rows.
-- Current improvement under test: choose the ranker tree count using a later 20% chronological calibration block inside the fold's training partition, with a full UTC-day purge, matured-label assertion, and PairLogit early stopping. The fold validation is used only for scoring.
-- Tests cover exact Logistic fold parity, chronological purge, groupwise return-pair construction, CatBoost PairLogit Pool and inference, and train-only ranker early stopping.
+- CatBoost classifier with Logloss remains a diagnostic probability estimator for positive net return.
+- Primary ranker remains CatBoostRanker with `PairLogit`.
+- New pair strategy: `PROFITABILITY_TOPK_V2`.
+  1. Pair each positive-after-cost opportunity above non-positive opportunities in the same 15-minute decision group.
+  2. Also order positive-after-cost opportunities by their net return.
+  3. Sample up to 16 pairs per decision group, with an initial 50/50 budget between the two pair duties and deterministic refill when one class of pair is scarce.
+- The same exact pair builder is used for training, early stopping, and fold-scored pairwise metrics.
+- All pairs for each fold are created only from that fold's training rows. Early stopping and entry-policy selection remain on separate, purged, matured-label blocks inside the fold's training partition.
+- The classifier's probability gate is unchanged and selected using train-only policy-selection data; its threshold is frozen before OOF scoring.
+- Matched Logistic controls and the project-native paper portfolio simulator remain unchanged.
 
-## Results so far
-The fixed-iteration 700-tree PairLogit ranker produced:
+## Required validation
+First, all three inner folds must beat Logistic on both pairwise accuracy and pairwise log-loss using the same profitability-aligned pairs. If this does not pass, the experiment stops at the ranker gate.
 
-| Inner fold | Logistic pairwise accuracy | Ranker pairwise accuracy | Logistic pairwise log-loss | Ranker pairwise log-loss |
-|---|---:|---:|---:|---:|
-| 1 | 40.3846% | 46.7949% | 0.80479642 | 0.84155763 |
-| 2 | 47.4359% | 49.6795% | 0.75733836 | 0.76128559 |
-| 3 | 43.9103% | 59.9359% | 0.76889105 | 0.68411280 |
-
-Interpretation: pairwise accuracy improved on all three folds, but the strict dual-metric gate failed on folds 1 and 2 because PairLogit loss was still worse. No claim of overall superiority or profitability is made. The newer purged early-stopping candidate must be re-evaluated on the same inner-fold protocol before any next gate.
-
-## Decision rule
-All three inner folds must beat Logistic on pairwise accuracy and pairwise log-loss. Only after that may the workflow proceed to:
-1. Paired bootstrap evidence of net-PnL improvement over matched Logistic opportunities.
+After that, the unchanged execution gates must all pass on chronological inner OOF only:
+1. At least 20 executed trades.
 2. Win rate at least 55%.
-3. Positive net PnL after 30 bps round-trip costs.
+3. Positive net PnL after 30 bps round-trip cost.
 4. Maximum drawdown no more than 8%.
+5. Matched trade counts against both Logistic controls.
+6. Paired moving-block bootstrap superiority over both Logistic controls, with 95% lower confidence bounds above zero and probability above zero at least 95%.
 
-No thresholds may be relaxed. A completed CI job is only an engineering result, not a model-performance pass. Never tune against outer validation or the untouched holdout.
+Only a candidate passing all these conditions could be considered for a later, separately authorized outer-validation review. The existing outer validation must not be reused, and the untouched holdout must remain sealed.
+
+A completed CI job is only an engineering result, not a model-performance pass. No thresholds may be relaxed. No model in this branch is eligible for production or live orders.
