@@ -717,6 +717,10 @@ test('Hurdle class-conditional return means are separately calibrated on the lat
   assert.match(contract,/HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS = 50/);
   assert.match(contract,/HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES = 100/);
   assert.match(contract,/CALIBRATION_SUPPORT_CONTRACT_INVALID/);
+  assert.match(contract,/training_positive_rows\+calibration\.training_non_positive_rows===calibration\.training_rows/);
+  assert.match(contract,/calibration_positive_rows\+calibration\.calibration_non_positive_rows===calibration\.calibration_rows/);
+  assert.match(contract,/HURDLE_V2_CROSS_HEAD_CALIBRATION_PARTITION_MISMATCH/);
+  assert.match(contract,/sameHurdleCalibrationPartition/);
   assert.match(returnHead,/HURDLE_MIN_TRAINING_CLASS_ROWS = 50/);
   assert.match(returnHead,/HURDLE_MIN_CALIBRATION_CLASS_ROWS = 50/);
   assert.match(returnHead,/HURDLE_MIN_PROBABILITY_CALIBRATION_SAMPLES = 100/);
