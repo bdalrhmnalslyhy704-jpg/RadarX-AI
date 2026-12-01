@@ -98,6 +98,21 @@ test('first-passage hit must agree with the UP, DOWN or FLAT label',()=>{
   assert.equal(profile.probability_ready,false);
 });
 
+test('conflicting duplicate first-passage labels invalidate the whole pair/candle independently of order',()=>{
+  const up=sample(4,0,{up:true});
+  const down={
+    ...sample(4,0,{up:false}),
+    id:'CONFLICTING-DOWN-LABEL',
+    outcome:'DOWN',
+    first_passage:{hit:'STOP_LEVEL_REACHED_FIRST',outcome:'DOWN',path_resolution:'15M'}
+  };
+  for(const rows of [[up,down],[down,up]]){
+    const profile=buildTemporalNeuralProfile(rows);
+    assert.equal(profile.resolved_samples,0,
+      'input ordering must not decide which conflicting label is retained');
+  }
+});
+
 test('failed outer validation leaves both TCN and tree holdouts sealed',()=>{
   const rows=[];
   for(let group=0;group<20;group++){
