@@ -579,7 +579,7 @@ recordServerPaperPortfolio(snapshot,now){
     }
     const paper=this.state.paper_portfolio;
     paper.enabled=true;paper.paper_trading=true;paper.real_order_execution=false;
-    const advanced=advancePaperPortfolio(paper,snapshot.latest_prices,now);
+    const advanced=advancePaperPortfolio(paper,snapshot.latest_prices,now,snapshot.as_of);
     const candidates=[...(snapshot.candidates||[])].sort((a,b)=>(Number(b.score)||0)-(Number(a.score)||0));
     let opened=0;
     for(const candidate of candidates){
