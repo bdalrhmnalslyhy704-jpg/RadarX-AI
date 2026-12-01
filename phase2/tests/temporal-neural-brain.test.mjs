@@ -136,7 +136,7 @@ test('paired PnL simulation ranks simultaneous entries by each model score under
 
 test('paired PnL bootstrap rejects positive aggregate PnL without statistically significant day-level superiority',()=>{
   const observations=pairedPnlFixture({
-    grossReturnForDay:day=>day<18?0.6:-1.0
+    grossReturnForDay:day=>day<16?0.6:-0.8
   });
   const result=evaluatePairedPnlBootstrap(observations,'positive-net-but-uncertain');
   assert.equal(result.paired_sample_count,100);
