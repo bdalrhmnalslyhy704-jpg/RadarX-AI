@@ -1983,7 +1983,7 @@ export function buildTemporalNeuralProfile(samples = [], {
       required_holdout_negative_samples:minRegimeNegative,
       selected:result.validation_passed===true,
       probability_ready:result.holdout_passed===true,
-      live_eligibility_ready:result.holdout_passed===true&&
+      live_eligibility_ready:liveReady&&result.holdout_passed===true&&
         Number(result.holdout_model?.sample_count)>=liveHoldoutSamples,
       validation_brier:result.validation_model?.model_brier_score??null,
       validation_diagnostic_only:result.validation_passed!==true&&result.validation_model?.evaluated===true,
@@ -2142,6 +2142,8 @@ export function buildTemporalNeuralProfile(samples = [], {
       selected_regime_sample_count:selectedRegimeHoldoutSamples,
       required_live_holdout_samples:liveHoldoutSamples,
       required_brier_margin:comparisonMargin,
+      paired_pnl_bootstrap:pairedPnlBootstrap,
+      paired_pnl_exclusions:pairedPnlExclusions,
       tcn_brier_score:holdoutModel.model_brier_score,
       pooled_logistic_brier_score:holdoutLogistic.model_brier_score,
       beats_base_rate:holdoutPassed,
