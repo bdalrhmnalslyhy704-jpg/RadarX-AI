@@ -223,6 +223,31 @@ test('Hurdle execution calibration requires both class means and Platt calibrato
   assert.ok(rejected.failed_checks.includes('probability_calibrator_provenance'));
 });
 
+test('Hurdle calibration split default refuses a thin positive class inside the later calibration window',()=>{
+  const bucketMs=15*60*1000,horizonMs=4*60*60*1000;
+  const rows=[],returns=[];
+  for(let group=0;group<120;group++){
+    const at=BASE+group*bucketMs;
+    for(let symbolIndex=0;symbolIndex<4;symbolIndex++){
+      const index=group*4+symbolIndex;
+      rows.push({
+        id:'thin-default-'+index,symbol:'THINPAIR'+symbolIndex,
+        at,resolved_at:at+4*60*60*1000
+      });
+      returns.push(symbolIndex===0?1.0:-0.7);
+    }
+  }
+  const split=splitTcnLstmHurdleProbabilityCalibrationRows(rows,returns,{
+    horizonMs,bucketMs,calibrationGroupFraction:0.40
+  });
+  assert.equal(split.status,'UNAVAILABLE');
+  assert.equal(split.reason,'HURDLE_CALIBRATION_SUPPORT_OR_CHRONOLOGY_FAILED');
+  assert.equal(split.diagnostics.calibration_net_return_support.positive,48);
+  assert.equal(split.diagnostics.calibration_net_return_support.non_positive,144);
+  assert.equal(split.diagnostics.minimum_class_rows,undefined);
+  assert.equal(split.diagnostics.validation_or_holdout_used,false);
+});
+
 test('Hurdle probability calibration split keeps an earlier training block, four-hour maturity purge, and later calibration block',()=>{
   const bucketMs=15*60*1000,horizonMs=4*60*60*1000;
   const rows=[],netReturns=[];
