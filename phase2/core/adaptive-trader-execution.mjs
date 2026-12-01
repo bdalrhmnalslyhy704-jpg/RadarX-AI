@@ -41,36 +41,101 @@ const isLeveraged=value=>/(?:UP|DOWN|BULL|BEAR)USDT$/.test(safeSymbol(value));
 const sha=value=>createHash('sha256').update(String(value)).digest('hex');
 const clientId=(prefix,value)=>prefix+sha(value).slice(0,28);
 
-export function buildAdaptiveTraderPaperValidationProfile(portfolio,{minTrades=100,minWinRatePct=55,maxAllowedDrawdownPct=8}={}){
+export function buildAdaptiveTraderPaperValidationProfile(portfolio,{minTrades=100,minWinRatePct=55,maxAllowedDrawdownPct=8,maxEquityObservationGapMs=5*60*1000}={}){
   const allRows=(Array.isArray(portfolio?.closed_trades)?portfolio.closed_trades:[])
     .filter(row=>row&&row.paper_trading===true&&row.real_order_execution===false&&
+      row.market_data_status==='FRESH_QUOTE'&&
+      FINITE(row.opened_at)!==null&&FINITE(row.closed_at)!==null&&
+      FINITE(row.opened_at)>0&&FINITE(row.closed_at)>FINITE(row.opened_at)&&
       FINITE(row.net_pnl)!==null&&FINITE(row.net_return_pct)!==null)
-    .map(row=>({closed_at:FINITE(row.closed_at)??0,net_pnl:FINITE(row.net_pnl),net_return_pct:FINITE(row.net_return_pct)}))
-    .sort((a,b)=>a.closed_at-b.closed_at);
+    .map(row=>({
+      opened_at:FINITE(row.opened_at),closed_at:FINITE(row.closed_at),
+      net_pnl:FINITE(row.net_pnl),net_return_pct:FINITE(row.net_return_pct)
+    }))
+    .sort((a,b)=>a.closed_at-b.closed_at||a.opened_at-b.opened_at);
   const required=Math.max(100,Math.trunc(Number(minTrades)||100));
   const requiredWinRate=Math.max(55,Number(minWinRatePct)||55);
-  const allowedDrawdown=Math.min(8,Math.max(0,Number.isFinite(Number(maxAllowedDrawdownPct))?Number(maxAllowedDrawdownPct):8));
+  const allowedDrawdown=Math.min(8,Math.max(0,
+    Number.isFinite(Number(maxAllowedDrawdownPct))?Number(maxAllowedDrawdownPct):8));
+  const maxGap=Math.max(60_000,Math.trunc(Number(maxEquityObservationGapMs)||5*60*1000));
   const rows=allRows.slice(-required);
-  let wins=0,totalNet=0,equity=FINITE(portfolio?.starting_balance)||10000,peak=equity,observedMaxDrawdownPct=0;
-  for(const row of rows){
-    if(row.net_pnl>0)wins++;
-    totalNet+=row.net_pnl;equity+=row.net_pnl;peak=Math.max(peak,equity);
-    if(peak>0)observedMaxDrawdownPct=Math.max(observedMaxDrawdownPct,(peak-equity)/peak*100);
+  const wins=rows.filter(row=>row.net_pnl>0).length;
+  const totalNet=rows.reduce((sum,row)=>sum+row.net_pnl,0);
+  const windowStartAt=rows.length?Math.min(...rows.map(row=>row.opened_at)):null;
+  const windowEndAt=rows.length?Math.max(...rows.map(row=>row.closed_at)):null;
+  const curve=(Array.isArray(portfolio?.equity_curve)?portfolio.equity_curve:[])
+    .map((row,index)=>({at:FINITE(row?.at),equity:FINITE(row?.equity),index}))
+    .filter(row=>row.at!==null&&row.at>0&&row.equity!==null&&row.equity>0)
+    .sort((a,b)=>a.at-b.at||a.index-b.index);
+  let baselineIndex=-1,baselineAt=-Infinity;
+  if(windowStartAt!==null){
+    for(let index=0;index<curve.length;index++){
+      if(curve[index].at<=windowStartAt&&curve[index].at>baselineAt){
+        baselineAt=curve[index].at;
+        baselineIndex=index;
+      }
+    }
   }
+  let endIndex=-1;
+  if(baselineIndex>=0&&windowEndAt!==null){
+    endIndex=curve.findIndex((row,index)=>index>=baselineIndex&&row.at>=windowEndAt);
+  }
+  const observedCurve=baselineIndex>=0&&endIndex>=baselineIndex
+    ?curve.slice(baselineIndex,endIndex+1):[];
+  const observationGaps=observedCurve.slice(1).map((row,index)=>
+    row.at-observedCurve[index].at);
+  const maxObservedGap=observationGaps.length?Math.max(...observationGaps):0;
+  const baseline=observedCurve[0]||null;
+  const endpoint=observedCurve.at(-1)||null;
+  const boundaryCoverage=Boolean(baseline&&endpoint&&windowStartAt!==null&&windowEndAt!==null&&
+    baseline.at<=windowStartAt&&windowStartAt-baseline.at<=maxGap&&
+    endpoint.at>=windowEndAt&&endpoint.at-windowEndAt<=maxGap);
+  const gapCoverage=observedCurve.length>=2&&observationGaps.every(gap=>gap>=0&&gap<=maxGap);
+  const equityEvidenceComplete=boundaryCoverage&&gapCoverage;
+  let observedMaxDrawdownPct=null;
+  if(equityEvidenceComplete){
+    let peak=baseline.equity,maxDrawdown=0;
+    for(const point of observedCurve){
+      peak=Math.max(peak,point.equity);
+      if(peak>0)maxDrawdown=Math.max(maxDrawdown,(peak-point.equity)/peak*100);
+    }
+    observedMaxDrawdownPct=Number(maxDrawdown.toFixed(4));
+  }
+  const evidenceReason=!rows.length?'NO_QUALIFIED_PAPER_TRADES':
+    !baseline?'NO_EQUITY_BASELINE_BEFORE_EVALUATION_WINDOW':
+    !endpoint?'NO_EQUITY_ENDPOINT_AFTER_EVALUATION_WINDOW':
+    !boundaryCoverage?'EQUITY_WINDOW_BOUNDARY_NOT_COVERED':
+    !gapCoverage?'EQUITY_CURVE_HAS_OBSERVATION_GAPS':
+    null;
   const winRatePct=rows.length?wins/rows.length*100:0;
   const conditions={
     minimum_trades_met:allRows.length>=required,
     win_rate_met:rows.length>=required&&winRatePct>=requiredWinRate,
     net_profit_positive:rows.length>=required&&totalNet>0,
-    drawdown_within_limit:rows.length>=required&&observedMaxDrawdownPct<=allowedDrawdown
+    drawdown_within_limit:rows.length>=required&&equityEvidenceComplete&&
+      observedMaxDrawdownPct!==null&&observedMaxDrawdownPct<=allowedDrawdown
   };
   const ready=Object.values(conditions).every(Boolean);
   return {
-    ready,resolved_paper_trades:allRows.length,evaluation_window_trades:rows.length,required_paper_trades:required,
-    wins,win_rate_pct:Number(winRatePct.toFixed(2)),net_pnl_usdt:Number(totalNet.toFixed(2)),
-    max_drawdown_pct:Number(observedMaxDrawdownPct.toFixed(2)),max_allowed_drawdown_pct:allowedDrawdown,
+    ready,resolved_paper_trades:allRows.length,evaluation_window_trades:rows.length,
+    required_paper_trades:required,wins,win_rate_pct:Number(winRatePct.toFixed(2)),
+    net_pnl_usdt:Number(totalNet.toFixed(2)),
+    max_drawdown_pct:observedMaxDrawdownPct,max_allowed_drawdown_pct:allowedDrawdown,
+    drawdown_calculation:'FRESH_SCAN_MARK_TO_MARKET_EQUITY_CURVE',
+    drawdown_evidence_complete:equityEvidenceComplete,
+    drawdown_evidence_missing_reason:evidenceReason,
+    equity_observations:observedCurve.length,
+    equity_window_start_at:baseline?.at??null,
+    equity_window_end_at:endpoint?.at??null,
+    evaluation_window_start_at:windowStartAt,
+    evaluation_window_end_at:windowEndAt,
+    equity_start_usdt:baseline?.equity??null,
+    equity_end_usdt:endpoint?.equity??null,
+    max_equity_observation_gap_ms:maxObservedGap,
+    max_allowed_equity_observation_gap_ms:maxGap,
     gate_conditions:conditions,
-    note:ready?'PAPER_VALIDATION_PASSED_NOT_A_PROFIT_GUARANTEE':'LIVE_MAINNET_LOCKED_UNTIL_PAPER_VALIDATION_PASSES'
+    note:ready?'PAPER_VALIDATION_PASSED_NOT_A_PROFIT_GUARANTEE':
+      'LIVE_MAINNET_LOCKED_UNTIL_TRADE_AND_MARK_TO_MARKET_DRAWDOWN_EVIDENCE_PASSES'
   };
 }
 
