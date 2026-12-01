@@ -732,8 +732,8 @@ test('Hurdle class-conditional return means are separately calibrated on the lat
 
   assert.match(contract,/HURDLE_V2_PURGED_EXECUTION_HEAD_PLATT_AND_CLASS_MEAN_CALIBRATION_V3_SUPPORT_50_100/);
   assert.match(contract,/training_provenance:[\s\S]*?conditional_mean_calibration:/);
-  assert.match(trainer,/selectedFit\?\.model\?\.executionHurdleReturnHeads\?\.LOGIT_CONTEXT_AUGMENTED[\s\S]*?inspectTcnLstmHurdleCalibrationQualification/);
-  assert.match(trainer,/selectedFit\?\.model\?\.executionHurdleReturnHeads\?\.POOLED_ONLY[\s\S]*?inspectTcnLstmHurdleCalibrationQualification/);
+  assert.match(trainer,/inspectTcnLstmHurdleCalibrationQualification\(\s*selectedFit\?\.model\?\.executionHurdleReturnHeads\?\.LOGIT_CONTEXT_AUGMENTED/);
+  assert.match(trainer,/inspectTcnLstmHurdleCalibrationQualification\(\s*selectedFit\?\.model\?\.executionHurdleReturnHeads\?\.POOLED_ONLY/);
   assert.match(trainer,/inspectTcnLstmHurdleCalibrationQualification/);
   assert.match(trainer,/contextualHurdleQualification\.qualified===true[\s\S]*?pooledHurdleQualification\.qualified===true/);
   assert.match(trainer,/HURDLE_CALIBRATION_SUPPORT_OR_PROVENANCE_BELOW_MINIMUM/);
