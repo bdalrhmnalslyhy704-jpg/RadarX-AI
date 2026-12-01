@@ -447,6 +447,7 @@ test('05h. artifact manifest and training provenance pin the complete Hurdle sup
   assert.equal(result.reason,'CALIBRATION_SUPPORT_CONTRACT_INVALID');
 });
 
+// [RUN-HURDLE-INNER-ONLY] cross-head calibration windows and sample totals are tamper-checked.
 test('05k. artifact verifier rejects class counts that do not sum to training rows even after resealing hashes',()=>{
   const invalid=structuredClone(artifact);
   invalid.contextual_head_parameters.probability_calibration.training_rows+=1;
