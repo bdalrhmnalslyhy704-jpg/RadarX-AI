@@ -457,6 +457,14 @@ jobs:
             temporal_network_holdout_evaluated:temporalNetwork.holdout?.evaluated===true,
             temporal_network_holdout_beats_baseline:temporalNetwork.holdout?.beat_base_rate===true,
             temporal_network_holdout_beats_pooled_logistic:temporalNetwork.holdout_comparison?.beats_pooled_logistic===true,
+            temporal_paired_pnl_passed:temporalNetwork.holdout_comparison?.paired_pnl_bootstrap?.passed===true,
+            temporal_paired_pnl_paired_samples:Number(temporalNetwork.holdout_comparison?.paired_pnl_bootstrap?.paired_sample_count)||0,
+            temporal_paired_pnl_utc_day_blocks:Number(temporalNetwork.holdout_comparison?.paired_pnl_bootstrap?.independent_utc_day_blocks)||0,
+            temporal_paired_pnl_model_trades:Number(temporalNetwork.holdout_comparison?.paired_pnl_bootstrap?.model_trade_count)||0,
+            temporal_paired_pnl_model_net_pct:temporalNetwork.holdout_comparison?.paired_pnl_bootstrap?.model_total_net_return_pct??null,
+            temporal_paired_pnl_logistic_net_pct:temporalNetwork.holdout_comparison?.paired_pnl_bootstrap?.logistic_total_net_return_pct??null,
+            temporal_paired_pnl_ci95_lower_pct:temporalNetwork.holdout_comparison?.paired_pnl_bootstrap?.bootstrap_ci_95_lower_pct??null,
+            temporal_paired_pnl_one_sided_p:temporalNetwork.holdout_comparison?.paired_pnl_bootstrap?.one_sided_p_value??null,
             temporal_network_validation_brier:temporalNetwork.validation?.model_brier_score??null,
             temporal_network_validation_base_rate_brier:temporalNetwork.validation?.base_rate_brier_score??null,
             temporal_network_validation_pooled_logistic_brier:temporalNetwork.validation?.pooled_logistic_brier_score??null,
@@ -538,6 +546,20 @@ jobs:
              temporalNetwork.validation?.beat_base_rate===true&&
              temporalNetwork.holdout?.evaluated===true&&temporalNetwork.holdout?.beat_base_rate===true&&
              temporalNetwork.holdout_comparison?.beats_pooled_logistic===true);
+          const pairedPnl=temporalNetwork.holdout_comparison?.paired_pnl_bootstrap||{};
+          const pairedPnlReady=pairedPnl.passed===true&&
+            Number(pairedPnl.paired_sample_count)>=100&&
+            Number(pairedPnl.independent_utc_day_blocks)>=20&&
+            Number(pairedPnl.model_trade_count)>=20&&
+            Number(pairedPnl.model_total_net_return_pct)>0&&
+            Number(pairedPnl.model_total_net_return_pct)>Number(pairedPnl.logistic_total_net_return_pct)&&
+            Number(pairedPnl.bootstrap_ci_95_lower_pct)>0&&
+            Number(pairedPnl.one_sided_p_value)<=0.05&&
+            pairedPnl.resampling_unit==='UTC_DAY_CLUSTER';
+          const liveEligibilityGateSafe=temporalNetwork.live_eligibility_ready!==true||pairedPnlReady;
+          if(temporalNetwork.live_eligibility_ready===true&&!liveEligibilityGateSafe){
+            throw new Error('ADAPTIVE_TRADER_TEMPORAL_LIVE_GATE_WITHOUT_PAIRED_PNL '+JSON.stringify(cognitiveEvidence));
+          }
           if(temporalTrained&&(!chronologicalSplitSafe||!probabilityGateSafe)){
             throw new Error('ADAPTIVE_TRADER_TEMPORAL_CHRONOLOGICAL_SPLIT_INCOMPLETE '+JSON.stringify(cognitiveEvidence));
           }
