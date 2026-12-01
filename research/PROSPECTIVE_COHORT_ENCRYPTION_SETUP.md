@@ -26,11 +26,11 @@ Paste the 64-character hexadecimal value as the secret value and save it. Do not
 
 ## 3. Re-run the stopped capture
 
-The first guarded attempt was stopped at the secret preflight before any Binance market-data requests:
+The latest guarded attempt was stopped at the secret preflight before any Binance market-data requests:
 
-https://github.com/bdalrhmnalslyhy704-jpg/RadarX-AI/actions/runs/46715542798
+https://github.com/bdalrhmnalslyhy704-jpg/RadarX-AI/actions/runs/46734207227
 
-After saving the secret, choose **Re-run all jobs** for that run, or run **Build 224 — Capture Locked Out-of-Time Backfill Cohort** manually with `max_symbols=500`.
+After saving the secret, use **Actions → Build 224 — Capture Locked Out-of-Time Backfill Cohort → Run workflow**. Select branch `research/build224-prospective-full-universe-20261201` and set `max_symbols=500`. This starts the current branch SHA; do not rerun an older failed SHA.
 
 ## Security and data contract
 
