@@ -73,7 +73,7 @@ function pairedPnlFixture({
   return Array.from({length:days*perDay},(_,index)=>{
     const day=Math.floor(index/perDay);
     const slot=index%perDay;
-    const at=(baseUtcDay+day)*86_400_000+slot*4*60*60*1000;
+    const at=(baseUtcDay+day)*86_400_000+slot*60_000;
     return {
       id:'PAIRED-PNL-'+day+'-'+slot,
       symbol:'PAIR'+String(index).padStart(4,'0')+'USDT',
@@ -406,8 +406,11 @@ test('temporal network trains only on valid tensors and keeps chronological vali
   assert.ok(profile.validation_start_at<profile.holdout_start_at);
   assert.equal(profile.holdout_comparison.sample_count,profile.holdout.sample_count,
     'the model comparison must report the exact number of holdout rows it actually scored');
-  assert.ok(profile.holdout.sample_count>=40,
-    'the holdout block must retain the full research sample count for diagnostics');
+  assert.ok(profile.holdout.partition_sample_count>=40,
+    'the untouched holdout partition must retain its full population count for diagnostics');
+  if(profile.holdout.evaluated!==true)
+    assert.equal(profile.holdout.sample_count,0,
+      'a sealed holdout must report zero scored rows, not pretend to have been evaluated');
   assert.ok(profile.holdout_comparison.sample_count===profile.holdout.sample_count,
     'the comparison count must equal the number of rows actually scored');
   assert.equal(profile.live_eligibility_ready,false,
@@ -423,18 +426,27 @@ test('temporal network trains only on valid tensors and keeps chronological vali
 
 test('one shared TCN passes independent outer gates in each supported BTC regime',()=>{
   const rows=[];
-  for(let group=0;group<32;group++){
-    for(let index=0;index<36;index++){
-      const row=sample(group,index,{up:index<8});
-      row.temporal_sequence=row.temporal_sequence.map(step=>{
-        const copy=step.slice();
-        copy[19]=1.35;
-        return copy;
+  // A nonlinear AND target prevents a linear Logistic anchor from solving the
+  // fixture by a single feature; the TCN must learn the interaction from the
+  // two independent causal channels before it can reach the outer holdout.
+  for(let group=0;group<70;group++){
+    for(let index=0;index<20;index++){
+      const volumeState=index%2===0;
+      const compressionState=Math.floor(index/2)%2===0;
+      const up=volumeState&&compressionState;
+      const sequence=Array.from({length:TEMPORAL_SEQUENCE_STEPS},()=>{
+        const step=Array(TEMPORAL_SEQUENCE_CHANNELS).fill(0);
+        step[0]=volumeState?1.2:-1.2;
+        step[1]=compressionState?1.1:-1.1;
+        step[19]=1.35;
+        return step;
       });
+      const row=sample(group,index,{up});
+      row.temporal_sequence=sequence;
       rows.push(row);
     }
   }
-  const profile=buildTemporalNeuralProfile(rows,{epochs:2});
+  const profile=buildTemporalNeuralProfile(rows,{epochs:8});
   assert.equal(profile.trained,true);
   assert.equal(profile.regime_split_method,'SHARED_GLOBAL_TIME_SPLIT_WITH_REGIME_LOCAL_AUXILIARY_TREE_SPLITS_V1');
   assert.equal(profile.validation.evaluated,true);
@@ -795,12 +807,18 @@ test('DHDTech production acceptance requires both V5 and TCN scientific live gat
     'temporalNetwork.probability_ready===true',
     'temporalNetwork.live_eligibility_ready===true',
     'temporalComparison.beats_pooled_logistic===true',
-    'temporalComparison.paired_pnl_bootstrap?.passed===true',
+    'const pairedPnl=temporalComparison.paired_pnl_bootstrap||{};',
+    'const pairedPnlReady=pairedPnl.passed===true&&pairedPnl.reason===null&&',
     'Number(pairedPnl.paired_sample_count)>=100',
     'Number(pairedPnl.independent_utc_day_blocks)>=20',
     'Number(pairedPnl.model_trade_count)>=20',
     'Number(pairedPnl.bootstrap_ci_95_lower_pct)>0',
-    'Number(pairedPnl.one_sided_p_value)<=0.05'
+    'Number(pairedPnl.one_sided_p_value)<=0.05',
+    'Number(pairedPnl.bootstrap_iterations)>=5000',
+    'Number(pairedPnl.round_trip_cost_pct)>=0.30',
+    'Number(pairedPnl.probability_threshold)>=0.65',
+    "pairedPnl.resampling_unit==='UTC_DAY_CLUSTER'",
+    'pairedPnlReady;'
   ]){
     assert.ok(workflow.includes(gate),'DHDTech model acceptance must verify '+gate);
   }
