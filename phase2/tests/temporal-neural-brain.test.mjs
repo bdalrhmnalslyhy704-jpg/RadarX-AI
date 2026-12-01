@@ -96,7 +96,8 @@ test('paired PnL bootstrap beats Logistic only with a deterministic positive day
   assert.equal(first.reason,null);
   assert.equal(first.paired_sample_count,100);
   assert.equal(first.independent_utc_day_blocks,20);
-  assert.equal(first.model_trade_count,100);
+  assert.equal(first.model_trade_count,60,
+    'the 3-position and 4h-hold simulator can open only three same-day positions');
   assert.equal(first.logistic_trade_count,0);
   assert.ok(first.model_total_net_return_pct>first.logistic_total_net_return_pct);
   assert.ok(first.bootstrap_ci_95_lower_pct>0);
@@ -402,7 +403,22 @@ test('one shared TCN passes independent outer gates in each supported BTC regime
   assert.equal(profile.trained,true);
   assert.equal(profile.regime_split_method,'SHARED_GLOBAL_TIME_SPLIT_WITH_REGIME_LOCAL_AUXILIARY_TREE_SPLITS_V1');
   assert.equal(profile.validation.evaluated,true);
-  assert.equal(profile.holdout.evaluated,true);
+  assert.equal(profile.holdout.evaluated,true,JSON.stringify({
+    shared_selection_passed:profile.shared_model_selection_passed,
+    selected:profile.selected,
+    selected_regimes:profile.selected_regimes,
+    validation:profile.validation,
+    holdout:profile.holdout,
+    regime:profile.regime_specialists.BTC_RISK_ON
+      ?{
+        validation_passed:profile.regime_specialists.BTC_RISK_ON.validation_passed,
+        validation_brier:profile.regime_specialists.BTC_RISK_ON.validation_brier,
+        validation_logistic_brier:profile.regime_specialists.BTC_RISK_ON.validation_pooled_logistic_brier,
+        selected_residual_scale:profile.regime_specialists.BTC_RISK_ON.selected_residual_scale,
+        selection_qualified_candidates:profile.regime_specialists.BTC_RISK_ON.member_selection_qualified_candidates,
+        selection_calibrator:profile.regime_specialists.BTC_RISK_ON.probability_calibration
+      }:null
+  }));
   assert.deepEqual(profile.supported_regimes,['BTC_RISK_ON']);
   const expert=profile.regime_specialists.BTC_RISK_ON;
   assert.equal(expert.model_scope,'SHARED_POOLED_TCN_WITH_PER_REGIME_OUTER_GATES');
