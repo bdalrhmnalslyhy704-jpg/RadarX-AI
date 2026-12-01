@@ -1585,19 +1585,21 @@ export function findMissedMoverEvents({ history = [], currentPrices = [], now = 
 }
 
 export function createPaperPortfolio(startingBalance = 10000) {
-  const amount = finite(startingBalance);
-  const balance = amount !== null && amount > 0 ? amount : 10000;
+  const amount=finite(startingBalance);
+  const balance=amount!==null&&amount>0?amount:10000;
+  const createdAt=Date.now();
   return {
-    version: 1,
-    mode: 'PAPER_ONLY',
-    enabled: false,
-    starting_balance: balance,
-    cash: balance,
-    open_positions: [],
-    closed_trades: [],
-    created_at: Date.now(),
-    paper_trading: true,
-    real_order_execution: false
+    version:1,
+    mode:'PAPER_ONLY',
+    enabled:false,
+    starting_balance:balance,
+    cash:balance,
+    open_positions:[],
+    closed_trades:[],
+    equity_curve:[{at:createdAt,equity:balance,source:'INITIAL_CASH'}],
+    created_at:createdAt,
+    paper_trading:true,
+    real_order_execution:false
   };
 }
 
@@ -1633,9 +1635,11 @@ export function openPaperPosition(portfolio, candidate, now = Date.now()) {
     opened_at: Number(now),
     entry_score: Number(candidate.score),
     entry_features: { ...candidate.features },
-    mode: 'PAPER_ONLY',
-    paper_trading: true,
-    real_order_execution: false
+    market_data_status:'FRESH_QUOTE',
+    quote_at:Number(now),
+    mode:'PAPER_ONLY',
+    paper_trading:true,
+    real_order_execution:false
   };
   portfolio.cash = Number(portfolio.cash) - notional;
   portfolio.open_positions = [...(portfolio.open_positions || []), position];
@@ -1694,8 +1698,13 @@ export function advancePaperPortfolio(portfolio, currentPrices = [], now = Date.
   portfolio.open_positions=open;
   portfolio.closed_trades=[...(portfolio.closed_trades||[]),...newlyClosed].slice(-2000);
   portfolio.updated_at=Number(now);
+  const equitySnapshot=portfolio.open_positions.every(position=>
+    position?.market_data_status==='FRESH_QUOTE')
+    ?recordPaperEquitySnapshot(portfolio,now,'FRESH_SCAN_MARK_TO_MARKET')
+    :{recorded:false,reason:'OPEN_POSITION_MISSING_FRESH_MARK'};
   return {portfolio,newlyClosed,equity:estimatePaperEquity(portfolio),
-    real_order_execution:false,market_data_fresh:marketDataFresh,market_data_age_ms:quoteAgeMs};
+    equity_snapshot:equitySnapshot,real_order_execution:false,
+    market_data_fresh:marketDataFresh,market_data_age_ms:quoteAgeMs};
 }
 
 export function estimatePaperEquity(portfolio) {
@@ -1707,7 +1716,29 @@ export function estimatePaperEquity(portfolio) {
   }, 0);
   const floatingCost = (Array.isArray(portfolio?.open_positions) ? portfolio.open_positions : []).reduce((sum, position) =>
     sum + (Number(position.notional) || 0) * (POLICY.estimatedRoundTripCostPct / 2) / 100, 0);
-  return Number((cash + marked - floatingCost).toFixed(2));
+  return Number((cash+marked-floatingCost).toFixed(2));
 }
 
-export const ADAPTIVE_TRADER_POLICY = POLICY;
+export function recordPaperEquitySnapshot(portfolio,at=Date.now(),source='FRESH_SCAN_MARK_TO_MARKET'){
+  if(!portfolio||portfolio.mode!=='PAPER_ONLY'||portfolio.real_order_execution!==false)
+    throw new Error('PAPER_PORTFOLIO_POLICY_VIOLATION');
+  const timestamp=finite(at);
+  if(timestamp===null||timestamp<=0)return {recorded:false,reason:'INVALID_EQUITY_TIMESTAMP'};
+  const open=Array.isArray(portfolio.open_positions)?portfolio.open_positions:[];
+  if(open.some(position=>position?.market_data_status!=='FRESH_QUOTE'))
+    return {recorded:false,reason:'OPEN_POSITION_MISSING_FRESH_MARK'};
+  const equity=estimatePaperEquity(portfolio);
+  if(!Number.isFinite(equity)||equity<=0)return {recorded:false,reason:'INVALID_PAPER_EQUITY'};
+  const curve=Array.isArray(portfolio.equity_curve)?portfolio.equity_curve:[];
+  const last=curve.at(-1);
+  const lastAt=finite(last?.at);
+  if(lastAt!==null&&timestamp<lastAt)
+    return {recorded:false,reason:'OUT_OF_ORDER_EQUITY_TIMESTAMP'};
+  if(lastAt===timestamp&&finite(last?.equity)===equity)
+    return {recorded:false,reason:'UNCHANGED_EQUITY_SNAPSHOT'};
+  curve.push({at:timestamp,equity,source:String(source||'FRESH_SCAN_MARK_TO_MARKET')});
+  portfolio.equity_curve=curve.slice(-100000);
+  return {recorded:true,at:timestamp,equity,observations:portfolio.equity_curve.length};
+}
+
+export const ADAPTIVE_TRADER_POLICY=POLICY;
