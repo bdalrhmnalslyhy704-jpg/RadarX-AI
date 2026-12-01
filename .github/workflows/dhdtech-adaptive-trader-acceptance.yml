@@ -383,7 +383,7 @@ jobs:
                    temporalNetwork.holdout?.evaluated===true&&temporalNetwork.holdout?.beat_base_rate===true);
                 const temporalComparison=temporalNetwork.holdout_comparison||{};
                 const pairedPnl=temporalComparison.paired_pnl_bootstrap||{};
-                const pairedPnlReady=pairedPnl.passed===true&&
+                const pairedPnlReady=pairedPnl.passed===true&&pairedPnl.reason===null&&
                   Number(pairedPnl.paired_sample_count)>=100&&
                   Number(pairedPnl.independent_utc_day_blocks)>=20&&
                   Number(pairedPnl.model_trade_count)>=20&&
@@ -392,6 +392,9 @@ jobs:
                     Number(pairedPnl.logistic_total_net_return_pct)&&
                   Number(pairedPnl.bootstrap_ci_95_lower_pct)>0&&
                   Number(pairedPnl.one_sided_p_value)<=0.05&&
+                  Number(pairedPnl.bootstrap_iterations)>=5000&&
+                  Number(pairedPnl.round_trip_cost_pct)>=0.30&&
+                  Number(pairedPnl.probability_threshold)>=0.65&&
                   pairedPnl.resampling_unit==='UTC_DAY_CLUSTER';
                 const selectedTemporalRegimes=Array.isArray(temporalNetwork.selected_regimes)
                   ?temporalNetwork.selected_regimes:[];
