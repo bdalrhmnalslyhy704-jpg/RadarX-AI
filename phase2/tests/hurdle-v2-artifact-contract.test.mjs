@@ -82,14 +82,14 @@ before(async () => {
       : index % 3 === 1 ? -0.75 + row[1] * 0.08
         : -0.25 + row[2] * 0.05);
   const contextual = fitHurdleReturnHead(rows44, returns, {
-    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 8
+    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 50
   });
   const pooled = fitHurdleReturnHead(rows44.map(row => row.slice(0, 8)), returns, {
     learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 8
   });
   const calibration=fitHurdlePositiveReturnCalibration(
     Array(returns.length).fill(0.65),returns,{
-      minimumSamples:30,minimumPositive:8,minimumNegative:8,
+      minimumSamples:100,minimumPositive:50,minimumNegative:50,
       iterations:800,learningRate:0.03,regularization:0.05
     }
   );
@@ -456,6 +456,7 @@ test('05j. default Hurdle fit refuses fewer than 50 samples in either return cla
     /HURDLE_RETURN_HEAD_CLASS_SUPPORT_TOO_SMALL:8:100/);
 });
 
+// [RUN-HURDLE-INNER-ONLY] explicit caller overrides may not lower the 50/50 and 100 floors.
 test('05i. default Hurdle calibrators refuse 8 positive rows even when hundreds of negatives exist',()=>{
   const returns=Array.from({length:286},(_,index)=>index<8?1.0:-0.5);
   const probabilityCalibration=fitHurdlePositiveReturnCalibration(
@@ -473,6 +474,15 @@ test('05i. default Hurdle calibrators refuse 8 positive rows even when hundreds 
   );
   assert.equal(meanCalibration.fitted,false);
   assert.equal(meanCalibration.minimum_samples,50);
+  assert.throws(()=>fitHurdlePositiveReturnCalibration(
+    Array(286).fill(0.65),returns,{
+      minimumSamples:30,minimumPositive:8,minimumNegative:8
+    }
+  ),/HURDLE_POSITIVE_RETURN_CALIBRATION_INPUT_INVALID/);
+  const features=Array.from({length:108},(_,i)=>[i/108,Math.sin(i)]);
+  const thinReturns=Array.from({length:108},(_,i)=>i<8?1.0:-0.5);
+  assert.throws(()=>fitHurdleReturnHead(features,thinReturns,{minimumClassRows:8}),
+    /HURDLE_RETURN_HEAD_CONFIGURATION_INVALID/);
 });
 
 test('05f. artifact verifier rejects the historical thin 8-positive/278-negative calibration',()=>{
@@ -513,15 +523,15 @@ test('05b. artifact verifier rejects a head without the purged probability calib
 });
 
 test('05e. class-conditional mean calibrator enforces outcome class and returns finite affine parameters',()=>{
+  const positiveX=Array.from({length:50},(_,i)=>0.8+i*0.03);
+  const positiveY=positiveX.map(value=>value+0.3);
+  const nonPositiveX=Array.from({length:100},(_,i)=>-0.8+i*0.005);
+  const nonPositiveY=nonPositiveX.map(value=>value-0.3);
   const positive=fitHurdleConditionalMeanCalibration(
-    [0.8,1.0,1.2,1.4,1.6,1.8,2.0,2.2],
-    [1.1,1.3,1.5,1.7,1.9,2.1,2.3,2.5],
-    {positiveClass:true,minimumSamples:8,iterations:120}
+    positiveX,positiveY,{positiveClass:true,minimumSamples:50,iterations:120}
   );
   const nonPositive=fitHurdleConditionalMeanCalibration(
-    [-0.8,-0.7,-0.6,-0.5,-0.4,-0.3,-0.2,-0.1],
-    [-1.1,-1.0,-0.9,-0.8,-0.7,-0.6,-0.5,-0.4],
-    {positiveClass:false,minimumSamples:8,iterations:120}
+    nonPositiveX,nonPositiveY,{positiveClass:false,minimumSamples:50,iterations:120}
   );
   assert.equal(positive.fitted,true);
   assert.equal(positive.class_condition,'POSITIVE_NET_RETURN');
@@ -537,10 +547,15 @@ test('05e. class-conditional mean calibrator enforces outcome class and returns 
     {positiveClass:true}
   ),/INPUT_INVALID/);
   const insufficient=fitHurdleConditionalMeanCalibration(
-    [0.1,0.2],[-0.1,-0.2],{positiveClass:false,minimumSamples:8}
+    [0.1,0.2],[-0.1,-0.2],{positiveClass:false}
   );
   assert.equal(insufficient.fitted,false);
+  assert.equal(insufficient.minimum_samples,50);
   assert.equal(insufficient.validation_or_holdout_used,false);
+  assert.throws(()=>fitHurdleConditionalMeanCalibration(
+    Array(8).fill(0.2),Array(8).fill(0.1),
+    {positiveClass:true,minimumSamples:8}
+  ),/HURDLE_CONDITIONAL_MEAN_CALIBRATION_INPUT_INVALID/);
 });
 
 test('05c. artifact verifier rejects either missing class-conditional mean calibrator',()=>{
