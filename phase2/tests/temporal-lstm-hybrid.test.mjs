@@ -11,6 +11,7 @@ import {
   TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT,
   fitTcnLstmOrderedRankerForTrainingPartition,
   isTcnLstmDualMetricCheckpointBetter,
+  tcnLstmLogisticAnchoredCheckpointMarginScore,
   tcnLstmDualMetricMarginScore,
   buildTcnLstmAnchorFeatures,
   fitTcnLstmLogisticAnchor,
@@ -1465,6 +1466,29 @@ test('TCN-LSTM shared classifier pairwise ranking loss backpropagates through th
   assert.equal(shared.real_order_execution,false);
 });
 
+test('ordered ranker epoch selection maximizes the strict dual-metric margin against one fixed Logistic anchor',()=>{
+  const logistic={pairwise_accuracy_pct:60,pairwise_log_loss:0.50};
+  const earlyParetoPoint={pairwise_accuracy_pct:61.1,pairwise_log_loss:0.495};
+  const laterBalancedPoint={pairwise_accuracy_pct:60.7,pairwise_log_loss:0.49};
+  assert.equal(isTcnLstmDualMetricCheckpointBetter(laterBalancedPoint,earlyParetoPoint),false,
+    'the legacy one-incumbent Pareto comparison rejects a trade-off against the prior epoch');
+  const earlyScore=tcnLstmLogisticAnchoredCheckpointMarginScore(earlyParetoPoint,logistic);
+  const laterScore=tcnLstmLogisticAnchoredCheckpointMarginScore(laterBalancedPoint,logistic);
+  assert.equal(earlyScore,0.5);
+  assert.equal(laterScore,0.7);
+  assert.ok(laterScore>earlyScore,
+    'the later candidate is better by the minimum normalized margin while still beating Logistic on both metrics');
+  assert.equal(tcnLstmLogisticAnchoredCheckpointMarginScore(
+    {pairwise_accuracy_pct:61,pairwise_log_loss:0.51},logistic),null,
+    'accuracy gains cannot compensate for worse Logistic log loss');
+  assert.equal(tcnLstmLogisticAnchoredCheckpointMarginScore(
+    {pairwise_accuracy_pct:59,pairwise_log_loss:0.49},logistic),null,
+    'loss gains cannot compensate for worse Logistic accuracy');
+  assert.throws(()=>tcnLstmLogisticAnchoredCheckpointMarginScore(
+    {pairwise_accuracy_pct:101,pairwise_log_loss:0.4},logistic),
+    /TCN_LSTM_LOGISTIC_ANCHORED_CHECKPOINT_ARGUMENTS_INVALID/);
+});
+
 test('ordered ranker epoch checkpoints require Pareto improvement on both accuracy and log loss',()=>{
   const incumbent={pairwise_accuracy_pct:60,pairwise_log_loss:0.50};
   assert.equal(isTcnLstmDualMetricCheckpointBetter(
@@ -1503,8 +1527,8 @@ test('ordered ranker selection fails closed unless the selected V6 candidate bea
     representation:'RAW_ORDERED_696_V1',
     internal_training_validation:{
       schema:'RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6',
-      method:'THREE_FOLD_NESTED_PARETO_CHECKPOINT_REQUIRED_LOGISTIC_ANCHORED_VALIDATION_V3',
-      epoch_checkpoint_selection_policy:'PARETO_NON_REGRESSION_PAIRWISE_ACCURACY_AND_LOG_LOSS_V1',
+      method:'THREE_FOLD_NESTED_LOGISTIC_ANCHORED_MAX_MIN_DUAL_METRIC_SELECTION_V4',
+      epoch_checkpoint_selection_policy:'STRICT_BOTH_METRIC_IMPROVEMENT_VS_LOGISTIC_ANCHOR_MAX_MIN_MARGIN_V1',
       fold_count:3,
       selected_candidate_qualified:true,
       fold_stable_dual_metric_superiority:true,
@@ -1736,11 +1760,11 @@ test('TCN-LSTM inner selector scores pairwise ranking on its own purged selectio
   assert.ok(result.candidates.every(item=>{
     const internal=item.ranking_head?.internal_training_validation;
     return internal?.schema==='RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6'&&
-      internal?.method==='THREE_FOLD_NESTED_PARETO_CHECKPOINT_REQUIRED_LOGISTIC_ANCHORED_VALIDATION_V3'&&
+      internal?.method==='THREE_FOLD_NESTED_LOGISTIC_ANCHORED_MAX_MIN_DUAL_METRIC_SELECTION_V4'&&
       internal?.epoch_checkpoint_selection_policy===
-        'PARETO_NON_REGRESSION_PAIRWISE_ACCURACY_AND_LOG_LOSS_V1'&&
+        'STRICT_BOTH_METRIC_IMPROVEMENT_VS_LOGISTIC_ANCHOR_MAX_MIN_MARGIN_V1'&&
       internal?.epoch_selection_policy===
-        'NESTED_PURGED_EPOCH_WINDOW_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS'&&
+        'NESTED_PURGED_LOGISTIC_ANCHORED_MAX_MIN_MARGIN_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS'&&
       internal?.chronology_valid===true&&
       internal?.outer_validation_or_holdout_used===false&&
       internal?.model_selection_partition_used===false&&
@@ -2609,7 +2633,7 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
   assert.equal(ranker.training.epoch_checkpoint_selection_policy,
     'FIXED_EPOCH_COUNT_NO_CHECKPOINT_SELECTION');
   assert.equal(ranker.training.internal_training_validation.epoch_checkpoint_selection_policy,
-    'PARETO_NON_REGRESSION_PAIRWISE_ACCURACY_AND_LOG_LOSS_V1');
+    'STRICT_BOTH_METRIC_IMPROVEMENT_VS_LOGISTIC_ANCHOR_MAX_MIN_MARGIN_V1');
   assert.equal(ranker.training_pairs,ranker.pair_support.comparison_pairs);
   assert.ok(ranker.training_pairs>=10);
   assert.equal(ranker.source_partition,'PRE_EXECUTION_MODEL_TRAINING_PARTITION');
@@ -2719,9 +2743,9 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
   const v6Tuning=v6Artifact.training_provenance.internal_training_validation;
   assert.equal(v6Tuning.fold_count,3);
   assert.equal(v6Tuning.method,
-    'THREE_FOLD_NESTED_PARETO_CHECKPOINT_REQUIRED_LOGISTIC_ANCHORED_VALIDATION_V3');
+    'THREE_FOLD_NESTED_LOGISTIC_ANCHORED_MAX_MIN_DUAL_METRIC_SELECTION_V4');
   assert.equal(v6Tuning.epoch_checkpoint_selection_policy,
-    'PARETO_NON_REGRESSION_PAIRWISE_ACCURACY_AND_LOG_LOSS_V1');  for(const candidate of v6Tuning.candidate_grid){
+    'STRICT_BOTH_METRIC_IMPROVEMENT_VS_LOGISTIC_ANCHOR_MAX_MIN_MARGIN_V1');  for(const candidate of v6Tuning.candidate_grid){
     const selectedCount=candidate.fold_results.filter(fold=>
       fold.epoch_checkpoint_selected===true).length;
     assert.equal(candidate.epoch_checkpoint_selected_count,selectedCount);
@@ -2872,7 +2896,7 @@ test('ordered ranker fails closed when no nested Pareto epoch checkpoint is sele
   });
   const tuning=ranker.training.internal_training_validation;
   assert.equal(tuning.method,
-    'THREE_FOLD_NESTED_PARETO_CHECKPOINT_REQUIRED_LOGISTIC_ANCHORED_VALIDATION_V3');
+    'THREE_FOLD_NESTED_LOGISTIC_ANCHORED_MAX_MIN_DUAL_METRIC_SELECTION_V4');
   assert.equal(tuning.selected_candidate_qualified,false);
   assert.equal(tuning.fold_stable_dual_metric_superiority,false);
   assert.equal(tuning.fold_stable_dual_metric_candidate_count,0);
