@@ -1805,6 +1805,8 @@ export function buildTemporalNeuralProfile(samples = [], {
     temporalBoostedTreeResults[regime]?.holdout_logistic));
   const temporalTreeHoldoutCount=temporalTreeSelectedRegimes.reduce((sum,regime)=>
     sum+Number(temporalBoostedTreeResults[regime]?.holdout?.sample_count||0),0);
+  const temporalTreeHoldoutPartitionCount=temporalTreeSupportedRegimes.reduce((sum,regime)=>
+    sum+Number(temporalBoostedTreeResults[regime]?.holdout_samples||0),0);
   const temporalTreeAllSupportedValidated=temporalTreeSupportedRegimes.length>0&&
     temporalTreeSupportedRegimes.every(regime=>temporalTreeSelectedRegimes.includes(regime));
   const temporalTreeLiveReady=temporalTreeSelectedRegimes.length>0&&
@@ -1862,6 +1864,7 @@ export function buildTemporalNeuralProfile(samples = [], {
     holdout_comparison:{
       required_brier_margin:comparisonMargin,
       sample_count:temporalTreeHoldout.sample_count||0,
+      partition_sample_count:temporalTreeHoldoutPartitionCount,
       model_brier_score:temporalTreeHoldout.model_brier_score??null,
       logistic_brier_score:temporalTreeHoldoutLogistic.model_brier_score??null,
       beats_base_rate:temporalTreeHoldout.beat_base_rate===true,
