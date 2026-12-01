@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyHistoricalLearningRow,buildHistoricalLearningDataset,
+  summarizeHistoricalLearningDatasetRows,
   evaluateHistoricalLearningMetrics,splitHistoricalLearningRows,
   auditHistoricalMatrixCoverage
 } from '../core/historical-learning-lab.mjs';
@@ -30,6 +31,25 @@ function row({symbol='TESTUSDT',timestamp=1_800_000_000_000,decision='REJECTED',
     }
   };
 }
+
+
+test('incremental compact-row aggregation matches the all-at-once dataset without retaining raw reports',()=>{
+  const reportA={id:'a',window:{id:'a'},market_regime:'BULL_TREND',results:[{symbol:'AUSDT',steps:[
+    row({symbol:'AUSDT',timestamp:1_700_000_000_000,decision:'ACCEPTED',move:8,window:'a'}),
+    row({symbol:'AUSDT',timestamp:1_700_000_060_000,decision:'REJECTED',move:1,window:'a'})
+  ]}]};
+  const reportB={id:'b',window:{id:'b'},market_regime:'SIDEWAYS',results:[{symbol:'BUSDT',steps:[
+    row({symbol:'BUSDT',timestamp:1_700_100_000_000,decision:'REJECTED',move:18,window:'b'}),
+    row({symbol:'BUSDT',timestamp:1_700_100_060_000,decision:'REJECTED',move:1,window:'b'})
+  ]}]};
+  const combined=buildHistoricalLearningDataset([reportA,reportB]);
+  const chunkA=buildHistoricalLearningDataset([reportA]);
+  const chunkB=buildHistoricalLearningDataset([reportB]);
+  const incremental=summarizeHistoricalLearningDatasetRows([...chunkA.rows,...chunkB.rows]);
+  assert.deepEqual(incremental.rows,combined.rows);
+  assert.deepEqual(incremental.dataset_summary,combined.dataset_summary);
+  assert.deepEqual(incremental.policy,combined.policy);
+});
 
 test('historical labels separate successful early setups, failed early setups, false alerts and missed-move decisions',()=>{
   assert.equal(classifyHistoricalLearningRow(row({decision:'ACCEPTED',mode:'EARLY_WARNING',move:8})).outcome_class,'EARLY_SIGNAL_SUCCESS');
