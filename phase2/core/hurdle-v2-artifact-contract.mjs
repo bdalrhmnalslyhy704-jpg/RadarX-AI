@@ -190,6 +190,12 @@ function validateHead(head, names, name) {
     Number.isInteger(calibration.training_rows)&&calibration.training_rows>=20&&
     Number.isInteger(calibration.training_positive_rows)&&calibration.training_positive_rows>=HURDLE_V2_MIN_TRAINING_CLASS_ROWS&&
     Number.isInteger(calibration.training_non_positive_rows)&&calibration.training_non_positive_rows>=HURDLE_V2_MIN_TRAINING_CLASS_ROWS&&
+    Number.isInteger(calibration.samples)&&
+    calibration.samples===calibration.calibration_rows&&
+    Number.isInteger(calibration.positive_rows)&&
+    calibration.positive_rows===calibration.calibration_positive_rows&&
+    Number.isInteger(calibration.negative_rows)&&
+    calibration.negative_rows===calibration.calibration_non_positive_rows&&
     Number.isInteger(calibration.calibration_rows)&&calibration.calibration_rows>=HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES&&
     Number.isInteger(calibration.calibration_positive_rows)&&calibration.calibration_positive_rows>=HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS&&
     Number.isInteger(calibration.calibration_non_positive_rows)&&calibration.calibration_non_positive_rows>=HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS&&
@@ -738,7 +744,17 @@ export function createHurdleV2Artifact({
       probability_class_weights: {positive: 1, non_positive: 1}
     },
     calibration_definition:
-      'HURDLE_RAW_SIGMOID_POSITIVE_NET_RETURN_PROBABILITY_AND_BOTH_CLASS_CONDITIONAL_RETURN_MEANS_USE_SEPARATE_REGULARIZED_CALIBRATORS_FIT_ON_THE_SAME_LATER_PURGED_EXECUTION_HEAD_CALIBRATION_BLOCK; THE_CALIBRATION_BLOCK_IS_DISJOINT_FROM_THE_EARLIER_HURDLE_FIT_BLOCK_AND_INNER_SELECTION; THE_FOUR_HOUR_LABEL_MATURITY_GAP_IS_ENFORCED; OUTER_VALIDATION_AND_HOLDOUT_ARE_NOT_USED',
+      'HURDLE_RAW_SIGMOID_POSITIVE_NET_RETURN_PROBABILITY_AND_BOTH_CLASS_CONDITIONAL_RETURN_MEANS_USE_SEPARATE_REGULARIZED_CALIBRATORS_FIT_ON_THE_SAME_LATER_PURGED_EXECUTION_HEAD_CALIBRATION_BLOCK; TRAINING_AND_CALIBRATION_REQUIRE_AT_LEAST_50_POSITIVE_AND_50_NON_POSITIVE_ROWS; PLATT_CALIBRATION_REQUIRES_AT_LEAST_100_TOTAL_ROWS; THE_CALIBRATION_BLOCK_IS_DISJOINT_FROM_THE_EARLIER_HURDLE_FIT_BLOCK_AND_INNER_SELECTION; THE_FOUR_HOUR_LABEL_MATURITY_GAP_IS_ENFORCED; OUTER_VALIDATION_AND_HOLDOUT_ARE_NOT_USED',
+    calibration_support_contract:{
+      schema:'RADARX_HURDLE_CALIBRATION_SUPPORT_FLOOR_V1',
+      minimum_training_positive_rows:HURDLE_V2_MIN_TRAINING_CLASS_ROWS,
+      minimum_training_non_positive_rows:HURDLE_V2_MIN_TRAINING_CLASS_ROWS,
+      minimum_calibration_positive_rows:HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS,
+      minimum_calibration_non_positive_rows:HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS,
+      minimum_probability_calibration_samples:HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES,
+      same_later_purged_calibration_block_for_probability_and_both_conditional_means:true,
+      validation_or_holdout_used:false
+    },
     calibration_id: HURDLE_V2_CALIBRATION_ID,
     cost_model_id: 'FIXED_LINEAR_ROUND_TRIP_BPS_V1',
     round_trip_cost_bps: roundTripCostBps,
@@ -793,6 +809,12 @@ export function createHurdleV2Artifact({
       hurdle_return_head: {
         schema: 'RADARX_TCN_LSTM_HURDLE_RETURN_HEAD_V2',
         conditional_mean_type: 'FEATURE_CONDITIONAL_HUBER_REGRESSION_V1',
+        calibration_support_contract:{
+          minimum_training_class_rows:HURDLE_V2_MIN_TRAINING_CLASS_ROWS,
+          minimum_calibration_class_rows:HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS,
+          minimum_probability_calibration_samples:HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES,
+          validation_or_holdout_used:false
+        },
         logit_context_augmented: {
           fitted: contextual.fitted, positive_rows: contextual.positive_rows,
           non_positive_rows: contextual.non_positive_rows,
