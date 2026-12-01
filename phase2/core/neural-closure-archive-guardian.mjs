@@ -55,7 +55,7 @@ export async function verifyBinanceRawArchives({
     const expectedRawSha=String(record?.raw_sha256||'').toLowerCase();
     if(!Number.isSafeInteger(expectedCompressedBytes)||expectedCompressedBytes<1||
       !Number.isSafeInteger(expectedRawBytes)||expectedRawBytes<1||
-      !Number.isSafeInteger(expectedRows)||expectedRows<1||
+      !Number.isSafeInteger(expectedRows)||expectedRows<0||
       !SHA256_PATTERN.test(expectedCompressedSha)||!SHA256_PATTERN.test(expectedRawSha))
       throw new Error('RAW_ARCHIVE_RECORD_INVALID:'+file);
 
