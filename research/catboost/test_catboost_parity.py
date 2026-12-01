@@ -352,6 +352,10 @@ class CatBoostParityContractTests(unittest.TestCase):
             metadata["checkpoint_selection_policy"],
             "MAXIMIZE_MINIMUM_NORMALIZED_ACCURACY_AND_LOG_LOSS_GAIN_VS_FOLD_LOGISTIC_V1",
         )
+        self.assertEqual(metadata["model_candidate_grid_policy"],
+            "SIX_FIXED_DEPTH_LEARNING_RATE_AND_L2_CONFIGURATIONS_TRAINING_BLOCK_ONLY_V2")
+        self.assertEqual(metadata["model_candidate_grid_count"],6)
+        self.assertEqual(len(metadata["model_candidate_grid"]),6)
         self.assertEqual(
             metadata["checkpoint_evaluation_partition"],
             "PURGED_EARLY_STOP_BLOCK_ONLY",
