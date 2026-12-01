@@ -34,6 +34,7 @@ import {
   fitTcnLstmHybridCalibration,
   splitFourHourTcnLstmTrainingRows,
   splitTcnLstmHurdleProbabilityCalibrationRows,
+  inspectTcnLstmHurdleCalibrationQualification,
   splitTcnLstmTrainingRowsForExecutionHead,
   selectTcnLstmExecutionRiskPolicy,
   selectTcnLstmHybridHyperparameters,
@@ -153,6 +154,73 @@ test('Hurdle positive-net-return probability calibration is fitted on its separa
       calibratedPrediction.non_positive_net_return_mean_pct))<1e-10);
   const restored=JSON.parse(JSON.stringify(head));
   assert.deepEqual(predictHurdleExpectedNetReturn([0.4,1],restored),calibratedPrediction);
+});
+
+test('Hurdle execution calibration rejects the historical thin positive-class support',()=>{
+  const weak={
+    fitted:true,
+    probability_calibration:{
+      fitted:true,samples:286,positive_rows:8,negative_rows:278,
+      fit_boundary:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY',
+      validation_or_holdout_used:false
+    },
+    positive_conditional_mean_model:{
+      conditional_mean_calibration:{
+        fitted:true,samples:8,
+        fit_boundary:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY',
+        validation_or_holdout_used:false
+      }
+    },
+    non_positive_conditional_mean_model:{
+      conditional_mean_calibration:{
+        fitted:true,samples:50,
+        fit_boundary:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY',
+        validation_or_holdout_used:false
+      }
+    }
+  };
+  const result=inspectTcnLstmHurdleCalibrationQualification(weak);
+  assert.equal(result.qualified,false);
+  assert.equal(result.status,'UNAVAILABLE');
+  assert.equal(result.reason,
+    'HURDLE_CALIBRATION_SUPPORT_OR_PROVENANCE_BELOW_MINIMUM');
+  assert.ok(result.failed_checks.includes('probability_positive_support'));
+  assert.ok(result.failed_checks.includes('positive_mean_support'));
+  assert.equal(result.probability_support.samples,286);
+  assert.equal(result.probability_support.positive,8);
+  assert.equal(result.probability_support.non_positive,278);
+  assert.equal(result.minimum_class_rows,50);
+  assert.equal(result.minimum_samples,100);
+  assert.equal(result.validation_or_holdout_used,false);
+});
+
+test('Hurdle execution calibration requires both class means and Platt calibrator with independent provenance',()=>{
+  const provenance={
+    fit_boundary:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY',
+    validation_or_holdout_used:false
+  };
+  const qualifiedHead={
+    fitted:true,
+    probability_calibration:{
+      ...provenance,fitted:true,samples:140,positive_rows:60,negative_rows:80
+    },
+    positive_conditional_mean_model:{
+      conditional_mean_calibration:{...provenance,fitted:true,samples:60}
+    },
+    non_positive_conditional_mean_model:{
+      conditional_mean_calibration:{...provenance,fitted:true,samples:80}
+    }
+  };
+  const result=inspectTcnLstmHurdleCalibrationQualification(qualifiedHead);
+  assert.equal(result.qualified,true);
+  assert.equal(result.status,'QUALIFIED');
+  assert.equal(result.reason,null);
+  assert.deepEqual(result.failed_checks,[]);
+  const contaminated=structuredClone(qualifiedHead);
+  contaminated.probability_calibration.validation_or_holdout_used=true;
+  const rejected=inspectTcnLstmHurdleCalibrationQualification(contaminated);
+  assert.equal(rejected.qualified,false);
+  assert.ok(rejected.failed_checks.includes('probability_calibrator_provenance'));
 });
 
 test('Hurdle probability calibration split keeps an earlier training block, four-hour maturity purge, and later calibration block',()=>{
@@ -867,6 +935,16 @@ test('TCN-LSTM fits return and downside heads on later purged rows unseen by the
     'PURGED_INNER_TRAINING_EXECUTION_HEAD_BLOCK_ONLY');
   assert.equal(profile.training.execution_regression_heads.hurdle_return_head.probability_calibration_split.status,
     'UNAVAILABLE');
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.calibration_requirements
+    .minimum_calibration_class_rows,50);
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.calibration_requirements
+    .minimum_probability_calibration_samples,100);
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.calibration_requirements
+    .calibration_group_fraction,0.40);
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.calibration_execution_eligible
+    .contextual,false);
+  assert.equal(profile.training.execution_regression_heads.hurdle_return_head.calibration_execution_eligible
+    .pooled,false);
   assert.equal(profile.training.execution_regression_heads.hurdle_return_head.validation_or_holdout_used,
     false);
   assert.equal(profile.training.execution_regression_heads.hurdle_return_head.logit_context_augmented.fitted,
@@ -944,9 +1022,13 @@ test('TCN-LSTM fits return and downside heads on later purged rows unseen by the
   assert.equal(pooledOnlyPrediction.input_feature_count,TCN_LSTM_HIDDEN);
   assert.ok(Number.isFinite(pooledOnlyPrediction.predicted_net_return_pct));
   assert.ok(Number.isFinite(prediction.predicted_net_return_pct));
-  assert.ok(Number.isFinite(prediction.predicted_hurdle_net_return_pct));
-  assert.ok(Number.isFinite(prediction.predicted_positive_net_return_probability));
-  assert.ok(Number.isFinite(pooledOnlyPrediction.predicted_hurdle_net_return_pct));
+  assert.equal(prediction.hurdle_return_estimator_status,'UNAVAILABLE');
+  assert.equal(prediction.hurdle_return_estimator_qualified,false);
+  assert.equal(prediction.predicted_hurdle_net_return_pct,null);
+  assert.equal(prediction.predicted_positive_net_return_probability,null);
+  assert.equal(pooledOnlyPrediction.hurdle_return_estimator_status,'UNAVAILABLE');
+  assert.equal(pooledOnlyPrediction.hurdle_return_estimator_qualified,false);
+  assert.equal(pooledOnlyPrediction.predicted_hurdle_net_return_pct,null);
   assert.ok(Number.isFinite(prediction.predicted_downside_risk_pct));
   const normalizedReturnFeatures=contextInputs.features.map((value,index)=>
     (value-contextualNormalizers.net_return.feature_mean[index])/
