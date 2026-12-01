@@ -48,6 +48,8 @@ test('prospective market-data policy accurately records the full-current-univers
   assert.equal(prospective.current_24h_ticker_volume_is_diagnostic_only,true);
   assert.equal(prospective.historical_event_liquidity_gate,
     'SUM_OF_96_CLOSED_15M_QUOTE_VOLUME_CANDLES_AT_EACH_DECISION_CLOSE');
+  assert.equal(prospective.paper_trading,true);
+  assert.equal(prospective.real_order_execution,false);
   const legacy=buildNeuralClosureMarketDataPolicy();
   assert.equal(legacy.candidate_universe_prefilter,
     'CURRENT_BINANCE_SPOT_24H_TICKER_TOP_100_AT_COLLECTION_TIME');
