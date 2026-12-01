@@ -1514,7 +1514,7 @@ export function buildTemporalNeuralProfile(samples = [], {
         selection_samples:memberSelectionRows.length,calibration_samples:calibrationRows.length,
         validation_samples:regimeValidation.length,holdout_samples:regimeHoldout.length,
         validation:{evaluated:false,sample_count:regimeValidation.length},
-        holdout:{evaluated:false,sample_count:regimeHoldout.length}
+        holdout:{evaluated:false,sample_count:0,partition_sample_count:regimeHoldout.length}
       };
       regimeResults[regime]={supported:false,support_gaps:supportGaps,
         training_start_at:sharedTrainingRows[0]?.at??null,
@@ -1539,8 +1539,8 @@ export function buildTemporalNeuralProfile(samples = [], {
         validation_passed:false,holdout_passed:false,
         validation_model:{evaluated:false,sample_count:regimeValidation.length},
         validation_logistic:{evaluated:false,sample_count:regimeValidation.length},
-        holdout_model:{evaluated:false,sample_count:regimeHoldout.length},
-        holdout_logistic:{evaluated:false,sample_count:regimeHoldout.length},
+        holdout_model:{evaluated:false,sample_count:0,partition_sample_count:regimeHoldout.length},
+        holdout_logistic:{evaluated:false,sample_count:0,partition_sample_count:regimeHoldout.length},
         member_selection_samples:memberSelectionRows.length,
         shared_member_selection_samples:memberSelectionRows.length,
         member_selection_source:memberSelectionSource,
@@ -1658,12 +1658,12 @@ export function buildTemporalNeuralProfile(samples = [], {
     // on the final block, even when their validation metrics are interesting.
     const holdoutModel=validationPassed
       ?evaluate(regimeHoldout,sequence=>predict(sequence,fitted),regimePrior)
-      :{evaluated:false,sample_count:regimeHoldout.length,model_brier_score:null,
+      :{evaluated:false,sample_count:0,partition_sample_count:regimeHoldout.length,model_brier_score:null,
         base_rate_brier_score:null,beat_base_rate:false,
         reason:'TCN_FAILED_OUTER_VALIDATION_HOLDOUT_REMAINS_SEALED'};
     const holdoutLogistic=validationPassed
       ?evaluate(regimeHoldout,predictCalibratedLogistic,regimeBaseline.base_rate)
-      :{evaluated:false,sample_count:regimeHoldout.length,model_brier_score:null,
+      :{evaluated:false,sample_count:0,partition_sample_count:regimeHoldout.length,model_brier_score:null,
         base_rate_brier_score:null,beat_base_rate:false,
         reason:'TCN_FAILED_OUTER_VALIDATION_HOLDOUT_REMAINS_SEALED'};
     const pairedPnlEvidence=validationPassed&&holdoutModel.evaluated&&holdoutLogistic.evaluated
@@ -1697,12 +1697,12 @@ export function buildTemporalNeuralProfile(samples = [], {
     // untouched block until the tree clears outer chronological validation.
     const temporalTreeHoldoutLogistic=temporalTreeValidationPassed
       ?evaluate(regimeHoldout,predictCalibratedTreeLogistic,regimePrior)
-      :{evaluated:false,sample_count:regimeHoldout.length,model_brier_score:null,
+      :{evaluated:false,sample_count:0,partition_sample_count:regimeHoldout.length,model_brier_score:null,
         base_rate_brier_score:null,beat_base_rate:false,
         reason:'TEMPORAL_TREE_FAILED_OUTER_VALIDATION_HOLDOUT_REMAINS_SEALED'};
     const temporalTreeHoldout=temporalTreeValidationPassed
       ?evaluate(regimeHoldout,predictCalibratedTemporalTree,regimePrior)
-      :{evaluated:false,sample_count:regimeHoldout.length,model_brier_score:null,
+      :{evaluated:false,sample_count:0,partition_sample_count:regimeHoldout.length,model_brier_score:null,
         base_rate_brier_score:null,beat_base_rate:false,
         reason:'TEMPORAL_TREE_DID_NOT_PASS_CHRONOLOGICAL_VALIDATION'};
     const temporalTreeHoldoutPassed=temporalTreeValidationPassed&&
@@ -1951,11 +1951,13 @@ export function buildTemporalNeuralProfile(samples = [], {
         reason:'VALIDATION_NOT_AVAILABLE'
       },
       holdout_model:result.holdout_model||{
-        evaluated:false,sample_count:Number(result.holdout_samples)||0,
+        evaluated:false,sample_count:0,
+        partition_sample_count:Number(result.holdout_samples)||0,
         reason:'OUTER_VALIDATION_NOT_PASSED_HOLDOUT_REMAINS_SEALED'
       },
       holdout_logistic:result.holdout_logistic||{
-        evaluated:false,sample_count:Number(result.holdout_samples)||0,
+        evaluated:false,sample_count:0,
+        partition_sample_count:Number(result.holdout_samples)||0,
         reason:'OUTER_VALIDATION_NOT_PASSED_HOLDOUT_REMAINS_SEALED'
       },
       model_scope:'SHARED_POOLED_TCN_WITH_PER_REGIME_OUTER_GATES',
