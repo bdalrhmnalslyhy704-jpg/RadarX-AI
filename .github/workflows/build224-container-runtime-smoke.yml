@@ -48,6 +48,7 @@ jobs:
           node --check android/app/src/main/assets/radar-outcome-audit.mjs
           node --check phase2/core/store.mjs
           node --test --test-timeout=60000 phase2/tests/radar-signal-outcomes.test.mjs phase2/tests/strong-move-radar.test.mjs
+          node --test --test-timeout=180000 --test-name-pattern='first-passage hit must agree|conflicting duplicate first-passage labels|failed outer validation leaves both TCN and tree holdouts sealed|consistent live and historical copies|conflicting live and historical labels' phase2/tests/temporal-neural-brain.test.mjs phase2/tests/cognitive-brain.test.mjs
           node --test --test-timeout=60000 phase2/tests/adaptive-trader-engine.test.mjs phase2/tests/adaptive-trader-api.test.mjs phase2/tests/adaptive-trader-worker.test.mjs phase2/tests/adaptive-trader-execution.test.mjs phase2/tests/early-move-sentinel.test.mjs phase2/tests/pre-move-watch-notification.test.mjs phase2/tests/fcm-push.test.mjs
           node --test --test-timeout=60000 android/app/src/main/assets/tests/adaptive-trader-ui.test.mjs android/app/src/main/assets/tests/radar-outcome-audit-ui.test.mjs
       - name: Build exact container image
