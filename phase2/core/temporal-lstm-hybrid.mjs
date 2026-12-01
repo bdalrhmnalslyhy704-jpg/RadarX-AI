@@ -2533,6 +2533,9 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
       return_estimators:['POINTWISE_HUBER','HURDLE_EXPECTED_VALUE'],
       pooled_only:{
         fitted:hurdleReturnHeads.POOLED_ONLY?.fitted===true,
+        reason:hurdleReturnHeads.POOLED_ONLY?.reason??null,
+        minimum_class_rows:hurdleReturnHeads.POOLED_ONLY?.minimum_class_rows??
+          TCN_LSTM_HURDLE_MIN_CALIBRATION_CLASS_ROWS,
         positive_rows:hurdleReturnHeads.POOLED_ONLY?.positive_rows??0,
         non_positive_rows:hurdleReturnHeads.POOLED_ONLY?.non_positive_rows??0,
         empirical_positive_rate:hurdleReturnHeads.POOLED_ONLY?.empirical_positive_rate??null,
@@ -2540,6 +2543,9 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
       },
       logit_context_augmented:{
         fitted:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.fitted===true,
+        reason:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.reason??null,
+        minimum_class_rows:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.minimum_class_rows??
+          TCN_LSTM_HURDLE_MIN_CALIBRATION_CLASS_ROWS,
         positive_rows:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.positive_rows??0,
         non_positive_rows:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.non_positive_rows??0,
         empirical_positive_rate:hurdleReturnHeads.LOGIT_CONTEXT_AUGMENTED?.empirical_positive_rate??null,
