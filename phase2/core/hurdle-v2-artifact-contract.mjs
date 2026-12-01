@@ -175,6 +175,26 @@ function validateConditionalMeanCalibration(calibration,positive,probabilityCali
     calibration?.validation_or_holdout_used!==false)
     throw new TypeError('HURDLE_V2_CONDITIONAL_MEAN_CALIBRATION_INVALID:'+name);
 }
+const HURDLE_CALIBRATION_PARTITION_FIELDS=[
+  'training_partition','calibration_partition',
+  'training_rows','training_positive_rows','training_non_positive_rows',
+  'training_max_at','training_max_resolved_at',
+  'calibration_rows','calibration_positive_rows','calibration_non_positive_rows',
+  'calibration_min_at','purged_rows','purged_groups','horizon_ms',
+  'resolved_label_gap_ms','training_decision_time_gap_ms',
+  'chronology_valid','complete_decision_groups','disjoint_sample_identities',
+  'source_partition','validation_or_holdout_used'
+];
+
+function sameHurdleCalibrationPartition(left,right){
+  if(!left||!right)return false;
+  return HURDLE_CALIBRATION_PARTITION_FIELDS.every(key=>
+    Object.prototype.hasOwnProperty.call(left,key)&&
+    Object.prototype.hasOwnProperty.call(right,key)&&
+    Object.is(left[key],right[key])
+  );
+}
+
 function validateHead(head, names, name) {
   const count = names.length;
   const calibration=head?.probability_calibration;
@@ -190,6 +210,7 @@ function validateHead(head, names, name) {
     Number.isInteger(calibration.training_rows)&&calibration.training_rows>=20&&
     Number.isInteger(calibration.training_positive_rows)&&calibration.training_positive_rows>=HURDLE_V2_MIN_TRAINING_CLASS_ROWS&&
     Number.isInteger(calibration.training_non_positive_rows)&&calibration.training_non_positive_rows>=HURDLE_V2_MIN_TRAINING_CLASS_ROWS&&
+    calibration.training_positive_rows+calibration.training_non_positive_rows===calibration.training_rows&&
     Number.isInteger(calibration.samples)&&
     calibration.samples===calibration.calibration_rows&&
     Number.isInteger(calibration.positive_rows)&&
@@ -199,13 +220,17 @@ function validateHead(head, names, name) {
     Number.isInteger(calibration.calibration_rows)&&calibration.calibration_rows>=HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES&&
     Number.isInteger(calibration.calibration_positive_rows)&&calibration.calibration_positive_rows>=HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS&&
     Number.isInteger(calibration.calibration_non_positive_rows)&&calibration.calibration_non_positive_rows>=HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS&&
+    calibration.calibration_positive_rows+calibration.calibration_non_positive_rows===calibration.calibration_rows&&
     Number.isInteger(calibration.purged_rows)&&calibration.purged_rows>0&&
+    Number.isInteger(calibration.purged_groups)&&calibration.purged_groups>0&&
     Number.isInteger(calibration.horizon_ms)&&calibration.horizon_ms===14_400_000&&
     finite(calibration.training_max_at)&&finite(calibration.training_max_resolved_at)&&
     finite(calibration.calibration_min_at)&&
     calibration.training_max_resolved_at<calibration.calibration_min_at&&
     calibration.calibration_min_at-calibration.training_max_at>=calibration.horizon_ms&&
     finite(calibration.resolved_label_gap_ms)&&calibration.resolved_label_gap_ms>0&&
+    finite(calibration.training_decision_time_gap_ms)&&
+    calibration.training_decision_time_gap_ms>=calibration.horizon_ms&&
     calibration.chronology_valid===true&&
     calibration.complete_decision_groups===true&&
     calibration.disjoint_sample_identities===true&&
@@ -1105,6 +1130,10 @@ export function verifyHurdleV2Artifact(artifact) {
       return fail('HOLDOUT_LOCK_CONTRACT_INVALID');
     validateHead(artifact.contextual_head_parameters, contextualFeatureNames, 'contextual');
     validateHead(artifact.pooled_head_parameters, pooledFeatureNames, 'pooled');
+    if(!sameHurdleCalibrationPartition(
+      artifact.contextual_head_parameters.probability_calibration,
+      artifact.pooled_head_parameters.probability_calibration
+    ))return fail('HURDLE_V2_CROSS_HEAD_CALIBRATION_PARTITION_MISMATCH');
     finiteTree(artifact);
     const core = {...artifact};
     delete core.artifact_content_hash;
