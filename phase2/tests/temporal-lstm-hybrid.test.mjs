@@ -198,6 +198,17 @@ test('Hurdle execution calibration rejects the historical thin positive-class su
 test('Hurdle execution calibration requires both class means and Platt calibrator with independent provenance',()=>{
   const provenance={
     fit_boundary:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY',
+    training_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_TRAINING_BLOCK',
+    calibration_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK',
+    training_rows:200,training_positive_rows:70,training_non_positive_rows:130,
+    training_max_at:901000,training_max_resolved_at:14401000,
+    calibration_rows:140,calibration_positive_rows:60,calibration_non_positive_rows:80,
+    calibration_min_at:15301000,purged_rows:40,purged_groups:2,
+    horizon_ms:4*60*60*1000,resolved_label_gap_ms:900000,
+    training_decision_time_gap_ms:4*60*60*1000,
+    chronology_valid:true,complete_decision_groups:true,
+    disjoint_sample_identities:true,
+    source_partition:'PURGED_INNER_TRAINING_EXECUTION_HEAD_BLOCK_ONLY',
     validation_or_holdout_used:false
   };
   const qualifiedHead={
@@ -217,6 +228,17 @@ test('Hurdle execution calibration requires both class means and Platt calibrato
   assert.equal(result.status,'QUALIFIED');
   assert.equal(result.reason,null);
   assert.deepEqual(result.failed_checks,[]);
+  assert.throws(()=>inspectTcnLstmHurdleCalibrationQualification(
+    qualifiedHead,{minimumSamples:30,minimumClassRows:8}
+  ),/HURDLE_CALIBRATION_QUALIFICATION_CONFIGURATION_INVALID/);
+  const mismatched=structuredClone(qualifiedHead);
+  mismatched.positive_conditional_mean_model.conditional_mean_calibration
+    .calibration_min_at+=900000;
+  const mismatchResult=inspectTcnLstmHurdleCalibrationQualification(mismatched);
+  assert.equal(mismatchResult.qualified,false);
+  assert.ok(mismatchResult.failed_checks.includes(
+    'all_three_calibrators_share_identical_purged_partition'
+  ));
   const contaminated=structuredClone(qualifiedHead);
   contaminated.probability_calibration.validation_or_holdout_used=true;
   const rejected=inspectTcnLstmHurdleCalibrationQualification(contaminated);
