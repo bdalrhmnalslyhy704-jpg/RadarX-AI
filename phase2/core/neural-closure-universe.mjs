@@ -181,8 +181,23 @@ export function verifyProspectiveCohortRowCoverage({
   });
   const resultNames=results.map(item=>item.symbol).sort();
   const same=(a,b)=>a.length===b.length&&a.every((value,index)=>value===b[index]);
-  if(results.some(item=>!item.symbol)||new Set(resultNames).size!==resultNames.length||
-    !same(selected,resultNames)||results.some(item=>item.status!=='INCLUDED'||
+  const allowedHistoricalIneligibilityReasons=new Set([
+    'HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM',
+    'HISTORICAL_SYMBOL_HISTORY_NOT_YET_AVAILABLE_IN_BACKFILL_WINDOW'
+  ]);
+  const historicalReasonsAreValid=results.every(item=>{
+    if(item.historically_ineligible_events===0)return true;
+    const reasons=symbolResults.find(result=>
+      String(result?.symbol??'').trim().toUpperCase()===item.symbol
+    )?.historical_ineligibility_reasons??{};
+    return Object.keys(reasons).every(reason=>
+      allowedHistoricalIneligibilityReasons.has(reason)
+    );
+  });
+  if(results.some(item=>!item.symbol)||
+    new Set(resultNames).size!==resultNames.length||
+    !same(selected,resultNames)||
+    results.some(item=>item.status!=='INCLUDED'||
       !Number.isSafeInteger(item.valid_events)||item.valid_events<0||
       !Number.isSafeInteger(item.historically_ineligible_events)||
         item.historically_ineligible_events<0||
@@ -193,15 +208,8 @@ export function verifyProspectiveCohortRowCoverage({
       item.rejection_reasons_valid!==true||
       item.rejection_reason_count!==item.rejected_events||
       item.historical_ineligibility_reasons_valid!==true||
-      item.historical_ineligibility_reason_count!==item.historically_ineligible_events||
-      (item.historically_ineligible_events>0&&
-        Object.keys(symbolResults.find(result=>
-          String(result?.symbol??'').trim().toUpperCase()===item.symbol
-        )?.historical_ineligibility_reasons??{}).some(reason=>
-          ![
-            'HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM',
-            'HISTORICAL_SYMBOL_HISTORY_NOT_YET_AVAILABLE_IN_BACKFILL_WINDOW'
-          ].includes(reason))))
+      item.historical_ineligibility_reason_count!==item.historically_ineligible_events)||
+    !historicalReasonsAreValid)
     throw new Error('PROSPECTIVE_COHORT_SYMBOL_EVENT_COVERAGE_INVALID');
   const rowCounts=new Map(selected.map(symbol=>[symbol,0]));
   const rowIdentities=new Set();
