@@ -129,6 +129,51 @@ test('mainnet remains locked until the neural ensemble beats logistic challenger
   assert.equal(exchange.calls.buys,0);
 });
 
+test('mainnet remains locked when Brier passes but temporal paired PnL superiority is absent',async()=>{
+  const store=fakeStore();const exchange=fakeExchange();
+  const env={...goodEnv,RADARX_ADAPTIVE_TRADER_NETWORK:'LIVE',
+    RADARX_ADAPTIVE_TRADER_LIVE_CONFIRMATION:'RADARX_SPOT_LIVE_TRADING_CONFIRMED'};
+  const controller=new AdaptiveTraderExecutionController({
+    store,env,clientFactory:()=>exchange,logger:{warn(){},error(){}}
+  });
+  const cognitiveProfile={
+    method:'NESTED_PURGED_WALK_FORWARD_RESIDUAL_NEURAL_MODEL_V5',
+    neural_network:{
+      selected:true,probability_ready:true,live_eligibility_ready:true,
+      validation:{evaluated:true,beat_base_rate:true},
+      holdout:{evaluated:true,beat_base_rate:true,sample_count:150},
+      holdout_comparison:{
+        passed:true,beats_base_rate:true,beats_same_window_logistic:true,
+        beats_global_logistic:true,beats_recent_logistic:null
+      }
+    },
+    temporal_network:{
+      selected:true,probability_ready:true,live_eligibility_ready:true,
+      validation:{evaluated:true,beat_base_rate:true},
+      holdout:{evaluated:true,beat_base_rate:true,sample_count:150},
+      holdout_comparison:{
+        beats_pooled_logistic:true,
+        paired_pnl_bootstrap:{
+          passed:false,paired_sample_count:150,independent_utc_day_blocks:25,
+          model_trade_count:50,model_total_net_return_pct:5,
+          logistic_total_net_return_pct:4,bootstrap_ci_95_lower_pct:-0.01,
+          one_sided_p_value:0.07,resampling_unit:'UTC_DAY_CLUSTER'
+        }
+      }
+    }
+  };
+  const result=await controller.processSnapshot(snapshot(),{
+    learningProfile,cognitiveProfile,
+    paperValidationProfile:{ready:true,resolved_paper_trades:100,evaluation_window_trades:100,
+      win_rate_pct:60,net_pnl_usdt:12,max_drawdown_pct:2}
+  });
+  assert.equal(result.status,'WAITING_FOR_NEURAL_VALIDATION');
+  assert.equal(result.execution.neural_validation_ready,false);
+  assert.equal(exchange.calls.preflights,0,
+    'classification superiority without a positive paired PnL confidence interval must never unlock execution');
+  assert.equal(exchange.calls.buys,0);
+});
+
 function paperTrade(index,profit){
   const openedAt=index*60_000+1_000;
   return {
