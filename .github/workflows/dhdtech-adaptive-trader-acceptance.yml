@@ -382,6 +382,17 @@ jobs:
                   (temporalNetwork.validation?.evaluated===true&&temporalNetwork.validation?.beat_base_rate===true&&
                    temporalNetwork.holdout?.evaluated===true&&temporalNetwork.holdout?.beat_base_rate===true);
                 const temporalComparison=temporalNetwork.holdout_comparison||{};
+                const pairedPnl=temporalComparison.paired_pnl_bootstrap||{};
+                const pairedPnlReady=pairedPnl.passed===true&&
+                  Number(pairedPnl.paired_sample_count)>=100&&
+                  Number(pairedPnl.independent_utc_day_blocks)>=20&&
+                  Number(pairedPnl.model_trade_count)>=20&&
+                  Number(pairedPnl.model_total_net_return_pct)>0&&
+                  Number(pairedPnl.model_total_net_return_pct)>
+                    Number(pairedPnl.logistic_total_net_return_pct)&&
+                  Number(pairedPnl.bootstrap_ci_95_lower_pct)>0&&
+                  Number(pairedPnl.one_sided_p_value)<=0.05&&
+                  pairedPnl.resampling_unit==='UTC_DAY_CLUSTER';
                 const selectedTemporalRegimes=Array.isArray(temporalNetwork.selected_regimes)
                   ?temporalNetwork.selected_regimes:[];
                 const temporalNeuralContributionSafe=selectedTemporalRegimes.length>0&&
@@ -413,7 +424,7 @@ jobs:
                   Number(temporalNetwork.holdout?.sample_count)>=150&&
                   Number(temporalComparison.required_brier_margin)>=0.003&&
                   temporalComparison.passed===true&&temporalComparison.beats_base_rate===true&&
-                  temporalComparison.beats_pooled_logistic===true;
+                  temporalComparison.beats_pooled_logistic===true&&pairedPnlReady;
                 // A trained V5 is not an accepted V5: require its own chronological
                 // validation, untouched 100+ outcome holdout, and independent
                 // logistic/base-rate superiority gates before DHDTech can be green.
@@ -455,6 +466,13 @@ jobs:
                 lastObserved.neural_live_ready=neuralLiveReady;
                 lastObserved.temporal_network_contract=temporalNetworkContract;
                 lastObserved.neural_holdout_comparison=temporalComparison;
+                lastObserved.temporal_paired_pnl_passed=pairedPnl.passed===true;
+                lastObserved.temporal_paired_pnl_samples=Number(pairedPnl.paired_sample_count)||0;
+                lastObserved.temporal_paired_pnl_utc_day_blocks=Number(pairedPnl.independent_utc_day_blocks)||0;
+                lastObserved.temporal_paired_pnl_model_net_pct=Number(pairedPnl.model_total_net_return_pct)||0;
+                lastObserved.temporal_paired_pnl_logistic_net_pct=Number(pairedPnl.logistic_total_net_return_pct)||0;
+                lastObserved.temporal_paired_pnl_ci95_lower_pct=pairedPnl.bootstrap_ci_95_lower_pct??null;
+                lastObserved.temporal_paired_pnl_one_sided_p=pairedPnl.one_sided_p_value??null;
                 lastObserved.paper_trading_readiness={
                   ready:paperTradingReady,evaluation_window_trades:Number(paperValidation.evaluation_window_trades)||0,
                   win_rate_pct:Number(paperValidation.win_rate_pct)||0,
