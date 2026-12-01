@@ -15,6 +15,7 @@ from train_catboost_parity import (
     positive_net_return_target_rows,
     map_ranker_scores_with_frozen_threshold,
     pairwise_metrics,
+    select_dual_metric_ranker_checkpoint,
 )
 
 def synthetic_rows(days=80, rows_per_day=10):
@@ -178,6 +179,49 @@ class CatBoostParityContractTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "RANKER_PAIR_POLICY_INVALID"):
             build_return_rank_pairs(rows, pair_strategy="UNDECLARED_POLICY")
 
+    def test_dual_metric_checkpoint_must_improve_accuracy_and_log_loss_over_logistic(self):
+        rows = synthetic_rows(days=3, rows_per_day=10)
+        logistic_logits = [-float(row["realized_return_pct"]) for row in rows]
+        profitable_logits = [float(row["realized_return_pct"]) for row in rows]
+        weak_logits = [0.25 * value for value in logistic_logits]
+        selection = select_dual_metric_ranker_checkpoint(
+            rows,
+            [
+                {"candidate_index": 0, "iterations": 10, "scores": weak_logits},
+                {"candidate_index": 1, "iterations": 20, "scores": profitable_logits},
+                {"candidate_index": 1, "iterations": 30, "scores": profitable_logits},
+            ],
+            logistic_logits,
+        )
+        self.assertEqual(selection["schema"],
+            "RADARX_BUILD224_PAIRLOGIT_LOGISTIC_ANCHORED_DUAL_METRIC_CHECKPOINT_V1")
+        self.assertEqual(selection["source_partition"], "PURGED_EARLY_STOP_BLOCK_ONLY")
+        self.assertTrue(selection["qualified"])
+        self.assertEqual(selection["selected_candidate_index"], 1)
+        self.assertEqual(selection["selected_iterations"], 20)
+        self.assertGreater(
+            selection["selected_metrics"]["accuracy_gain_percentage_points"], 0
+        )
+        self.assertGreater(selection["selected_metrics"]["log_loss_reduction"], 0)
+        self.assertFalse(selection["outer_validation_or_holdout_used"])
+
+    def test_dual_metric_checkpoint_fails_closed_when_no_stage_beats_logistic_on_both_metrics(self):
+        rows = synthetic_rows(days=3, rows_per_day=10)
+        logistic_logits = [-float(row["realized_return_pct"]) for row in rows]
+        selection = select_dual_metric_ranker_checkpoint(
+            rows,
+            [
+                {"candidate_index": 0, "iterations": 10, "scores": logistic_logits},
+                {"candidate_index": 0, "iterations": 20,
+                 "scores": [0.5 * value for value in logistic_logits]},
+            ],
+            logistic_logits,
+        )
+        self.assertFalse(selection["qualified"])
+        self.assertEqual(selection["status"],
+            "DIAGNOSTIC_ONLY_NO_DUAL_METRIC_CHECKPOINT")
+        self.assertGreaterEqual(selection["candidate_count"], 1)
+
     def test_ranker_fit_early_stop_and_policy_blocks_are_disjoint_and_matured(self):
         rows = synthetic_rows(days=80, rows_per_day=10)
         fit_rows, early_rows, selection_rows, purged_rows = split_ranker_training_stages(rows)
@@ -304,6 +348,22 @@ class CatBoostParityContractTests(unittest.TestCase):
             metadata["outer_validation_start_at"],
         )
         self.assertLessEqual(metadata["selected_iterations"], 20)
+        self.assertEqual(
+            metadata["checkpoint_selection_policy"],
+            "MAXIMIZE_MINIMUM_NORMALIZED_ACCURACY_AND_LOG_LOSS_GAIN_VS_FOLD_LOGISTIC_V1",
+        )
+        self.assertEqual(
+            metadata["checkpoint_evaluation_partition"],
+            "PURGED_EARLY_STOP_BLOCK_ONLY",
+        )
+        self.assertEqual(
+            metadata["checkpoint_selection"]["source_partition"],
+            "PURGED_EARLY_STOP_BLOCK_ONLY",
+        )
+        self.assertEqual(
+            metadata["selected_iterations"],
+            metadata["checkpoint_selection"]["selected_iterations"],
+        )
 
     def test_no_floor_sentinel_preserves_pairlogit_rank_order(self):
         raw = np.asarray([-30.0, -2.0, 0.0, 7.5, 30.0])
