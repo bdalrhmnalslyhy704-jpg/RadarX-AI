@@ -440,6 +440,7 @@ function manifestFrom(core, contentHash) {
     objective_id: core.objective_id,
     selection_objective_id: core.selection_objective_id,
     calibration_id: core.calibration_id,
+    calibration_support_contract: core.calibration_support_contract,
     cost_model_id: core.cost_model_id,
     round_trip_cost_bps: core.round_trip_cost_bps,
     random_seed: core.random_seed,
