@@ -225,6 +225,9 @@ jobs:
                 lastObserved={
                   http:response.status,status:value.status,scan_count:value.scan_count,
                   successful_scans:value.successful_scans,last_error:value.last_error,
+                  paper_trading:deployment.paper_trading===true,
+                  real_order_execution:deployment.real_order_execution===true,
+                  paper_only_mode_verified:deployment.paper_trading===true&&deployment.real_order_execution===false,
                   radars:deployment.registered_radars,analysts:deployment.analyst_system&&deployment.analyst_system.expected_analysts,
                   system_healthy:systemHealthy,worker_contract:value.scanner_contract||null,
                    deployed_build_identity:deployedBuildIdentity,expected_build_commit:context.sha,exact_build_commit:exactBuildCommit,
