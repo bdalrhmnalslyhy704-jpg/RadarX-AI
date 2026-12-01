@@ -598,6 +598,109 @@ def split_ranker_training_stages(rows):
         raise RuntimeError("RANKER_TRAINING_STAGE_PURGE_FAILURE")
     return fit_rows, early_stop_rows, selection_rows, purged_rows
 
+def select_dual_metric_ranker_checkpoint(rows, staged_checkpoints, logistic_logits, *,
+                                         round_trip_cost_bps=30,
+                                         minimum_return_gap_pct=RANKER_MINIMUM_RETURN_GAP_PCT,
+                                         max_pairs_per_timestamp=RANKER_MAX_PAIRS_PER_TIMESTAMP,
+                                         pair_strategy=RANKER_PAIR_STRATEGY):
+    """Choose a PairLogit checkpoint only on the purged early-stop block.
+
+    The fixed Logistic anchor and every candidate use the exact same
+    profitability-aligned pairs. A qualifying checkpoint must improve both
+    pairwise accuracy and pairwise log-loss; when none qualifies, the best
+    balanced diagnostic checkpoint is returned with qualified=False.
+    """
+    if not isinstance(staged_checkpoints, list) or not staged_checkpoints:
+        raise RuntimeError("RANKER_DUAL_METRIC_CHECKPOINTS_REQUIRED")
+    anchor = pairwise_metrics(
+        rows, logistic_logits,
+        round_trip_cost_bps=round_trip_cost_bps,
+        minimum_return_gap_pct=minimum_return_gap_pct,
+        max_pairs_per_timestamp=max_pairs_per_timestamp,
+        pair_strategy=pair_strategy,
+    )
+    if anchor.get("status") != "AVAILABLE":
+        raise RuntimeError("RANKER_DUAL_METRIC_LOGISTIC_ANCHOR_UNAVAILABLE")
+    anchor_accuracy = float(anchor["pairwise_accuracy_pct"])
+    anchor_loss = float(anchor["pairwise_log_loss"])
+    candidates = []
+    seen = set()
+    for checkpoint in staged_checkpoints:
+        candidate_index = checkpoint.get("candidate_index")
+        iterations = checkpoint.get("iterations")
+        scores = checkpoint.get("scores")
+        if (not isinstance(candidate_index, int) or candidate_index < 0
+                or not isinstance(iterations, int) or iterations < 1
+                or (candidate_index, iterations) in seen
+                or not isinstance(scores, (list, np.ndarray))
+                or len(scores) != len(rows)
+                or not np.isfinite(np.asarray(scores, dtype=np.float64)).all()):
+            raise RuntimeError("RANKER_DUAL_METRIC_CHECKPOINT_INVALID")
+        seen.add((candidate_index, iterations))
+        metrics = pairwise_metrics(
+            rows, scores,
+            round_trip_cost_bps=round_trip_cost_bps,
+            minimum_return_gap_pct=minimum_return_gap_pct,
+            max_pairs_per_timestamp=max_pairs_per_timestamp,
+            pair_strategy=pair_strategy,
+        )
+        if metrics.get("status") != "AVAILABLE":
+            continue
+        accuracy_gain = float(metrics["pairwise_accuracy_pct"]) - anchor_accuracy
+        log_loss_gain = anchor_loss - float(metrics["pairwise_log_loss"])
+        # Normalize both margins to 1% of the corresponding Logistic metric,
+        # with small absolute floors to avoid amplifying rounding noise.
+        accuracy_scale = max(0.25, abs(anchor_accuracy) * 0.01)
+        loss_scale = max(0.001, abs(anchor_loss) * 0.01)
+        normalized_accuracy_gain = accuracy_gain / accuracy_scale
+        normalized_log_loss_gain = log_loss_gain / loss_scale
+        dual_margin = min(normalized_accuracy_gain, normalized_log_loss_gain)
+        candidates.append({
+            "candidate_index": candidate_index,
+            "iterations": iterations,
+            "pairwise_accuracy_pct": float(metrics["pairwise_accuracy_pct"]),
+            "pairwise_log_loss": float(metrics["pairwise_log_loss"]),
+            "accuracy_gain_percentage_points": accuracy_gain,
+            "log_loss_reduction": log_loss_gain,
+            "normalized_accuracy_gain": normalized_accuracy_gain,
+            "normalized_log_loss_gain": normalized_log_loss_gain,
+            "minimum_normalized_dual_metric_margin": dual_margin,
+            "qualified": accuracy_gain > 0 and log_loss_gain > 0,
+        })
+    if not candidates:
+        raise RuntimeError("RANKER_DUAL_METRIC_NO_AVAILABLE_CHECKPOINTS")
+    # Qualified points always outrank diagnostics. Within either class,
+    # maximize the weaker normalized margin, then prefer fewer trees.
+    candidates.sort(key=lambda item: (
+        -int(item["qualified"]),
+        -item["minimum_normalized_dual_metric_margin"],
+        item["iterations"],
+        item["candidate_index"],
+    ))
+    selected = candidates[0]
+    return {
+        "schema": "RADARX_BUILD224_PAIRLOGIT_LOGISTIC_ANCHORED_DUAL_METRIC_CHECKPOINT_V1",
+        "status": "SELECTED" if selected["qualified"] else "DIAGNOSTIC_ONLY_NO_DUAL_METRIC_CHECKPOINT",
+        "source_partition": "PURGED_EARLY_STOP_BLOCK_ONLY",
+        "pair_strategy": pair_strategy,
+        "round_trip_cost_bps": float(round_trip_cost_bps),
+        "minimum_return_gap_pct": float(minimum_return_gap_pct),
+        "maximum_pairs_per_timestamp": int(max_pairs_per_timestamp),
+        "logistic_anchor": {
+            "pairwise_accuracy_pct": anchor_accuracy,
+            "pairwise_log_loss": anchor_loss,
+            "comparison_pairs": int(anchor["comparison_pairs"]),
+        },
+        "selected_candidate_index": int(selected["candidate_index"]),
+        "selected_iterations": int(selected["iterations"]),
+        "selected_metrics": selected,
+        "qualified": bool(selected["qualified"]),
+        "candidate_count": len(candidates),
+        "candidates": candidates,
+        "outer_validation_or_holdout_used": False,
+    }
+
+
 def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
                         depth=6, learning_rate=0.035, l2_leaf_reg=5,
                         early_stopping_rounds=50,
@@ -654,32 +757,95 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
     early_pool = Pool(
         data=E, label=early_labels, group_id=early_group_ids, pairs=early_pairs
     )
-    model = CatBoostRanker(
-        iterations=max_iterations,
-        depth=depth,
-        learning_rate=learning_rate,
-        loss_function="PairLogit",
-        eval_metric="PairLogit",
-        l2_leaf_reg=l2_leaf_reg,
-        random_seed=SEED,
-        verbose=False,
-        allow_writing_files=False,
-        thread_count=max(1, min(4, os.cpu_count() or 1)),
+    # Fit a fold-local Logistic ranking anchor on the same fit block and
+    # score it only on the purged early-stop block. It selects no parameters
+    # using early-stop labels; it is a fixed comparator for checkpoint choice.
+    early_logistic_y, _, early_logistic_scores, early_logistic_tuning = (
+        tune_logistic_inside_training_partition(fit_rows, early_stop_rows)
     )
-    progress(f"PAIRLOGIT_FIT_BEGIN fit_rows={len(fit_rows)} fit_pairs={len(fit_pairs)} early_rows={len(early_stop_rows)} early_pairs={len(early_pairs)}")
-    model.fit(
-        fit_pool,
-        eval_set=early_pool,
-        early_stopping_rounds=early_stopping_rounds,
-        use_best_model=True,
-        verbose=False,
+    if not np.array_equal(early_logistic_y, np.asarray([
+        int(row["target"]) for row in early_stop_rows
+    ], dtype=np.int8)):
+        raise RuntimeError("RANKER_EARLY_STOP_LOGISTIC_LABEL_ALIGNMENT_FAILURE")
+
+    model_candidates = [
+        {"depth": max(2, depth - 2), "learning_rate": learning_rate,
+         "l2_leaf_reg": max(1.0, 2.0 * l2_leaf_reg)},
+        {"depth": max(2, depth - 1), "learning_rate": learning_rate,
+         "l2_leaf_reg": max(1.0, 2.0 * l2_leaf_reg)},
+        {"depth": depth, "learning_rate": learning_rate,
+         "l2_leaf_reg": max(0.1, l2_leaf_reg)},
+    ]
+    eval_period = max(1, min(10, max_iterations // 20))
+    staged_checkpoints = []
+    fitted_models = {}
+    progress(
+        f"PAIRLOGIT_DUAL_METRIC_FIT_BEGIN fit_rows={len(fit_rows)} "
+        f"fit_pairs={len(fit_pairs)} early_rows={len(early_stop_rows)} "
+        f"early_pairs={len(early_pairs)} candidates={len(model_candidates)} "
+        f"eval_period={eval_period}"
     )
-    progress(f"PAIRLOGIT_FIT_DONE tree_count={model.tree_count_}")
+    for candidate_index, candidate in enumerate(model_candidates):
+        candidate_model = CatBoostRanker(
+            iterations=max_iterations,
+            depth=candidate["depth"],
+            learning_rate=candidate["learning_rate"],
+            loss_function="PairLogit",
+            eval_metric="PairLogit",
+            l2_leaf_reg=candidate["l2_leaf_reg"],
+            random_seed=SEED + candidate_index * 101,
+            verbose=False,
+            allow_writing_files=False,
+            thread_count=max(1, min(4, os.cpu_count() or 1)),
+        )
+        progress(
+            f"PAIRLOGIT_DUAL_METRIC_CANDIDATE_BEGIN index={candidate_index} "
+            f"depth={candidate['depth']} l2={candidate['l2_leaf_reg']}"
+        )
+        # Do not early-stop on PairLogit loss alone. The full fixed budget is
+        # trained, then a checkpoint is selected on the purged early-stop
+        # partition using both accuracy and log-loss against the Logistic anchor.
+        candidate_model.fit(fit_pool, verbose=False)
+        fitted_models[candidate_index] = candidate_model
+        staged_count = 0
+        for stage_index, score_vector in enumerate(
+            candidate_model.staged_predict(E, eval_period=eval_period)
+        ):
+            iterations = min((stage_index + 1) * eval_period, candidate_model.tree_count_)
+            staged_checkpoints.append({
+                "candidate_index": candidate_index,
+                "iterations": int(iterations),
+                "scores": np.clip(
+                    np.asarray(score_vector, dtype=np.float64), -30.0, 30.0
+                ),
+            })
+            staged_count += 1
+        if staged_count == 0:
+            raise RuntimeError("RANKER_DUAL_METRIC_STAGED_PREDICTIONS_EMPTY")
+        progress(
+            f"PAIRLOGIT_DUAL_METRIC_CANDIDATE_DONE index={candidate_index} "
+            f"tree_count={candidate_model.tree_count_} staged={staged_count}"
+        )
+    checkpoint_selection = select_dual_metric_ranker_checkpoint(
+        early_stop_rows, staged_checkpoints, early_logistic_scores,
+        round_trip_cost_bps=30,
+        minimum_return_gap_pct=minimum_return_gap_pct,
+        max_pairs_per_timestamp=max_pairs_per_timestamp,
+        pair_strategy=pair_strategy,
+    )
+    selected_candidate_index = int(checkpoint_selection["selected_candidate_index"])
+    selected_iterations = int(checkpoint_selection["selected_iterations"])
+    model = fitted_models[selected_candidate_index]
+    progress(
+        f"PAIRLOGIT_DUAL_METRIC_SELECTED candidate={selected_candidate_index} "
+        f"iterations={selected_iterations} qualified={checkpoint_selection['qualified']} "
+        f"margin={checkpoint_selection['selected_metrics']['minimum_normalized_dual_metric_margin']:.6f}"
+    )
     selection_scores = np.clip(
-        np.asarray(model.predict(S), dtype=np.float64), -30.0, 30.0
+        np.asarray(model.predict(S, ntree_end=selected_iterations), dtype=np.float64), -30.0, 30.0
     )
     validation_scores = np.clip(
-        np.asarray(model.predict(V), dtype=np.float64), -30.0, 30.0
+        np.asarray(model.predict(V, ntree_end=selected_iterations), dtype=np.float64), -30.0, 30.0
     )
 
     # Independently tune the Logistic comparator within the ranker's fit
@@ -814,14 +980,21 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
             int(row["resolved_at"]) for row in selection_rows
         ),
         "outer_validation_start_at": min(int(row["at"]) for row in valid_rows),
-        "early_stopping_rounds": early_stopping_rounds,
-        "selected_iterations": int(model.tree_count_),
-        "best_iteration": int(model.best_iteration_),
-        "best_early_stop_pairlogit": (
-            float(model.best_score_["validation"]["PairLogit"])
-            if "validation" in model.best_score_
-            and "PairLogit" in model.best_score_["validation"] else None
+        "checkpoint_selection_policy": (
+            "MAXIMIZE_MINIMUM_NORMALIZED_ACCURACY_AND_LOG_LOSS_GAIN_VS_FOLD_LOGISTIC_V1"
         ),
+        "checkpoint_evaluation_partition": "PURGED_EARLY_STOP_BLOCK_ONLY",
+        "checkpoint_eval_period": int(eval_period),
+        "checkpoint_selection": checkpoint_selection,
+        "early_stopping_rounds": early_stopping_rounds,
+        "selected_iterations": int(selected_iterations),
+        "best_iteration": int(selected_iterations - 1),
+        "selected_model_candidate_index": int(selected_candidate_index),
+        "selected_model_configuration": model_candidates[selected_candidate_index],
+        "best_early_stop_pairlogit": float(
+            checkpoint_selection["selected_metrics"]["pairwise_log_loss"]
+        ),
+        "early_stop_logistic_tuning": early_logistic_tuning,
         "selection_logistic_tuning": selection_logistic_tuning,
         "positive_net_return_classifier": {
             "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V3",
