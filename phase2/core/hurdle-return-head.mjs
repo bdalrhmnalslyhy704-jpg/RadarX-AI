@@ -1,4 +1,7 @@
 const finite = value => typeof value === 'number' && Number.isFinite(value);
+export const HURDLE_MIN_TRAINING_CLASS_ROWS = 50;
+export const HURDLE_MIN_CALIBRATION_CLASS_ROWS = 50;
+export const HURDLE_MIN_PROBABILITY_CALIBRATION_SAMPLES = 100;
 const sigmoid = value => 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, value))));
 const softplus = value => Math.max(0, value) + Math.log1p(Math.exp(-Math.abs(value)));
 
@@ -12,18 +15,18 @@ const clamp = (value, minimum, maximum) =>
  * purged calibration block that is disjoint from the Hurdle head fit block.
  */
 export function fitHurdlePositiveReturnCalibration(rawProbabilities, netReturns, {
-  minimumSamples = 100,
-  minimumPositive = 50,
-  minimumNegative = 50,
+  minimumSamples = HURDLE_MIN_PROBABILITY_CALIBRATION_SAMPLES,
+  minimumPositive = HURDLE_MIN_CALIBRATION_CLASS_ROWS,
+  minimumNegative = HURDLE_MIN_CALIBRATION_CLASS_ROWS,
   iterations = 800,
   learningRate = 0.03,
   regularization = 0.05
 } = {}) {
   if (!Array.isArray(rawProbabilities) || !Array.isArray(netReturns) ||
       rawProbabilities.length !== netReturns.length ||
-      !Number.isInteger(minimumSamples) || minimumSamples < 1 ||
-      !Number.isInteger(minimumPositive) || minimumPositive < 1 ||
-      !Number.isInteger(minimumNegative) || minimumNegative < 1 ||
+        !Number.isInteger(minimumSamples) || minimumSamples < HURDLE_MIN_PROBABILITY_CALIBRATION_SAMPLES ||
+            !Number.isInteger(minimumPositive) || minimumPositive < HURDLE_MIN_CALIBRATION_CLASS_ROWS ||
+            !Number.isInteger(minimumNegative) || minimumNegative < HURDLE_MIN_CALIBRATION_CLASS_ROWS ||
       !Number.isInteger(iterations) || iterations < 50 || iterations > 4000 ||
       !finite(learningRate) || learningRate <= 0 || learningRate > 0.15 ||
       !finite(regularization) || regularization < 0 || regularization > 2 ||
@@ -323,12 +326,12 @@ function predictConditionalMean(normalized, model) {
  * purged execution-head calibration block, disjoint from the Hurdle fit block.
  */
 export function fitHurdleConditionalMeanCalibration(rawConditionalMeans,netReturns,{
-  positiveClass=true,minimumSamples=50,iterations=400,learningRate=0.02,
+  positiveClass=true,minimumSamples=HURDLE_MIN_CALIBRATION_CLASS_ROWS,iterations=400,learningRate=0.02,
   regularization=0.05,huberDelta=1
 }={}) {
   if(!Array.isArray(rawConditionalMeans)||!Array.isArray(netReturns)||
     rawConditionalMeans.length!==netReturns.length||
-    !Number.isInteger(minimumSamples)||minimumSamples<2||
+        !Number.isInteger(minimumSamples)||minimumSamples<HURDLE_MIN_CALIBRATION_CLASS_ROWS||
     !Number.isInteger(iterations)||iterations<50||iterations>4000||
     !finite(learningRate)||learningRate<=0||learningRate>0.1||
     !finite(regularization)||regularization<0||regularization>2||
@@ -437,11 +440,11 @@ export function fitHurdleReturnHead(featureRows, netReturns, {
   learningRate = 0.02,
   epochs = 200,
   l2 = 0.05,
-  minimumClassRows = 50
+  minimumClassRows = HURDLE_MIN_TRAINING_CLASS_ROWS
 } = {}) {
   if (!Array.isArray(featureRows) || !Array.isArray(netReturns) ||
       featureRows.length !== netReturns.length || featureRows.length < 20 ||
-      !Number.isInteger(minimumClassRows) || minimumClassRows < 2 ||
+            !Number.isInteger(minimumClassRows) || minimumClassRows < HURDLE_MIN_TRAINING_CLASS_ROWS ||
       !finite(learningRate) || learningRate <= 0 || learningRate > 0.1 ||
       !Number.isInteger(epochs) || epochs < 20 || epochs > 1000 ||
       !finite(l2) || l2 < 0 || l2 > 10) {
