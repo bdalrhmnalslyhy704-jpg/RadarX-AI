@@ -41,7 +41,7 @@ const isLeveraged=value=>/(?:UP|DOWN|BULL|BEAR)USDT$/.test(safeSymbol(value));
 const sha=value=>createHash('sha256').update(String(value)).digest('hex');
 const clientId=(prefix,value)=>prefix+sha(value).slice(0,28);
 
-export function buildAdaptiveTraderPaperValidationProfile(portfolio,{minTrades=100,minWinRatePct=55,maxAllowedDrawdownPct=8,maxEquityObservationGapMs=5*60*1000}={}){
+export function buildAdaptiveTraderPaperValidationProfile(portfolio,{minTrades=100,minWinRatePct=55,maxAllowedDrawdownPct=8}={}){
   const allRows=(Array.isArray(portfolio?.closed_trades)?portfolio.closed_trades:[])
     .filter(row=>row&&row.paper_trading===true&&row.real_order_execution===false&&
       row.market_data_status==='FRESH_QUOTE'&&
@@ -57,15 +57,16 @@ export function buildAdaptiveTraderPaperValidationProfile(portfolio,{minTrades=1
   const requiredWinRate=Math.max(55,Number(minWinRatePct)||55);
   const allowedDrawdown=Math.min(8,Math.max(0,
     Number.isFinite(Number(maxAllowedDrawdownPct))?Number(maxAllowedDrawdownPct):8));
-  const maxGap=Math.max(60_000,Math.trunc(Number(maxEquityObservationGapMs)||5*60*1000));
+  const maxGap=5*60*1000;
   const rows=allRows.slice(-required);
   const wins=rows.filter(row=>row.net_pnl>0).length;
   const totalNet=rows.reduce((sum,row)=>sum+row.net_pnl,0);
   const windowStartAt=rows.length?Math.min(...rows.map(row=>row.opened_at)):null;
   const windowEndAt=rows.length?Math.max(...rows.map(row=>row.closed_at)):null;
   const curve=(Array.isArray(portfolio?.equity_curve)?portfolio.equity_curve:[])
-    .map((row,index)=>({at:FINITE(row?.at),equity:FINITE(row?.equity),index}))
-    .filter(row=>row.at!==null&&row.at>0&&row.equity!==null&&row.equity>0)
+    .map((row,index)=>({at:FINITE(row?.at),equity:FINITE(row?.equity),source:String(row?.source||''),index}))
+    .filter(row=>row.at!==null&&row.at>0&&row.equity!==null&&row.equity>0&&
+      ['INITIAL_CASH','FRESH_SCAN_MARK_TO_MARKET','FRESH_SCAN_AFTER_PAPER_ENTRIES'].includes(row.source))
     .sort((a,b)=>a.at-b.at||a.index-b.index);
   let baselineIndex=-1,baselineAt=-Infinity;
   if(windowStartAt!==null){
@@ -82,16 +83,18 @@ export function buildAdaptiveTraderPaperValidationProfile(portfolio,{minTrades=1
   }
   const observedCurve=baselineIndex>=0&&endIndex>=baselineIndex
     ?curve.slice(baselineIndex,endIndex+1):[];
-  const observationGaps=observedCurve.slice(1).map((row,index)=>
-    row.at-observedCurve[index].at);
-  const maxObservedGap=observationGaps.length?Math.max(...observationGaps):0;
+  let maxObservedGap=0;
+  for(let index=1;index<observedCurve.length;index++)
+    maxObservedGap=Math.max(maxObservedGap,observedCurve[index].at-observedCurve[index-1].at);
   const baseline=observedCurve[0]||null;
   const endpoint=observedCurve.at(-1)||null;
   const boundaryCoverage=Boolean(baseline&&endpoint&&windowStartAt!==null&&windowEndAt!==null&&
     baseline.at<=windowStartAt&&windowStartAt-baseline.at<=maxGap&&
     endpoint.at>=windowEndAt&&endpoint.at-windowEndAt<=maxGap);
-  const gapCoverage=observedCurve.length>=2&&observationGaps.every(gap=>gap>=0&&gap<=maxGap);
-  const equityEvidenceComplete=boundaryCoverage&&gapCoverage;
+  const gapCoverage=observedCurve.length>=2&&maxObservedGap<=maxGap&&
+    observedCurve.every((row,index)=>index===0||row.at>=observedCurve[index-1].at);
+  const equityEvidenceComplete=baselineIndex>=0&&endIndex>=baselineIndex&&
+    boundaryCoverage&&gapCoverage;
   let observedMaxDrawdownPct=null;
   if(equityEvidenceComplete){
     let peak=baseline.equity,maxDrawdown=0;
@@ -102,8 +105,8 @@ export function buildAdaptiveTraderPaperValidationProfile(portfolio,{minTrades=1
     observedMaxDrawdownPct=Number(maxDrawdown.toFixed(4));
   }
   const evidenceReason=!rows.length?'NO_QUALIFIED_PAPER_TRADES':
-    !baseline?'NO_EQUITY_BASELINE_BEFORE_EVALUATION_WINDOW':
-    !endpoint?'NO_EQUITY_ENDPOINT_AFTER_EVALUATION_WINDOW':
+    baselineIndex<0?'NO_EQUITY_BASELINE_BEFORE_EVALUATION_WINDOW':
+    endIndex<baselineIndex?'NO_EQUITY_ENDPOINT_AFTER_EVALUATION_WINDOW':
     !boundaryCoverage?'EQUITY_WINDOW_BOUNDARY_NOT_COVERED':
     !gapCoverage?'EQUITY_CURVE_HAS_OBSERVATION_GAPS':
     null;
