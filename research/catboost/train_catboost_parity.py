@@ -601,7 +601,10 @@ def split_ranker_training_stages(rows):
 def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
                         depth=6, learning_rate=0.035, l2_leaf_reg=5,
                         early_stopping_rounds=50,
-                        positive_return_candidate_grid=None):
+                        positive_return_candidate_grid=None,
+                        pair_strategy=RANKER_PAIR_STRATEGY,
+                        minimum_return_gap_pct=RANKER_MINIMUM_RETURN_GAP_PCT,
+                        max_pairs_per_timestamp=RANKER_MAX_PAIRS_PER_TIMESTAMP):
     """Fit PairLogit, early-stop, and select entry threshold on disjoint train-only stages."""
     if (not isinstance(max_iterations, int) or max_iterations < 2
             or not isinstance(depth, int) or depth < 2
@@ -622,8 +625,18 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
     S, selection_y = xy(selection_rows)
     V, validation_y = xy(valid_rows)
 
-    fit_group_ids, fit_pairs = build_return_rank_pairs(fit_rows)
-    early_group_ids, early_pairs = build_return_rank_pairs(early_stop_rows)
+    fit_group_ids, fit_pairs = build_return_rank_pairs(
+        fit_rows, round_trip_cost_bps=30,
+        minimum_return_gap_pct=minimum_return_gap_pct,
+        max_pairs_per_timestamp=max_pairs_per_timestamp,
+        pair_strategy=pair_strategy,
+    )
+    early_group_ids, early_pairs = build_return_rank_pairs(
+        early_stop_rows, round_trip_cost_bps=30,
+        minimum_return_gap_pct=minimum_return_gap_pct,
+        max_pairs_per_timestamp=max_pairs_per_timestamp,
+        pair_strategy=pair_strategy,
+    )
     if len(fit_pairs) < 20 or len(early_pairs) < 20:
         raise RuntimeError(
             "CATBOOST_RANKER_EARLY_STOP_PAIR_SUPPORT_INSUFFICIENT:"
@@ -750,10 +763,40 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
     ):
         raise RuntimeError("POSITIVE_NET_RETURN_PROBABILITY_INVALID")
 
+    fit_positive_vs_non_positive_pairs = sum(
+        1 for high, low in fit_pairs
+        if (float(fit_rows[high]["realized_return_pct"]) - 0.30 > 0
+            and float(fit_rows[low]["realized_return_pct"]) - 0.30 <= 0)
+    )
+    fit_positive_vs_positive_pairs = sum(
+        1 for high, low in fit_pairs
+        if (float(fit_rows[high]["realized_return_pct"]) - 0.30 > 0
+            and float(fit_rows[low]["realized_return_pct"]) - 0.30 > 0)
+    )
+    early_positive_vs_non_positive_pairs = sum(
+        1 for high, low in early_pairs
+        if (float(early_stop_rows[high]["realized_return_pct"]) - 0.30 > 0
+            and float(early_stop_rows[low]["realized_return_pct"]) - 0.30 <= 0)
+    )
+    early_positive_vs_positive_pairs = sum(
+        1 for high, low in early_pairs
+        if (float(early_stop_rows[high]["realized_return_pct"]) - 0.30 > 0
+            and float(early_stop_rows[low]["realized_return_pct"]) - 0.30 > 0)
+    )
+    if pair_strategy == "PROFITABILITY_TOPK_V2" and (
+        fit_positive_vs_non_positive_pairs <= 0
+        or early_positive_vs_non_positive_pairs <= 0
+    ):
+        raise RuntimeError("CATBOOST_RANKER_PROFITABILITY_BOUNDARY_PAIR_SUPPORT_MISSING")
+
     metadata = {
         "training_pairs": len(fit_pairs),
         "training_decision_groups": len(set(fit_group_ids)),
+        "training_positive_vs_non_positive_pairs": fit_positive_vs_non_positive_pairs,
+        "training_positive_vs_positive_pairs": fit_positive_vs_positive_pairs,
         "early_stop_pairs": len(early_pairs),
+        "early_stop_positive_vs_non_positive_pairs": early_positive_vs_non_positive_pairs,
+        "early_stop_positive_vs_positive_pairs": early_positive_vs_positive_pairs,
         "early_stop_decision_groups": len(set(early_group_ids)),
         "fit_rows": len(fit_rows),
         "early_stop_rows": len(early_stop_rows),
@@ -803,10 +846,15 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
             "validation_probabilities_source": "SAME_FIT_BLOCK_AND_FROZEN_CONFIGURATION",
         },
         "objective": "PairLogit",
-        "pair_strategy": "RETURN_EXTREMES_V1",
+        "pair_strategy": pair_strategy,
+        "pair_sampling_policy": (
+            "BALANCED_POSITIVE_VS_NON_POSITIVE_AND_POSITIVE_RETURN_ORDER_V2"
+            if pair_strategy == "PROFITABILITY_TOPK_V2"
+            else "RETURN_EXTREMES_V1"
+        ),
         "round_trip_cost_bps": 30,
-        "minimum_return_gap_pct": 0.50,
-        "maximum_pairs_per_timestamp": 4,
+        "minimum_return_gap_pct": minimum_return_gap_pct,
+        "maximum_pairs_per_timestamp": max_pairs_per_timestamp,
         "maximum_iterations": max_iterations,
         "depth": depth,
         "learning_rate": learning_rate,
@@ -1427,11 +1475,12 @@ def main():
         "ranker_policy": {
             "model": "CATBOOST_RANKER_PAIRLOGIT",
             "objective": "PairLogit",
-            "pair_strategy": "RETURN_EXTREMES_V1",
+            "pair_strategy": RANKER_PAIR_STRATEGY,
+            "pair_sampling_policy": "BALANCED_POSITIVE_VS_NON_POSITIVE_AND_POSITIVE_RETURN_ORDER_V2",
             "pair_source": "TRAINING_PARTITION_ONLY",
             "round_trip_cost_bps": 30,
-            "minimum_return_gap_pct": 0.50,
-            "maximum_pairs_per_timestamp": 4,
+            "minimum_return_gap_pct": RANKER_MINIMUM_RETURN_GAP_PCT,
+            "maximum_pairs_per_timestamp": RANKER_MAX_PAIRS_PER_TIMESTAMP,
             "parameters": {
                 "maximum_iterations": 700, "depth": 6, "learning_rate": 0.035,
                 "l2_leaf_reg": 5, "early_stopping_rounds": 50,
@@ -1480,7 +1529,7 @@ def main():
             "For each evaluated fold, all eight Logistic configurations are selected only by three purged expanding folds inside that fold's training rows; the evaluated validation rows never select Logistic hyperparameters.",
             "The final Logistic model is refit only on that fold's full training partition before scoring its validation block.",
             "The CatBoost classifier remains a probability diagnostic; the primary pairwise challenger is a CatBoost Ranker trained with PairLogit.",
-            "Ranker training pairs use realized net return after 30 bps, a 0.50 percentage-point gap, and at most four return-extreme pairs per 15-minute decision group.",
+            "Ranker training pairs use PROFITABILITY_TOPK_V2: net-positive rows outrank non-positive rows, then profitable rows are ordered by net return; up to 16 balanced pairs per 15-minute group after 30 bps costs.",
             "Ranker tree count is selected by PairLogit early stopping on the latest 20% of each fold's training chronology, with a full UTC-day purge and resolved-label maturity check.",
             "The independent nonlinear positive-net-return CatBoost classifier is tuned by purged temporal CV inside each ranker fit block; each fold selects its strictest probability cutoff from a predeclared grid that preserves at least 20 eligible 15-minute decision groups using the disjoint train-only policy-selection block, then freezes it before OOF. A nested project Logistic head is retained as a classifier reference."
             "The three non-overlapping validation windows are evaluated with the project-native event-driven paper simulator at 30 bps, Top-1 per 15-minute group, and 1,000 paired three-day moving-block bootstrap repetitions.",
