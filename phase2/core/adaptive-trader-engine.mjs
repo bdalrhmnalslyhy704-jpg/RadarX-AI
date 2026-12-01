@@ -1714,8 +1714,11 @@ export function estimatePaperEquity(portfolio) {
     const mark = finite(position.mark_price) || entry;
     return sum + (entry > 0 ? (Number(position.notional) || 0) * mark / entry : 0);
   }, 0);
-  const floatingCost = (Array.isArray(portfolio?.open_positions) ? portfolio.open_positions : []).reduce((sum, position) =>
-    sum + (Number(position.notional) || 0) * (POLICY.estimatedRoundTripCostPct / 2) / 100, 0);
+  // Mark open positions at conservative net liquidation value: reserve the
+  // complete expected round-trip fee rather than only the entry-side estimate.
+  const floatingCost=(Array.isArray(portfolio?.open_positions)?portfolio.open_positions:[])
+    .reduce((sum,position)=>sum+(Number(position.notional)||0)*
+      POLICY.estimatedRoundTripCostPct/100,0);
   return Number((cash+marked-floatingCost).toFixed(2));
 }
 
