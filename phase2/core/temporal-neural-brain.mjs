@@ -261,16 +261,40 @@ export function evaluatePairedPnlBootstrap(observations,seed='RADARX_BUILD224_PA
     .sort((a,b)=>a.at-b.at||a.symbol.localeCompare(b.symbol)||a.id.localeCompare(b.id));
   const simulate=probabilityKey=>{
     const active=[];
-    return rows.map(row=>{
+    const decisions=rows.map(()=>({traded:false,net_return_pct:0}));
+    const byEntryTime=new Map();
+    for(let index=0;index<rows.length;index++){
+      const at=rows[index].at;
+      if(!byEntryTime.has(at))byEntryTime.set(at,[]);
+      byEntryTime.get(at).push(index);
+    }
+    // All opportunities from the same closed-candle timestamp are available
+    // together. Rank them by the model being simulated rather than by symbol
+    // name or source-array order, then fill only the remaining paper slots.
+    for(const [at,indexes] of byEntryTime){
       for(let index=active.length-1;index>=0;index--)
-        if(active[index].exit_at<=row.at)active.splice(index,1);
-      const canEnter=row[probabilityKey]>=policy.probability_threshold&&
-        active.length<policy.max_open_positions&&
-        !active.some(position=>position.symbol===row.symbol);
-      if(!canEnter)return {traded:false,net_return_pct:0};
-      active.push({symbol:row.symbol,exit_at:row.exit_at});
-      return {traded:true,net_return_pct:row.gross_return_pct-policy.round_trip_cost_pct};
-    });
+        if(active[index].exit_at<=at)active.splice(index,1);
+      const occupied=new Set(active.map(position=>position.symbol));
+      const available=Math.max(0,policy.max_open_positions-active.length);
+      if(!available)continue;
+      const ranked=indexes.filter(index=>{
+        const row=rows[index];
+        return row[probabilityKey]>=policy.probability_threshold&&!occupied.has(row.symbol);
+      }).sort((a,b)=>
+        rows[b][probabilityKey]-rows[a][probabilityKey]||
+        rows[a].symbol.localeCompare(rows[b].symbol)||
+        rows[a].id.localeCompare(rows[b].id));
+      for(const index of ranked.slice(0,available)){
+        const row=rows[index];
+        decisions[index]={
+          traded:true,
+          net_return_pct:row.gross_return_pct-policy.round_trip_cost_pct
+        };
+        active.push({symbol:row.symbol,exit_at:row.exit_at});
+        occupied.add(row.symbol);
+      }
+    }
+    return decisions;
   };
   const model=simulate('model_probability');
   const logisticResult=simulate('logistic_probability');
