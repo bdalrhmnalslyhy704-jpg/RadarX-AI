@@ -1474,8 +1474,8 @@ test('ordered ranker epoch selection maximizes the strict dual-metric margin aga
     'the legacy one-incumbent Pareto comparison rejects a trade-off against the prior epoch');
   const earlyScore=tcnLstmLogisticAnchoredCheckpointMarginScore(earlyParetoPoint,logistic);
   const laterScore=tcnLstmLogisticAnchoredCheckpointMarginScore(laterBalancedPoint,logistic);
-  assert.equal(earlyScore,0.5);
-  assert.equal(laterScore,0.7);
+  assert.ok(Math.abs(earlyScore-0.5)<1e-12);
+  assert.ok(Math.abs(laterScore-0.7)<1e-12);
   assert.ok(laterScore>earlyScore,
     'the later candidate is better by the minimum normalized margin while still beating Logistic on both metrics');
   assert.equal(tcnLstmLogisticAnchoredCheckpointMarginScore(
