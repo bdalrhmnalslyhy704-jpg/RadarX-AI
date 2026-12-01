@@ -419,6 +419,49 @@ test('05. Hurdle objective and calibration contract are explicit', () => {
   assert.equal(artifact.pooled_head_parameters.probability_calibration.fitted,true);
   assert.ok(artifact.calibration_id);
 });
+test('05h. artifact manifest and training provenance pin the complete Hurdle support floor',()=>{
+  assert.deepEqual(artifact.calibration_support_contract,{
+    schema:'RADARX_HURDLE_CALIBRATION_SUPPORT_FLOOR_V1',
+    minimum_training_positive_rows:50,
+    minimum_training_non_positive_rows:50,
+    minimum_calibration_positive_rows:50,
+    minimum_calibration_non_positive_rows:50,
+    minimum_probability_calibration_samples:100,
+    same_later_purged_calibration_block_for_probability_and_both_conditional_means:true,
+    validation_or_holdout_used:false
+  });
+  assert.deepEqual(artifact.training_provenance.hurdle_return_head.calibration_support_contract,{
+    minimum_training_class_rows:50,
+    minimum_calibration_class_rows:50,
+    minimum_probability_calibration_samples:100,
+    validation_or_holdout_used:false
+  });
+  const invalid=structuredClone(artifact);
+  invalid.calibration_support_contract.minimum_calibration_positive_rows=8;
+  const result=verifyHurdleV2Artifact(resealArtifact(invalid));
+  assert.equal(result.valid,false);
+  assert.equal(result.reason,'CALIBRATION_SUPPORT_CONTRACT_INVALID');
+});
+
+test('05i. default Hurdle calibrators refuse 8 positive rows even when hundreds of negatives exist',()=>{
+  const returns=Array.from({length:286},(_,index)=>index<8?1.0:-0.5);
+  const probabilityCalibration=fitHurdlePositiveReturnCalibration(
+    Array(returns.length).fill(0.65),returns
+  );
+  assert.equal(probabilityCalibration.fitted,false);
+  assert.equal(probabilityCalibration.minimum_samples,100);
+  assert.equal(probabilityCalibration.minimum_positive,50);
+  assert.equal(probabilityCalibration.minimum_negative,50);
+  assert.equal(probabilityCalibration.positive_rows,8);
+  assert.equal(probabilityCalibration.negative_rows,278);
+
+  const meanCalibration=fitHurdleConditionalMeanCalibration(
+    Array(8).fill(0.8),Array(8).fill(1.0),{positiveClass:true}
+  );
+  assert.equal(meanCalibration.fitted,false);
+  assert.equal(meanCalibration.minimum_samples,50);
+});
+
 test('05f. artifact verifier rejects the historical thin 8-positive/278-negative calibration',()=>{
   const invalid=structuredClone(artifact);
   const head=invalid.contextual_head_parameters;
