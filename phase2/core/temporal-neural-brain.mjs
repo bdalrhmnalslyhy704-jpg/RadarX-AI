@@ -26,6 +26,18 @@ const MIN_VALIDATION = 24;
 const MIN_HOLDOUT = 40;
 const LIVE_HOLDOUT = 150;
 const EPSILON = 1e-8;
+export const TEMPORAL_PAIRED_PNL_POLICY=Object.freeze({
+  probability_threshold:0.65,
+  round_trip_cost_pct:0.30,
+  minimum_paired_samples:100,
+  minimum_utc_day_blocks:20,
+  minimum_model_trades:20,
+  bootstrap_iterations:5000,
+  confidence_level:0.95,
+  max_open_positions:3,
+  max_hold_ms:HORIZON_MS,
+  resampling_unit:'UTC_DAY_CLUSTER'
+});
 
 import {createHash} from 'node:crypto';
 
@@ -101,7 +113,11 @@ function cleanRows(samples) {
     if(!id||!symbol||at===null||at<=0||resolvedAt===null||
        resolvedAt-at!==HORIZON_MS||horizon!==HORIZON_MS)continue;
     const baseline=symbol+':'+String(Math.trunc(at));
-    const idSignature=JSON.stringify([baseline,resolvedAt,row.outcome,row.temporal_sequence]);
+    const firstPassageHit=String(row.first_passage.hit);
+    const passageAt=finite(row.first_passage.target_at);
+    const returnPct=finite(row.return_pct);
+    const idSignature=JSON.stringify([baseline,resolvedAt,row.outcome,firstPassageHit,
+      passageAt,returnPct,row.temporal_sequence]);
     if(!idVariants.has(id))idVariants.set(id,new Set());
     idVariants.get(id).add(idSignature);
     candidates.push({row,id,symbol,at,resolvedAt,baseline});
@@ -120,6 +136,14 @@ function cleanRows(samples) {
     const resolutions=new Set(group.map(item=>item.resolvedAt));
     // Conflicting labels for the same pair/candle poison the whole event.
     if(outcomes.size!==1||resolutions.size!==1)continue;
+    const pnlSignatures=new Set(group.map(item=>JSON.stringify([
+      String(item.row.first_passage?.hit||''),
+      finite(item.row.first_passage?.target_at),
+      finite(item.row.return_pct)
+    ])));
+    // Classification may remain usable when backfills disagree on realized
+    // return metadata, but that event is excluded from every PnL comparison.
+    const pnlConsistent=pnlSignatures.size===1;
     // Prefer an actual live closed-candle observation over a historical
     // reconstruction. Break remaining ties deterministically.
     group.sort((a,b)=>
@@ -131,6 +155,11 @@ function cleanRows(samples) {
       id:selected.id,symbol:selected.symbol,at:Number(selected.at),
       resolved_at:Number(selected.resolvedAt),outcome:selected.row.outcome,
       target:targetOf(selected.row),
+      return_pct:pnlConsistent?finite(selected.row.return_pct):null,
+      first_passage_hit:pnlConsistent?String(selected.row.first_passage.hit):null,
+      first_passage_target_at:pnlConsistent
+        ?(finite(selected.row.first_passage.target_at)??Number(selected.resolvedAt)):null,
+      pnl_eligible:pnlConsistent,
       sequence:selected.row.temporal_sequence.map(step=>step.map(Number))
     });
   }
