@@ -212,50 +212,69 @@ function validResolvedSamples(samples, {
   allowResolutionLag = false,
   allowedOutcomeSources = null
 } = {}) {
-  const horizonMs = Math.max(1, Math.trunc(Number(outcomeHorizonMs) || MIN_OUTCOME_HORIZON_MS));
-  const allowedSources = Array.isArray(allowedOutcomeSources)
-    ? new Set(allowedOutcomeSources.map(String)) : null;
-  const seenIds = new Set();
-  const seenBaselines = new Set();
-  return (Array.isArray(samples) ? samples : [])
-    .filter(row => {
-      const radarOutcome = row?.radar_outcome_baseline === true;
-      if (!row || row.training_eligible !== true ||
-          (row.closed_candle_baseline !== true && row.historical_baseline !== true && !radarOutcome) ||
-          !['UP', 'DOWN', 'FLAT'].includes(row.outcome) ||
-          !row.features || typeof row.features !== 'object' || Array.isArray(row.features)) return false;
-      const id = String(row.id || '');
-      const symbol = String(row.symbol || '').trim().toUpperCase();
-      const at = finite(row.at);
-      const resolvedAt = finite(row.resolved_at);
-      const horizon = finite(row.horizon_ms);
-      const source = String(row.outcome_source || '');
-      const expectedSource = row.historical_baseline === true
-        ? 'HISTORICAL_CLOSED_CANDLE' : radarOutcome ? source : 'CLOSED_CANDLE_4H';
-      const sourceValid = allowedSources ? allowedSources.has(source) : source === expectedSource;
-      const resolvedAfterHorizon = resolvedAt !== null && at !== null &&
-        (allowResolutionLag ? resolvedAt >= at + horizonMs : resolvedAt - at === horizonMs);
-      if (!id || !symbol || at === null || at <= 0 ||
-          resolvedAt === null || !resolvedAfterHorizon ||
-          horizon !== horizonMs || !sourceValid ||
-          (radarOutcome && !String(row.radar || '').trim())) return false;
-      // Alerts from several radars can refer to the same pair/candle. Count the market event once.
-      const baselineKey = symbol + ':' + String(Math.trunc(at));
-      // A live observation and a later historical backfill can describe the
-      // exact same pair/candle under different IDs. Count that market event once.
-      if (seenIds.has(id) || seenBaselines.has(baselineKey)) return false;
-      seenIds.add(id);
-      seenBaselines.add(baselineKey);
-      return true;
-    })
-    .map(row => ({
-      ...row,
-      at: Number(row.at),
-      resolved_at: Number(row.resolved_at),
-      target: targetOf(row),
-      vector: normalizedFeatures(row.features)
-    }))
-    .sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)));
+  const horizonMs=Math.max(1,Math.trunc(Number(outcomeHorizonMs)||MIN_OUTCOME_HORIZON_MS));
+  const allowedSources=Array.isArray(allowedOutcomeSources)
+    ?new Set(allowedOutcomeSources.map(String)):null;
+  const candidates=[];
+  const idVariants=new Map();
+  for(const row of Array.isArray(samples)?samples:[]){
+    const radarOutcome=row?.radar_outcome_baseline===true;
+    if(!row||row.training_eligible!==true||
+       (row.closed_candle_baseline!==true&&row.historical_baseline!==true&&!radarOutcome)||
+       !['UP','DOWN','FLAT'].includes(row.outcome)||
+       !row.features||typeof row.features!=='object'||Array.isArray(row.features))continue;
+    const id=String(row.id||'');
+    const symbol=String(row.symbol||'').trim().toUpperCase();
+    const at=finite(row.at);
+    const resolvedAt=finite(row.resolved_at);
+    const horizon=finite(row.horizon_ms);
+    const source=String(row.outcome_source||'');
+    const expectedSource=row.historical_baseline===true
+      ?'HISTORICAL_CLOSED_CANDLE':radarOutcome?source:'CLOSED_CANDLE_4H';
+    const sourceValid=allowedSources?allowedSources.has(source):source===expectedSource;
+    const resolvedAfterHorizon=resolvedAt!==null&&at!==null&&
+      (allowResolutionLag?resolvedAt>=at+horizonMs:resolvedAt-at===horizonMs);
+    if(!id||!symbol||at===null||at<=0||resolvedAt===null||!resolvedAfterHorizon||
+       horizon!==horizonMs||!sourceValid||(radarOutcome&&!String(row.radar||'').trim()))continue;
+    const baselineKey=symbol+':'+String(Math.trunc(at));
+    const featureSignature=Object.keys(row.features).sort()
+      .map(key=>[key,row.features[key]]);
+    const idSignature=JSON.stringify([baselineKey,resolvedAt,horizon,row.outcome,featureSignature]);
+    if(!idVariants.has(id))idVariants.set(id,new Set());
+    idVariants.get(id).add(idSignature);
+    candidates.push({row,id,symbol,at,resolvedAt,horizon,baselineKey});
+  }
+  // A reused ID with a different event, label or feature record is corrupt.
+  // Exclude all variants instead of allowing input order to pick a winner.
+  const safe=candidates.filter(item=>idVariants.get(item.id)?.size===1);
+  const byBaseline=new Map();
+  for(const item of safe){
+    if(!byBaseline.has(item.baselineKey))byBaseline.set(item.baselineKey,[]);
+    byBaseline.get(item.baselineKey).push(item);
+  }
+  const resolved=[];
+  for(const group of byBaseline.values()){
+    const outcomes=new Set(group.map(item=>item.row.outcome));
+    const resolvedTimes=new Set(group.map(item=>item.resolvedAt));
+    const horizons=new Set(group.map(item=>item.horizon));
+    // Multiple radars/backfills may describe one market event. If their labels
+    // disagree, reject the whole event; if they agree, count it exactly once.
+    if(outcomes.size!==1||resolvedTimes.size!==1||horizons.size!==1)continue;
+    group.sort((a,b)=>{
+      const priority=item=>item.row.closed_candle_baseline===true?3:
+        item.row.historical_baseline===true?2:item.row.radar_outcome_baseline===true?1:0;
+      return priority(b)-priority(a)||a.id.localeCompare(b.id)||
+        String(a.row.outcome_source||'').localeCompare(String(b.row.outcome_source||''));
+    });
+    resolved.push(group[0].row);
+  }
+  return resolved.map(row=>({
+    ...row,
+    at:Number(row.at),
+    resolved_at:Number(row.resolved_at),
+    target:targetOf(row),
+    vector:normalizedFeatures(row.features)
+  })).sort((a,b)=>a.at-b.at||String(a.id).localeCompare(String(b.id)));
 }
 
 function fitLogisticModel(training, { l2 = 0.08, iterations = 900, learningRate = 0.12 } = {}) {
