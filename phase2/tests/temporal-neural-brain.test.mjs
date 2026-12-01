@@ -105,6 +105,52 @@ test('paired PnL bootstrap beats Logistic only with a deterministic positive day
   assert.equal(first.resampling_unit,'UTC_DAY_CLUSTER');
 });
 
+test('paired PnL simulation ranks simultaneous entries by each model score under the three-position cap',()=>{
+  const baseUtcDay=Math.floor(BASE_TIME/86_400_000);
+  const modelScores=[0.95,0.90,0.85,0.40,0.30];
+  const logisticScores=[0.10,0.20,0.70,0.85,0.95];
+  const grossReturns=[1.0,1.0,1.0,-1.0,-1.0];
+  const observations=Array.from({length:20*5},(_,index)=>{
+    const day=Math.floor(index/5),slot=index%5;
+    const at=(baseUtcDay+day)*86_400_000+12*60*60*1000;
+    return {
+      id:'SIMULTANEOUS-'+day+'-'+slot,
+      symbol:'PAIR'+String(index).padStart(4,'0')+'USDT',
+      at,exit_at:at+FOUR_HOURS,gross_return_pct:grossReturns[slot],
+      model_probability:modelScores[slot],logistic_probability:logisticScores[slot]
+    };
+  });
+  const result=evaluatePairedPnlBootstrap(observations,'simultaneous-ranked-entries');
+  assert.equal(result.passed,true);
+  assert.equal(result.paired_sample_count,100);
+  assert.equal(result.independent_utc_day_blocks,20);
+  assert.equal(result.model_trade_count,60);
+  assert.equal(result.logistic_trade_count,60);
+  assert.ok(result.model_total_net_return_pct>result.logistic_total_net_return_pct,
+    'TCN and Logistic must each select their own highest-probability three opportunities');
+  assert.ok(result.bootstrap_ci_95_lower_pct>0);
+});
+
+test('paired PnL bootstrap rejects positive aggregate PnL without statistically significant day-level superiority',()=>{
+  const observations=pairedPnlFixture({
+    grossReturnForDay:day=>day<18?0.6:-1.0
+  });
+  const result=evaluatePairedPnlBootstrap(observations,'positive-net-but-uncertain');
+  assert.equal(result.paired_sample_count,100);
+  assert.equal(result.independent_utc_day_blocks,20);
+  assert.equal(result.model_trade_count,60,
+    'the 3-position and 4h-hold simulator can open only three same-day positions');
+  assert.ok(result.model_total_net_return_pct>0,
+    'the test case must have positive net PnL after the fixed round-trip cost');
+  assert.ok(result.model_total_net_return_pct>result.logistic_total_net_return_pct,
+    'the test case must beat the zero-trade Logistic baseline in aggregate PnL');
+  assert.ok(result.bootstrap_ci_95_lower_pct<=0,
+    'high day-to-day variance must leave zero inside the confidence interval');
+  assert.ok(result.one_sided_p_value>0.05);
+  assert.equal(result.passed,false);
+  assert.equal(result.reason,'PAIRED_BOOTSTRAP_95_PERCENT_CI_INCLUDES_ZERO');
+});
+
 test('paired PnL bootstrap rejects a holdout without 20 independent UTC-day blocks',()=>{
   const result=evaluatePairedPnlBootstrap(
     pairedPnlFixture({days:10,perDay:10}),'insufficient-day-blocks');
