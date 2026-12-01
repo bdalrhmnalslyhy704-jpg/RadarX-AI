@@ -41,7 +41,8 @@ import {
   predictTcnLstmHybridProbability,predictTcnLstmHybridCalibratedProbability,
   predictTcnLstmHybridRankingLogit,
   predictTcnLstmHybridRankingAnchorLogit,
-  predictTcnLstmHybridExecutionHeads,predictTcnLstmHybridExecutionScore
+  predictTcnLstmHybridExecutionHeads,predictTcnLstmHybridExecutionScore,
+  inspectTcnLstmHurdleCalibrationQualification
 } from '../core/temporal-lstm-hybrid.mjs';
 import {
   HYBRID_FEATURE_NAMES,trainHybridTcnAttention,predictHybridTcnAttention
@@ -1548,22 +1549,20 @@ async function main(){
             reason:'SELECTED_TCN_LSTM_FIT_HAS_NO_RAW_ORDERED_696_RANKER'
           };
         }
-        const hurdleHeadsAvailable=selectedFit?.model?.executionRegressionHeadsFitted===true&&
+        const contextualHurdleQualification=inspectTcnLstmHurdleCalibrationQualification(
+          selectedFit?.model?.executionHurdleReturnHeads?.LOGIT_CONTEXT_AUGMENTED
+        );
+        const pooledHurdleQualification=inspectTcnLstmHurdleCalibrationQualification(
+          selectedFit?.model?.executionHurdleReturnHeads?.POOLED_ONLY
+        );
+        const hurdleExportPrerequisites=selectedFit?.model?.executionRegressionHeadsFitted===true&&
           orderedRankerExportStatus?.dependency!==undefined&&
           orderedRankerExportStatus?.dependency!==null&&
-          selectedFit?.model?.executionHeadInputFeatureSchema===TCN_LSTM_EXECUTION_HEAD_INPUT_FEATURE_SCHEMA&&
-          selectedFit?.model?.executionHurdleReturnHeads?.LOGIT_CONTEXT_AUGMENTED?.fitted===true&&
-          selectedFit?.model?.executionHurdleReturnHeads?.POOLED_ONLY?.fitted===true&&
-          selectedFit?.model?.executionHurdleReturnHeads?.LOGIT_CONTEXT_AUGMENTED?.probability_calibration?.fitted===true&&
-          selectedFit?.model?.executionHurdleReturnHeads?.POOLED_ONLY?.probability_calibration?.fitted===true&&
-          selectedFit?.model?.executionHurdleReturnHeads?.LOGIT_CONTEXT_AUGMENTED
-            ?.positive_conditional_mean_model?.conditional_mean_calibration?.fitted===true&&
-          selectedFit?.model?.executionHurdleReturnHeads?.LOGIT_CONTEXT_AUGMENTED
-            ?.non_positive_conditional_mean_model?.conditional_mean_calibration?.fitted===true&&
-          selectedFit?.model?.executionHurdleReturnHeads?.POOLED_ONLY
-            ?.positive_conditional_mean_model?.conditional_mean_calibration?.fitted===true&&
-          selectedFit?.model?.executionHurdleReturnHeads?.POOLED_ONLY
-            ?.non_positive_conditional_mean_model?.conditional_mean_calibration?.fitted===true;
+          selectedFit?.model?.executionHeadInputFeatureSchema===
+            TCN_LSTM_EXECUTION_HEAD_INPUT_FEATURE_SCHEMA;
+        const hurdleHeadsAvailable=hurdleExportPrerequisites&&
+          contextualHurdleQualification.qualified===true&&
+          pooledHurdleQualification.qualified===true;
         if(hurdleHeadsAvailable){
           const hurdleArtifact=createHurdleV2Artifact({
             fit:selectedFit,selection,
@@ -1638,7 +1637,13 @@ async function main(){
         }else{
           hurdleV2ExportStatus={
             status:'HURDLE_V2_DUAL_HEAD_TRAINING_UNAVAILABLE',
-            reason:'DIAGNOSTIC_FIT_DID_NOT_PRODUCE_BOTH_FITTED_HURDLE_HEADS',
+            reason:!hurdleExportPrerequisites
+              ?'HURDLE_V2_EXPORT_PREREQUISITES_UNAVAILABLE'
+              :'HURDLE_CALIBRATION_SUPPORT_OR_PROVENANCE_BELOW_MINIMUM',
+            calibration_qualification:{
+              contextual:contextualHurdleQualification,
+              pooled:pooledHurdleQualification
+            },
             inner_qualified:false,holdout_values_used:false
           };
         }
