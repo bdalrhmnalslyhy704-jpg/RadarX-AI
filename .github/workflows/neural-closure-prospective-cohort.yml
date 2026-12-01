@@ -132,8 +132,10 @@ jobs:
             failures.push('ELIGIBLE_USDT_UNIVERSE_NOT_FULLY_CAPTURED');
           const candidatePrefilter=cohort.universe?.candidate_prefilter;
           if(cohort.universe?.selection!==
-               'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3'||
+               'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3'||
              candidatePrefilter?.method!=='CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_STATUS_ONLY'||
+             candidatePrefilter?.exclusion_policy!==
+               'EXCLUDES_STABLE_BASE_ASSETS_AND_LEVERAGED_SUFFIXES'||
              candidatePrefilter?.current_24h_ticker_used_for_eligibility!==false||
              candidatePrefilter?.current_24h_ticker_used_for_ordering!==false||
              candidatePrefilter?.current_24h_ticker_volume_is_diagnostic_only!==true)
@@ -192,6 +194,15 @@ jobs:
              cohort.label_access?.outcome_distribution_reported!==false||
              cohort.cohort_contract?.outcome_distribution_reporting_allowed!==false)
             failures.push('LABEL_ACCESS_NOT_LOCKED');
+          if(cohort.policy?.candidate_universe_prefilter!==
+               'CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_ALL_CANDIDATES_NO_CURRENT_TICKER_FILTER'||
+             cohort.policy?.candidate_universe_scope!==
+               'CURRENTLY_TRADING_BINANCE_SPOT_USDT_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS'||
+             cohort.policy?.candidate_universe_max_symbols!==
+               cohort.universe?.maximum_symbols||
+             cohort.policy?.current_24h_ticker_used_for_eligibility!==false||
+             cohort.policy?.current_24h_ticker_used_for_ordering!==false)
+            failures.push('MARKET_DATA_POLICY_METADATA_MISMATCH');
           if(cohort.data_quality?.raw_archive_verification?.verified_count!==
              cohort.data_quality?.raw_archive_files)
             failures.push('RAW_ARCHIVE_VERIFICATION_INCOMPLETE');
