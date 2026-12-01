@@ -23,6 +23,12 @@ EXPECTED_SHA = "f9923205db04e0356b0df078c138b8862987b42bbf81b7e329d29179392f8a77
 EXPECTED_ROWS = 32300
 DAY_MS = 86_400_000
 RANKING_BUCKET_MS = 15 * 60_000
+# This experiment aligns pair construction with executable profitability:
+# profitable-after-cost candidates outrank non-profitable candidates first,
+# then profitable candidates are ordered by their positive net return.
+RANKER_PAIR_STRATEGY = "PROFITABILITY_TOPK_V2"
+RANKER_MINIMUM_RETURN_GAP_PCT = 0.50
+RANKER_MAX_PAIRS_PER_TIMESTAMP = 16
 SEED = 22429
 LOGISTIC_GRID = [
     {"l2": 0.001, "learning_rate": 0.01},
@@ -264,70 +270,53 @@ def metrics(y, probabilities):
     }
 
 def pairwise_metrics(rows, logits, round_trip_cost_bps=30,
-                    minimum_return_gap_pct=0.50, max_pairs_per_timestamp=4):
-    """Port summarizeTcnLstmPairwiseLogitRanking() and its exact pair builder."""
+                    minimum_return_gap_pct=RANKER_MINIMUM_RETURN_GAP_PCT,
+                    max_pairs_per_timestamp=RANKER_MAX_PAIRS_PER_TIMESTAMP,
+                    pair_strategy=RANKER_PAIR_STRATEGY):
+    """Score rank quality on the same profitability-aligned pairs used in fit."""
     if len(rows) != len(logits) or len(rows) < 20:
         return {"status": "UNAVAILABLE", "reason": "ROWS_OR_LOGITS_INVALID",
                 "comparison_pairs": 0, "pairwise_accuracy_pct": None,
                 "pairwise_log_loss": None}
+    if (not math.isfinite(float(round_trip_cost_bps)) or round_trip_cost_bps < 0
+            or not math.isfinite(float(minimum_return_gap_pct))
+            or minimum_return_gap_pct < 0
+            or not isinstance(max_pairs_per_timestamp, int)
+            or max_pairs_per_timestamp < 1
+            or pair_strategy not in ("RETURN_EXTREMES_V1", "PROFITABILITY_TOPK_V2")):
+        return {"status": "UNAVAILABLE", "reason": "PAIR_POLICY_INVALID",
+                "comparison_pairs": 0, "pairwise_accuracy_pct": None,
+                "pairwise_log_loss": None}
+    if any(not math.isfinite(float(value)) or abs(float(value)) > 30 for value in logits):
+        return {"status": "UNAVAILABLE", "reason": "MODEL_LOGIT_INVALID",
+                "comparison_pairs": 0, "pairwise_accuracy_pct": None,
+                "pairwise_log_loss": None}
+    if any(not isinstance(row.get("realized_return_pct"), (int, float))
+           or isinstance(row.get("realized_return_pct"), bool)
+           or not math.isfinite(float(row["realized_return_pct"])) for row in rows):
+        return {"status": "UNAVAILABLE", "reason": "REALIZED_RETURN_EVIDENCE_INVALID",
+                "comparison_pairs": 0, "pairwise_accuracy_pct": None,
+                "pairwise_log_loss": None}
+
+    group_ids, pairs = build_return_rank_pairs(
+        rows, round_trip_cost_bps=round_trip_cost_bps,
+        minimum_return_gap_pct=minimum_return_gap_pct,
+        max_pairs_per_timestamp=max_pairs_per_timestamp,
+        pair_strategy=pair_strategy,
+    )
     cost_pct = float(round_trip_cost_bps) / 100.0
     groups = {}
-    for index, row in enumerate(rows):
-        realized = row.get("realized_return_pct")
-        if not isinstance(realized, (int, float)) or isinstance(realized, bool) or not math.isfinite(float(realized)):
-            return {"status": "UNAVAILABLE", "reason": "REALIZED_RETURN_EVIDENCE_INVALID",
-                    "comparison_pairs": 0, "pairwise_accuracy_pct": None,
-                    "pairwise_log_loss": None}
-        if not math.isfinite(float(logits[index])) or abs(float(logits[index])) > 30:
-            return {"status": "UNAVAILABLE", "reason": "MODEL_LOGIT_INVALID",
-                    "comparison_pairs": 0, "pairwise_accuracy_pct": None,
-                    "pairwise_log_loss": None}
-        bucket = int(row["at"]) // RANKING_BUCKET_MS
-        groups.setdefault(bucket, []).append({
-            "index": index,
-            "id": str(row.get("id", "")),
-            "symbol": str(row.get("symbol", "")).upper(),
-            "net_return_pct": float(realized) - cost_pct,
-        })
-
-    pairs = []
-    positive_opportunity_groups = 0
-    mixed_decision_groups = 0
-    for bucket, items in groups.items():
-        positive = [item for item in items if item["net_return_pct"] > 0]
-        non_positive = [item for item in items if item["net_return_pct"] <= 0]
-        if positive:
-            positive_opportunity_groups += 1
-        if positive and non_positive:
-            mixed_decision_groups += 1
-
-        ranked = sorted(items, key=lambda item: (
-            -item["net_return_pct"], item["symbol"], item["id"]
-        ))
-        edges = max(1, min(4, len(ranked) // 4))
-        candidates = []
-        for high_edge in range(edges):
-            for low_edge in range(edges):
-                better = ranked[high_edge]
-                worse = ranked[len(ranked) - 1 - low_edge]
-                gap = better["net_return_pct"] - worse["net_return_pct"]
-                if better["index"] != worse["index"] and gap >= minimum_return_gap_pct:
-                    candidates.append({
-                        "high_index": better["index"],
-                        "low_index": worse["index"],
-                        "high_id": better["id"],
-                        "low_id": worse["id"],
-                        "return_gap_pct": round(gap, 8),
-                        "decision_at": bucket * RANKING_BUCKET_MS,
-                    })
-        candidates.sort(key=lambda pair: (
-            -pair["return_gap_pct"], pair["high_id"], pair["low_id"]
-        ))
-        count = min(max_pairs_per_timestamp, len(candidates))
-        for index in range(count):
-            selected = math.floor((index + 0.5) * len(candidates) / count)
-            pairs.append(candidates[selected])
-
+    for index, bucket in enumerate(group_ids):
+        groups.setdefault(bucket, []).append(index)
+    positive_opportunity_groups = sum(
+        1 for indexes in groups.values()
+        if any(float(rows[i]["realized_return_pct"]) - cost_pct > 0 for i in indexes)
+    )
+    mixed_decision_groups = sum(
+        1 for indexes in groups.values()
+        if (any(float(rows[i]["realized_return_pct"]) - cost_pct > 0 for i in indexes)
+            and any(float(rows[i]["realized_return_pct"]) - cost_pct <= 0 for i in indexes))
+    )
     if not pairs:
         return {
             "status": "UNAVAILABLE",
@@ -340,8 +329,16 @@ def pairwise_metrics(rows, logits, round_trip_cost_bps=30,
 
     loss = 0.0
     correct = 0.0
-    for pair in pairs:
-        margin = float(logits[pair["high_index"]]) - float(logits[pair["low_index"]])
+    positive_vs_non_positive = 0
+    positive_vs_positive = 0
+    for high, low in pairs:
+        high_net = float(rows[high]["realized_return_pct"]) - cost_pct
+        low_net = float(rows[low]["realized_return_pct"]) - cost_pct
+        if high_net > 0 and low_net <= 0:
+            positive_vs_non_positive += 1
+        elif high_net > 0 and low_net > 0:
+            positive_vs_positive += 1
+        margin = float(logits[high]) - float(logits[low])
         loss += max(0.0, -margin) + math.log1p(math.exp(-abs(margin)))
         correct += 1.0 if margin > 0 else 0.5 if margin == 0 else 0.0
     return {
@@ -350,12 +347,14 @@ def pairwise_metrics(rows, logits, round_trip_cost_bps=30,
         "comparison_pairs": len(pairs),
         "pairwise_accuracy_pct": round(100.0 * correct / len(pairs), 4),
         "pairwise_log_loss": round(loss / len(pairs), 8),
-        "pair_strategy": "RETURN_EXTREMES_V1",
+        "pair_strategy": pair_strategy,
         "round_trip_cost_bps": round_trip_cost_bps,
         "minimum_return_gap_pct": minimum_return_gap_pct,
         "maximum_pairs_per_timestamp": max_pairs_per_timestamp,
         "positive_opportunity_groups": positive_opportunity_groups,
         "mixed_decision_groups": mixed_decision_groups,
+        "positive_vs_non_positive_pairs": positive_vs_non_positive,
+        "positive_vs_positive_pairs": positive_vs_positive,
     }
 
 def fit_project_logistic(train_rows, valid_rows, config):
@@ -421,9 +420,19 @@ def fit_catboost(train_rows, valid_rows):
     return vy, probabilities
 
 def build_return_rank_pairs(rows, round_trip_cost_bps=30,
-                            minimum_return_gap_pct=0.50, max_pairs_per_timestamp=4):
-    """Port the project's RETURN_EXTREMES_V1 pair builder for a training partition."""
+                            minimum_return_gap_pct=RANKER_MINIMUM_RETURN_GAP_PCT,
+                            max_pairs_per_timestamp=RANKER_MAX_PAIRS_PER_TIMESTAMP,
+                            pair_strategy=RANKER_PAIR_STRATEGY):
+    """Build deterministic within-timestamp pairs using the declared return policy."""
     cost_pct = float(round_trip_cost_bps) / 100.0
+    if (not math.isfinite(cost_pct) or cost_pct < 0
+            or not math.isfinite(float(minimum_return_gap_pct))
+            or minimum_return_gap_pct < 0
+            or not isinstance(max_pairs_per_timestamp, int)
+            or max_pairs_per_timestamp < 1
+            or pair_strategy not in ("RETURN_EXTREMES_V1", "PROFITABILITY_TOPK_V2")):
+        raise RuntimeError("RANKER_PAIR_POLICY_INVALID")
+
     groups = {}
     group_ids = []
     for index, row in enumerate(rows):
@@ -438,34 +447,116 @@ def build_return_rank_pairs(rows, round_trip_cost_bps=30,
             "symbol": str(row.get("symbol", "")).upper(),
             "net_return_pct": realized - cost_pct,
         })
+
     pairs = []
     for bucket, items in groups.items():
-        ranked = sorted(items, key=lambda item: (
+        if pair_strategy == "RETURN_EXTREMES_V1":
+            ranked = sorted(items, key=lambda item: (
+                -item["net_return_pct"], item["symbol"], item["id"]
+            ))
+            edges = max(1, min(4, len(ranked) // 4))
+            candidates = []
+            for high_edge in range(edges):
+                for low_edge in range(edges):
+                    better = ranked[high_edge]
+                    worse = ranked[len(ranked) - 1 - low_edge]
+                    gap = better["net_return_pct"] - worse["net_return_pct"]
+                    if better["index"] != worse["index"] and gap >= minimum_return_gap_pct:
+                        candidates.append({
+                            "high_index": better["index"], "low_index": worse["index"],
+                            "high_id": better["id"], "low_id": worse["id"],
+                            "return_gap_pct": round(gap, 8),
+                        })
+            candidates.sort(key=lambda pair: (
+                -pair["return_gap_pct"], pair["high_id"], pair["low_id"]
+            ))
+            count = min(max_pairs_per_timestamp, len(candidates))
+            for index in range(count):
+                selected = math.floor((index + 0.5) * len(candidates) / count)
+                pair = candidates[selected]
+                pairs.append((pair["high_index"], pair["low_index"]))
+            continue
+
+        # PROFITABILITY_TOPK_V2 has two explicit duties:
+        # 1) select a positive-after-cost opportunity over a non-positive one;
+        # 2) order positive-after-cost opportunities by net return.
+        positive = [item for item in items if item["net_return_pct"] > 0]
+        non_positive = [item for item in items if item["net_return_pct"] <= 0]
+        boundary_candidates = []
+        for better in positive:
+            for worse in non_positive:
+                gap = better["net_return_pct"] - worse["net_return_pct"]
+                if gap >= minimum_return_gap_pct:
+                    boundary_candidates.append({
+                        "high_index": better["index"], "low_index": worse["index"],
+                        "high_id": better["id"], "low_id": worse["id"],
+                        "return_gap_pct": round(gap, 8),
+                        "pair_type": "POSITIVE_VS_NON_POSITIVE",
+                    })
+
+        ranked_positive = sorted(positive, key=lambda item: (
             -item["net_return_pct"], item["symbol"], item["id"]
         ))
-        edges = max(1, min(4, len(ranked) // 4))
-        candidates = []
-        for high_edge in range(edges):
-            for low_edge in range(edges):
-                better = ranked[high_edge]
-                worse = ranked[len(ranked) - 1 - low_edge]
+        positive_order_candidates = []
+        for high_index in range(len(ranked_positive)):
+            for low_index in range(high_index + 1, len(ranked_positive)):
+                better = ranked_positive[high_index]
+                worse = ranked_positive[low_index]
                 gap = better["net_return_pct"] - worse["net_return_pct"]
-                if better["index"] != worse["index"] and gap >= minimum_return_gap_pct:
-                    candidates.append({
-                        "high_index": better["index"],
-                        "low_index": worse["index"],
-                        "high_id": better["id"],
-                        "low_id": worse["id"],
+                if gap >= minimum_return_gap_pct:
+                    positive_order_candidates.append({
+                        "high_index": better["index"], "low_index": worse["index"],
+                        "high_id": better["id"], "low_id": worse["id"],
                         "return_gap_pct": round(gap, 8),
+                        "pair_type": "POSITIVE_VS_POSITIVE",
                     })
-        candidates.sort(key=lambda pair: (
+
+        order_key = lambda pair: (
             -pair["return_gap_pct"], pair["high_id"], pair["low_id"]
-        ))
-        count = min(max_pairs_per_timestamp, len(candidates))
-        for index in range(count):
-            selected = math.floor((index + 0.5) * len(candidates) / count)
-            pair = candidates[selected]
-            pairs.append((pair["high_index"], pair["low_index"]))
+        )
+        boundary_candidates.sort(key=order_key)
+        positive_order_candidates.sort(key=order_key)
+
+        def spread_sample(candidates, limit):
+            count = min(limit, len(candidates))
+            if count <= 0:
+                return []
+            return [
+                candidates[math.floor((index + 0.5) * len(candidates) / count)]
+                for index in range(count)
+            ]
+
+        boundary_budget = math.ceil(max_pairs_per_timestamp / 2)
+        positive_order_budget = math.floor(max_pairs_per_timestamp / 2)
+        selected_boundary = spread_sample(boundary_candidates, boundary_budget)
+        selected_positive_order = spread_sample(
+            positive_order_candidates, positive_order_budget
+        )
+        selected_keys = {
+            (pair["high_id"], pair["low_id"])
+            for pair in selected_boundary + selected_positive_order
+        }
+        remaining = (
+            max_pairs_per_timestamp
+            - len(selected_boundary) - len(selected_positive_order)
+        )
+        if remaining > 0:
+            refill = sorted(
+                [
+                    pair for pair in boundary_candidates + positive_order_candidates
+                    if (pair["high_id"], pair["low_id"]) not in selected_keys
+                ],
+                key=order_key,
+            )
+            for pair in refill[:remaining]:
+                if pair["pair_type"] == "POSITIVE_VS_NON_POSITIVE":
+                    selected_boundary.append(pair)
+                else:
+                    selected_positive_order.append(pair)
+        pairs.extend(
+            (pair["high_index"], pair["low_index"])
+            for pair in selected_boundary + selected_positive_order
+        )
     return group_ids, pairs
 
 def split_ranker_training_stages(rows):
