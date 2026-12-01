@@ -2646,8 +2646,10 @@ export function inspectTcnLstmHurdleCalibrationQualification(hurdleModel,{
   minimumSamples=TCN_LSTM_HURDLE_MIN_CALIBRATION_SAMPLES,
   minimumClassRows=TCN_LSTM_HURDLE_MIN_CALIBRATION_CLASS_ROWS
 }={}){
-  if(!Number.isInteger(minimumSamples)||minimumSamples<2||
-    !Number.isInteger(minimumClassRows)||minimumClassRows<2||
+  if(!Number.isInteger(minimumSamples)||
+    minimumSamples<TCN_LSTM_HURDLE_MIN_CALIBRATION_SAMPLES||
+    !Number.isInteger(minimumClassRows)||
+    minimumClassRows<TCN_LSTM_HURDLE_MIN_CALIBRATION_CLASS_ROWS||
     minimumSamples<minimumClassRows*2)
     throw new TypeError('HURDLE_CALIBRATION_QUALIFICATION_CONFIGURATION_INVALID');
   const probability=hurdleModel?.probability_calibration??null;
@@ -2657,20 +2659,48 @@ export function inspectTcnLstmHurdleCalibrationQualification(hurdleModel,{
     ?.conditional_mean_calibration??null;
   const validBoundary=item=>item?.fit_boundary===
     'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY'&&
+    item?.training_partition==='PURGED_INNER_TRAINING_EXECUTION_HEAD_TRAINING_BLOCK'&&
+    item?.calibration_partition==='PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK'&&
     item?.validation_or_holdout_used===false;
+  const provenanceFields=[
+    'training_partition','calibration_partition',
+    'training_rows','training_positive_rows','training_non_positive_rows',
+    'training_max_at','training_max_resolved_at',
+    'calibration_rows','calibration_positive_rows','calibration_non_positive_rows',
+    'calibration_min_at','purged_rows','purged_groups','horizon_ms',
+    'resolved_label_gap_ms','training_decision_time_gap_ms',
+    'chronology_valid','complete_decision_groups','disjoint_sample_identities',
+    'source_partition','validation_or_holdout_used'
+  ];
+  const sameCalibrationPartition=Boolean(probability&&positiveMean&&nonPositiveMean)&&
+    [positiveMean,nonPositiveMean].every(item=>provenanceFields.every(key=>
+      Object.prototype.hasOwnProperty.call(probability,key)&&
+      Object.prototype.hasOwnProperty.call(item,key)&&
+      Object.is(probability[key],item[key])
+    ));
   const checks={
     hurdle_head_fitted:hurdleModel?.fitted===true,
     probability_calibrator_fitted:probability?.fitted===true,
     probability_total_support:Number(probability?.samples??0)>=minimumSamples,
     probability_positive_support:Number(probability?.positive_rows??0)>=minimumClassRows,
     probability_non_positive_support:Number(probability?.negative_rows??0)>=minimumClassRows,
+    probability_training_counts_consistent:Number(probability?.training_rows??0)===
+      Number(probability?.training_positive_rows??-1)+
+      Number(probability?.training_non_positive_rows??-1),
+    probability_calibration_counts_consistent:Number(probability?.samples??0)===
+      Number(probability?.positive_rows??-1)+Number(probability?.negative_rows??-1),
     probability_calibrator_provenance:validBoundary(probability),
     positive_mean_calibrator_fitted:positiveMean?.fitted===true,
     positive_mean_support:Number(positiveMean?.samples??0)>=minimumClassRows,
+    positive_mean_support_matches_probability:Number(positiveMean?.samples??-1)===
+      Number(probability?.positive_rows??-2),
     positive_mean_calibrator_provenance:validBoundary(positiveMean),
     non_positive_mean_calibrator_fitted:nonPositiveMean?.fitted===true,
     non_positive_mean_support:Number(nonPositiveMean?.samples??0)>=minimumClassRows,
-    non_positive_mean_calibrator_provenance:validBoundary(nonPositiveMean)
+    non_positive_mean_support_matches_probability:Number(nonPositiveMean?.samples??-1)===
+      Number(probability?.negative_rows??-2),
+    non_positive_mean_calibrator_provenance:validBoundary(nonPositiveMean),
+    all_three_calibrators_share_identical_purged_partition:sameCalibrationPartition
   };
   const qualified=Object.values(checks).every(Boolean);
   const failures=Object.entries(checks).filter(([,passed])=>!passed).map(([name])=>name);
