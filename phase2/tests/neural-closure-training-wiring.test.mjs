@@ -712,7 +712,13 @@ test('Hurdle class-conditional return means are separately calibrated on the lat
   assert.match(returnHead,/function predictConditionalMean\(normalized, model\)[\s\S]*?conditional_mean_calibration[\s\S]*?Number\(calibration\.slope\)\*raw\+Number\(calibration\.intercept\)/);
   assert.match(contract,/validateConditionalMeanCalibration/);
   assert.match(contract,/validateConditionalMeanCalibration\(\s*model\.conditional_mean_calibration,positive,calibration/);
-  assert.match(contract,/HURDLE_V2_PURGED_EXECUTION_HEAD_PLATT_AND_CLASS_MEAN_CALIBRATION_V2/);
+  assert.match(contract,/HURDLE_V2_MIN_TRAINING_CLASS_ROWS = 50/);
+  assert.match(contract,/HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS = 50/);
+  assert.match(contract,/HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES = 100/);
+  assert.match(contract,/CALIBRATION_SUPPORT_CONTRACT_INVALID/);
+  assert.match(returnHead,/minimumSamples = 100[\s\S]*?minimumPositive = 50[\s\S]*?minimumNegative = 50/);
+
+  assert.match(contract,/HURDLE_V2_PURGED_EXECUTION_HEAD_PLATT_AND_CLASS_MEAN_CALIBRATION_V3_SUPPORT_50_100/);
   assert.match(contract,/training_provenance:[\s\S]*?conditional_mean_calibration:/);
   assert.match(trainer,/executionHurdleReturnHeads[\s\S]*?positive_conditional_mean_model[\s\S]*?conditional_mean_calibration/);
   assert.match(trainer,/executionHurdleReturnHeads[\s\S]*?non_positive_conditional_mean_model[\s\S]*?conditional_mean_calibration/);
