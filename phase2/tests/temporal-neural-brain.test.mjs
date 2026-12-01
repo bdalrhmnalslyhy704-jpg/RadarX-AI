@@ -65,7 +65,7 @@ test('TCN baseline gates require a strict 0.003 Brier improvement',()=>{
     'missing metrics must fail closed');
 });
 
-function pairedPnlFixture({days=20,perDay=5,modelProbability=0.9,logisticProbability=0.1}={}){
+function pairedPnlFixture({days=20,perDay=5,modelProbability=0.9,logisticProbability=0.1,grossReturnForDay=null}={}){
   const baseUtcDay=Math.floor(BASE_TIME/86_400_000);
   return Array.from({length:days*perDay},(_,index)=>{
     const day=Math.floor(index/perDay);
@@ -75,7 +75,8 @@ function pairedPnlFixture({days=20,perDay=5,modelProbability=0.9,logisticProbabi
       id:'PAIRED-PNL-'+day+'-'+slot,
       symbol:'PAIR'+String(index).padStart(4,'0')+'USDT',
       at,exit_at:at+FOUR_HOURS,
-      gross_return_pct:0.7+(day%5)*0.1,
+      gross_return_pct:typeof grossReturnForDay==='function'
+        ?Number(grossReturnForDay(day)):0.7+(day%5)*0.1,
       model_probability:modelProbability,
       logistic_probability:logisticProbability
     };
