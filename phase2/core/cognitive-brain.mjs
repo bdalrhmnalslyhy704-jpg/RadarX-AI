@@ -239,7 +239,8 @@ function validResolvedSamples(samples, {
     const baselineKey=symbol+':'+String(Math.trunc(at));
     const featureSignature=Object.keys(row.features).sort()
       .map(key=>[key,row.features[key]]);
-    const idSignature=JSON.stringify([baselineKey,resolvedAt,horizon,row.outcome,featureSignature]);
+    const idSignature=JSON.stringify([baselineKey,resolvedAt,horizon,row.outcome,
+      featureSignature,row.temporal_sequence??null]);
     if(!idVariants.has(id))idVariants.set(id,new Set());
     idVariants.get(id).add(idSignature);
     candidates.push({row,id,symbol,at,resolvedAt,horizon,baselineKey});
