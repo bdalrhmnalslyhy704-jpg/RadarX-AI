@@ -221,32 +221,8 @@ export function selectChronologicalTcnLstmTrainingRows(
     if(selectedRows.length<=budget)break;
     targetGroups--;
   }
-  if(!selectedRows.length||selectedRows.length>budget){
-    selectedRows=ordered.slice(-budget);
-    const fallbackGroups=new Map();
-    for(const row of selectedRows){
-      const key=Math.floor(Number(row.at)/TCN_LSTM_RANKING_BUCKET_MS)*
-        TCN_LSTM_RANKING_BUCKET_MS;
-      if(!fallbackGroups.has(key))fallbackGroups.set(key,[]);
-      fallbackGroups.get(key).push(row);
-    }
-    const fallback=[...fallbackGroups.entries()].sort((a,b)=>a[0]-b[0]);
-    return {rows:selectedRows,diagnostics:{
-      ...diagnostics,method:'RECENT_PARTIAL_BUCKET_FALLBACK_V1',
-      selected_rows:selectedRows.length,selected_decision_groups:fallback.length,
-      first_selected_bucket_at:fallback[0]?.[0]??null,
-      last_selected_bucket_at:fallback.at(-1)?.[0]??null,
-      sampled_across_full_training_chronology:false,complete_decision_groups:false,
-      recent_selected_decision_groups:fallback.filter(([at])=>at>=
-        (buckets[recentStartIndex]?.[0]??Infinity)).length,
-      older_selected_decision_groups:fallback.filter(([at])=>at<
-        (buckets[recentStartIndex]?.[0]??Infinity)).length,
-      recent_selected_fraction:fallback.length
-        ?fallback.filter(([at])=>at>=(buckets[recentStartIndex]?.[0]??Infinity)).length/fallback.length:null,
-      selected_bucket_min_rows:fallback.length?Math.min(...fallback.map(([,g])=>g.length)):0,
-      selected_bucket_max_rows:fallback.length?Math.max(...fallback.map(([,g])=>g.length)):0
-    }};
-  }
+  if(!selectedRows.length||selectedRows.length>budget)
+    throw new Error('TCN_LSTM_COMPLETE_BUCKET_BUDGET_UNSATISFIABLE');
   selectedRows.sort((a,b)=>Number(a.at)-Number(b.at)||
     String(a.symbol??a.id??'').localeCompare(String(b.symbol??b.id??''))||
     String(a.id??'').localeCompare(String(b.id??''))
