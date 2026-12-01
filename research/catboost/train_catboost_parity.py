@@ -768,6 +768,8 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
     ], dtype=np.int8)):
         raise RuntimeError("RANKER_EARLY_STOP_LOGISTIC_LABEL_ALIGNMENT_FAILURE")
 
+    # Broader, predeclared regularization/learning-rate coverage addresses
+    # the fold-2 early-stop conflict without looking at outer-validation rows.
     model_candidates = [
         {"depth": max(2, depth - 2), "learning_rate": learning_rate,
          "l2_leaf_reg": max(1.0, 2.0 * l2_leaf_reg)},
@@ -775,6 +777,12 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
          "l2_leaf_reg": max(1.0, 2.0 * l2_leaf_reg)},
         {"depth": depth, "learning_rate": learning_rate,
          "l2_leaf_reg": max(0.1, l2_leaf_reg)},
+        {"depth": max(2, depth - 2), "learning_rate": learning_rate * 0.5,
+         "l2_leaf_reg": max(2.0, 3.0 * l2_leaf_reg)},
+        {"depth": max(2, depth - 1), "learning_rate": learning_rate * 0.5,
+         "l2_leaf_reg": max(2.0, 3.0 * l2_leaf_reg)},
+        {"depth": depth, "learning_rate": learning_rate * 1.4,
+         "l2_leaf_reg": max(2.0, 2.0 * l2_leaf_reg)},
     ]
     eval_period = max(1, min(10, max_iterations // 20))
     staged_checkpoints = []
@@ -983,6 +991,10 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
         "checkpoint_selection_policy": (
             "MAXIMIZE_MINIMUM_NORMALIZED_ACCURACY_AND_LOG_LOSS_GAIN_VS_FOLD_LOGISTIC_V1"
         ),
+        "model_candidate_grid_policy": (
+            "SIX_FIXED_DEPTH_LEARNING_RATE_AND_L2_CONFIGURATIONS_TRAINING_BLOCK_ONLY_V2"
+        ),
+        "model_candidate_grid_count": len(model_candidates),
         "checkpoint_evaluation_partition": "PURGED_EARLY_STOP_BLOCK_ONLY",
         "checkpoint_eval_period": int(eval_period),
         "checkpoint_selection": checkpoint_selection,
