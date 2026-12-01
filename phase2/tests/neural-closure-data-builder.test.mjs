@@ -12,6 +12,7 @@ import {writeJsonObjectWithArrayStreaming} from '../core/neural-closure-json-wri
 import {
   NEURAL_CLOSURE_DATASET_SCHEMA,parseBinanceSpotKline,
   createNeuralClosureDecisionSchedule,buildNeuralClosureFeatureSnapshot,
+  buildNeuralClosureMarketDataPolicy,
   buildNeuralClosureHistoricalLiquiditySnapshot,
   buildNeuralClosureEventRow,verifyNeuralClosureRawCoverage
 } from '../core/neural-closure-data-builder.mjs';
@@ -31,6 +32,29 @@ const makeCandle=(openTime,intervalMs,{base=100,step=0,volume=1000,trades=100,ta
   };
 };
 
+
+
+test('prospective market-data policy accurately records the full-current-universe backfill and preserves the legacy top-100 contract',()=>{
+  const prospective=buildNeuralClosureMarketDataPolicy({
+    prospectiveOnly:true,maxSymbols:500
+  });
+  assert.equal(prospective.candidate_universe_prefilter,
+    'CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_ALL_CANDIDATES_NO_CURRENT_TICKER_FILTER');
+  assert.equal(prospective.candidate_universe_scope,
+    'CURRENTLY_TRADING_BINANCE_SPOT_USDT_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS');
+  assert.equal(prospective.candidate_universe_max_symbols,500);
+  assert.equal(prospective.current_24h_ticker_used_for_eligibility,false);
+  assert.equal(prospective.current_24h_ticker_used_for_ordering,false);
+  assert.equal(prospective.current_24h_ticker_volume_is_diagnostic_only,true);
+  assert.equal(prospective.historical_event_liquidity_gate,
+    'SUM_OF_96_CLOSED_15M_QUOTE_VOLUME_CANDLES_AT_EACH_DECISION_CLOSE');
+  const legacy=buildNeuralClosureMarketDataPolicy();
+  assert.equal(legacy.candidate_universe_prefilter,
+    'CURRENT_BINANCE_SPOT_24H_TICKER_TOP_100_AT_COLLECTION_TIME');
+  assert.throws(()=>buildNeuralClosureMarketDataPolicy({
+    prospectiveOnly:true,maxSymbols:501
+  }),/NEURAL_CLOSURE_PROSPECTIVE_MAX_SYMBOLS_INVALID/);
+});
 
 test('candidate prefilter includes every currently eligible Spot USDT pair above the liquidity floor and never top-N truncates',()=>{
   const symbols=[];
