@@ -376,13 +376,35 @@ class CatBoostParityContractTests(unittest.TestCase):
         scores = [float(i - 10) for i in range(20)]
         result = pairwise_metrics(rows, scores, round_trip_cost_bps=30,
                                   minimum_return_gap_pct=0.50,
-                                  max_pairs_per_timestamp=4)
+                                  max_pairs_per_timestamp=4,
+                                  pair_strategy="RETURN_EXTREMES_V1")
         self.assertEqual(result["status"], "AVAILABLE")
         self.assertEqual(result["comparison_pairs"], 4)
         self.assertEqual(result["pair_strategy"], "RETURN_EXTREMES_V1")
         self.assertEqual(result["pairwise_accuracy_pct"], 100.0)
         self.assertLess(result["pairwise_log_loss"], 0.1)
         self.assertEqual(result["round_trip_cost_bps"], 30)
+
+    def test_pairwise_metrics_uses_profitability_topk_pairs_and_reports_both_pair_duties(self):
+        rows = [
+            {
+                "id": f"R{i:02d}",
+                "symbol": f"T{i:02d}USDT",
+                "at": 0,
+                "target": i % 2,
+                "realized_return_pct": float(i - 10) * 0.40,
+            }
+            for i in range(24)
+        ]
+        scores = [float(row["realized_return_pct"]) for row in rows]
+        result = pairwise_metrics(rows, scores, round_trip_cost_bps=30)
+        self.assertEqual(result["status"], "AVAILABLE")
+        self.assertEqual(result["pair_strategy"], "PROFITABILITY_TOPK_V2")
+        self.assertEqual(result["comparison_pairs"], 16)
+        self.assertGreater(result["positive_vs_non_positive_pairs"], 0)
+        self.assertGreater(result["positive_vs_positive_pairs"], 0)
+        self.assertEqual(result["pairwise_accuracy_pct"], 100.0)
+        self.assertLess(result["pairwise_log_loss"], 0.1)
 
 if __name__ == "__main__":
     unittest.main()
