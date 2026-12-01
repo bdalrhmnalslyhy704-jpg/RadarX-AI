@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
 import {writeRawSpotKlineArchive} from '../core/neural-closure-raw-archive.mjs';
+import {verifyBinanceRawArchives} from '../core/neural-closure-archive-guardian.mjs';
 import {binanceServerRetryDelayMs} from '../core/binance-server-retry-policy.mjs';
 import {selectBinanceSpotUsdtUniverse,verifyProspectiveUniverseCapture,verifyProspectiveCohortRowCoverage} from '../core/neural-closure-universe.mjs';
 import {writeJsonObjectWithArrayStreaming} from '../core/neural-closure-json-writer.mjs';
@@ -13,6 +14,7 @@ import {
   NEURAL_CLOSURE_DATASET_SCHEMA,parseBinanceSpotKline,
   createNeuralClosureDecisionSchedule,buildNeuralClosureFeatureSnapshot,
   buildNeuralClosureMarketDataPolicy,
+  firstProspectiveDecisionWithFullHistory,
   buildNeuralClosureHistoricalLiquiditySnapshot,
   buildNeuralClosureEventRow,verifyNeuralClosureRawCoverage
 } from '../core/neural-closure-data-builder.mjs';
@@ -48,6 +50,8 @@ test('prospective market-data policy accurately records the full-current-univers
   assert.equal(prospective.current_24h_ticker_volume_is_diagnostic_only,true);
   assert.equal(prospective.historical_event_liquidity_gate,
     'SUM_OF_96_CLOSED_15M_QUOTE_VOLUME_CANDLES_AT_EACH_DECISION_CLOSE');
+  assert.equal(prospective.history_start_handling,
+    'ALLOW_VERIFIED_LEADING_HISTORY_GAPS_ONLY_AND_ACCOUNT_PRELISTING_EVENTS');
   assert.equal(prospective.paper_trading,true);
   assert.equal(prospective.real_order_execution,false);
   const legacy=buildNeuralClosureMarketDataPolicy();
@@ -300,6 +304,30 @@ test('prospective builder separates historical liquidity ineligibility from data
   assert.match(source,/coverage:coverage\.checks/);
   assert.match(source,/if\(!args\.prospectiveOnly&&\s*symbolRows\.length<Math\.ceil\(schedule\.decision_count\*0\.8\)\)/,
     'the 80% row threshold is legacy-only; prospective exclusions must be accounted separately');
+});
+
+test('prospective row coverage accepts pre-listing history as a separate audited ineligibility reason',()=>{
+  const first=Date.UTC(2026,10,18,0,15,0)-1,interval=4*60*60*1000;
+  const schedule={
+    first_decision_at:first,last_decision_at:first+2*interval,
+    decision_interval_ms:interval,decision_count:3,
+    decision_times:Array.from({length:3},(_,index)=>first+index*interval)
+  };
+  const audit=verifyProspectiveCohortRowCoverage({
+    selectedSymbols:['NEWUSDT'],
+    symbolResults:[{
+      symbol:'NEWUSDT',status:'INCLUDED',valid_events:1,
+      historically_ineligible_events:2,rejected_events:0,expected_events:3,
+      historical_ineligibility_reasons:{
+        HISTORICAL_SYMBOL_HISTORY_NOT_YET_AVAILABLE_IN_BACKFILL_WINDOW:2
+      },rejection_reasons:{}
+    }],
+    rows:[{symbol:'NEWUSDT',at:first+2*interval,resolved_at:first+3*interval}],
+    counts:{rows:1,included_symbols:1,requested_symbols:1,
+      historically_ineligible_events:2,rejected_events:0},schedule
+  });
+  assert.equal(audit.status,'VERIFIED');
+  assert.equal(audit.all_event_outcomes_accounted,true);
 });
 
 test('prospective cohort row coverage requires rejection reason counts to equal rejected events',()=>{
@@ -620,6 +648,105 @@ test('raw coverage gate rejects a missing or duplicate candle rather than fillin
   });
   assert.equal(bad.valid,false);
   assert.match(bad.checks.minute.reason,/GAP_OR_DUPLICATE/);
+});
+
+test('prospective raw coverage permits only verified leading listing-history gaps and still rejects internal or trailing gaps',()=>{
+  const at=Date.UTC(2026,0,1,0,14,59,999);
+  const schedule={
+    one_minute_start_open_at:at+1,
+    one_minute_end_open_at:at+FOUR_HOURS()-MINUTE+1,
+    five_minute_start_open_at:at-24*FIVE+1,
+    five_minute_end_open_at:at-FIVE+1,
+    fifteen_minute_start_open_at:at-96*FIFTEEN+1,
+    fifteen_minute_end_open_at:at-FIFTEEN+1
+  };
+  const minute=Array.from({length:240},(_,index)=>
+    makeCandle(schedule.one_minute_start_open_at+index*MINUTE,MINUTE));
+  const five=Array.from({length:24},(_,index)=>
+    makeCandle(schedule.five_minute_start_open_at+index*FIVE,FIVE));
+  const fifteen=Array.from({length:96},(_,index)=>
+    makeCandle(schedule.fifteen_minute_start_open_at+index*FIFTEEN,FIFTEEN));
+  const leading=verifyNeuralClosureRawCoverage({
+    minuteCandles:minute.slice(60),fiveMinuteCandles:five.slice(6),
+    fifteenMinuteCandles:fifteen.slice(4),benchmarkFifteenMinuteCandles:fifteen,
+    schedule,allowLeadingGaps:true
+  });
+  assert.equal(leading.valid,true);
+  assert.equal(leading.checks.minute.leading_missing_candles,60);
+  assert.equal(leading.checks.five_minute.leading_missing_candles,6);
+  assert.equal(leading.checks.fifteen_minute.leading_missing_candles,4);
+  assert.equal(leading.checks.minute.leading_history_complete,false);
+  const strict=verifyNeuralClosureRawCoverage({
+    minuteCandles:minute.slice(60),fiveMinuteCandles:five.slice(6),
+    fifteenMinuteCandles:fifteen.slice(4),benchmarkFifteenMinuteCandles:fifteen,
+    schedule
+  });
+  assert.equal(strict.valid,false);
+  const internalGap=minute.slice(60).map(row=>({...row}));
+  internalGap.splice(50,1);
+  const invalid=verifyNeuralClosureRawCoverage({
+    minuteCandles:internalGap,fiveMinuteCandles:five.slice(6),
+    fifteenMinuteCandles:fifteen.slice(4),benchmarkFifteenMinuteCandles:fifteen,
+    schedule,allowLeadingGaps:true
+  });
+  assert.equal(invalid.valid,false);
+  assert.match(invalid.checks.minute.reason,/GAP_OR_DUPLICATE/);
+  const trailingGap=verifyNeuralClosureRawCoverage({
+    minuteCandles:minute.slice(60,-1),fiveMinuteCandles:five.slice(6),
+    fifteenMinuteCandles:fifteen.slice(4),benchmarkFifteenMinuteCandles:fifteen,
+    schedule,allowLeadingGaps:true
+  });
+  assert.equal(trailingGap.valid,false);
+  assert.match(trailingGap.checks.minute.reason,/BOUNDARY_MISMATCH/);
+  const empty=verifyNeuralClosureRawCoverage({
+    minuteCandles:[],fiveMinuteCandles:[],fifteenMinuteCandles:[],
+    benchmarkFifteenMinuteCandles:fifteen,schedule,allowLeadingGaps:true
+  });
+  assert.equal(empty.valid,true);
+  assert.equal(empty.checks.minute.empty_window,true);
+});
+
+test('first prospective decision waits for 96 historical 15m candles and a complete forward 1m label window',()=>{
+  const first=Date.UTC(2026,0,1,0,14,59,999);
+  const interval=FOUR_HOURS();
+  const schedule={
+    first_decision_at:first,
+    decision_times:Array.from({length:6},(_,index)=>first+index*interval)
+  };
+  const minuteStart=first+1+interval;
+  const fiveStart=first-24*FIVE+1;
+  const fifteenStart=first-96*FIFTEEN+1;
+  const minute=Array.from({length:300},(_,index)=>
+    makeCandle(minuteStart+index*MINUTE,MINUTE));
+  const five=Array.from({length:40},(_,index)=>
+    makeCandle(fiveStart+index*FIVE,FIVE));
+  const fifteen=Array.from({length:110},(_,index)=>
+    makeCandle(fifteenStart+index*FIFTEEN,FIFTEEN));
+  const eligible=firstProspectiveDecisionWithFullHistory({
+    minuteCandles:minute,fiveMinuteCandles:five,fifteenMinuteCandles:fifteen,schedule
+  });
+  assert.equal(eligible,first+interval);
+  assert.equal(firstProspectiveDecisionWithFullHistory({
+    minuteCandles:[],fiveMinuteCandles:five,fifteenMinuteCandles:fifteen,schedule
+  }),null);
+});
+
+test('empty listing-history archive is hashed and verified without fabricating candle rows',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'radarx-empty-history-'));
+  try{
+    const archive=await writeRawSpotKlineArchive({
+      symbol:'NEWUSDT',interval:'1m',rawRows:[],archiveDir:directory
+    });
+    assert.equal(archive.row_count,0);
+    const verified=await verifyBinanceRawArchives({
+      archiveDirectory:directory,archiveRecords:[archive],expectedCount:1
+    });
+    assert.equal(verified.verified_count,1);
+    assert.equal(verified.total_rows,0);
+    assert.equal(verified.files[0].row_count,0);
+  }finally{
+    await rm(directory,{recursive:true,force:true});
+  }
 });
 
 test('historical liquidity uses exactly 96 closed 15m candles ending at the decision and ignores future candles',()=>{
