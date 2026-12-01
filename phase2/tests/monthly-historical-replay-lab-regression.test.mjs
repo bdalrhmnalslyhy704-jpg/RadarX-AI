@@ -9,3 +9,11 @@ test('monthly replay report references only the declared accepted-anchor counter
   assert.match(source, /positiveAnchorsAccepted/);
   assert.doesNotMatch(source, /\\bpositiveAnchorsCaptured\\b/);
 });
+
+
+test('monthly replay aggregates compact decision rows instead of retaining full replay reports',async()=>{
+  const source=await readFile(sourceUrl,'utf8');
+  assert.match(source,/const records=\[\],learningRows=\[\],expectedCaseIds=\[\]/);
+  assert.match(source,/summarizeHistoricalLearningDatasetRows\(learningRows/);
+  assert.doesNotMatch(source,/reports\.push\(report\)/);
+});
