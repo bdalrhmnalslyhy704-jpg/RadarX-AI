@@ -117,7 +117,10 @@ class CatBoostParityContractTests(unittest.TestCase):
             }
             for i in range(20)
         ]
-        group_ids, pairs = build_return_rank_pairs(rows)
+        group_ids, pairs = build_return_rank_pairs(
+            rows, max_pairs_per_timestamp=4,
+            pair_strategy="RETURN_EXTREMES_V1",
+        )
         self.assertEqual(len(set(group_ids)), 1)
         self.assertEqual(len(pairs), 4)
         for high, low in pairs:
@@ -126,6 +129,54 @@ class CatBoostParityContractTests(unittest.TestCase):
                 rows[high]["realized_return_pct"] - rows[low]["realized_return_pct"],
                 0.50,
             )
+
+    def test_profitability_topk_pairs_prioritize_positive_boundary_then_positive_order(self):
+        rows = [
+            {
+                "id": f"R{i:02d}",
+                "symbol": f"T{i:02d}USDT",
+                "at": 0,
+                "realized_return_pct": float(i - 10) * 0.40,
+            }
+            for i in range(24)
+        ]
+        group_ids, pairs = build_return_rank_pairs(
+            rows, round_trip_cost_bps=30,
+            minimum_return_gap_pct=0.50,
+            max_pairs_per_timestamp=16,
+            pair_strategy="PROFITABILITY_TOPK_V2",
+        )
+        self.assertEqual(len(set(group_ids)), 1)
+        self.assertEqual(len(pairs), 16)
+        boundary = []
+        positive_order = []
+        for high, low in pairs:
+            high_net = rows[high]["realized_return_pct"] - 0.30
+            low_net = rows[low]["realized_return_pct"] - 0.30
+            self.assertGreaterEqual(high_net - low_net, 0.50)
+            self.assertGreater(high_net, 0)
+            if low_net <= 0:
+                boundary.append((high, low))
+            else:
+                positive_order.append((high, low))
+        self.assertGreater(len(boundary), 0)
+        self.assertGreater(len(positive_order), 0)
+        self.assertLessEqual(len(boundary), 8)
+        self.assertLessEqual(len(positive_order), 8)
+        self.assertEqual(len({(high, low) for high, low in pairs}), len(pairs))
+
+    def test_profitability_topk_rejects_unknown_pair_strategy(self):
+        rows = [
+            {
+                "id": f"R{i:02d}",
+                "symbol": f"T{i:02d}USDT",
+                "at": 0,
+                "realized_return_pct": float(i - 10),
+            }
+            for i in range(20)
+        ]
+        with self.assertRaisesRegex(RuntimeError, "RANKER_PAIR_POLICY_INVALID"):
+            build_return_rank_pairs(rows, pair_strategy="UNDECLARED_POLICY")
 
     def test_ranker_fit_early_stop_and_policy_blocks_are_disjoint_and_matured(self):
         rows = synthetic_rows(days=80, rows_per_day=10)
@@ -205,6 +256,12 @@ class CatBoostParityContractTests(unittest.TestCase):
             self.assertEqual(len(values), expected_count)
             self.assertTrue(np.isfinite(values).all())
             self.assertTrue(((values >= 0) & (values <= 1)).all())
+        self.assertEqual(metadata["pair_strategy"], "PROFITABILITY_TOPK_V2")
+        self.assertEqual(metadata["maximum_pairs_per_timestamp"], 16)
+        self.assertGreater(metadata["training_positive_vs_non_positive_pairs"], 0)
+        self.assertGreater(metadata["training_positive_vs_positive_pairs"], 0)
+        self.assertGreater(metadata["early_stop_positive_vs_non_positive_pairs"], 0)
+        self.assertGreater(metadata["early_stop_positive_vs_positive_pairs"], 0)
         profit_gate = metadata["positive_net_return_classifier"]
         self.assertEqual(
             profit_gate["schema"],
