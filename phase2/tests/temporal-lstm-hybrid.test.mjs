@@ -2890,3 +2890,20 @@ test('ordered ranker fails closed when no nested Pareto epoch checkpoint is sele
   };
   assert.equal(hasFoldStableOrderedRankerQualification(rankHead,'RAW_ORDERED_696_V1'),false);
 });
+
+
+test('recurrent sampler fails closed when no complete 15m decision bucket fits the training budget',()=>{
+  const bucketMs=15*60*1000;
+  const rows=Array.from({length:2},(_,groupIndex)=>{
+    const at=Math.floor((BASE+groupIndex*bucketMs)/bucketMs)*bucketMs;
+    return Array.from({length:20},(_,symbolIndex)=>({
+      id:`oversized-${groupIndex}-s${symbolIndex}`,
+      symbol:`S${String(symbolIndex).padStart(2,'0')}`,
+      at
+    }));
+  }).flat();
+  assert.throws(
+    ()=>selectChronologicalTcnLstmTrainingRows(rows,10),
+    /TCN_LSTM_COMPLETE_BUCKET_BUDGET_UNSATISFIABLE/
+  );
+});
