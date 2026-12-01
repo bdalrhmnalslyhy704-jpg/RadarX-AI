@@ -479,21 +479,66 @@ export function buildNeuralClosureEventRow({
   };
 }
 
+/**
+ * Find the first scheduled decision with all historical context and a full
+ * forward label window. This is used only for retrospective all-universe
+ * backfills where a currently listed symbol may have been listed later.
+ */
+export function firstProspectiveDecisionWithFullHistory({
+  minuteCandles,fiveMinuteCandles,fifteenMinuteCandles,schedule
+}={}){
+  if(!schedule||!Array.isArray(schedule.decision_times)||
+    !schedule.decision_times.length)
+    throw new TypeError('PROSPECTIVE_HISTORY_SCHEDULE_INVALID');
+  const firstOpen=rows=>Array.isArray(rows)&&rows.length
+    ?rows.reduce((value,row)=>Math.min(value,candleOpenTime(row)),Infinity):null;
+  const minute=firstOpen(minuteCandles);
+  const five=firstOpen(fiveMinuteCandles);
+  const fifteen=firstOpen(fifteenMinuteCandles);
+  if(!finite(minute)||!finite(five)||!finite(fifteen))return null;
+  const completeFrom=Math.max(
+    Number(schedule.first_decision_at),
+    minute-1,
+    five+24*FIVE_MINUTES_MS-1,
+    fifteen+96*FIFTEEN_MINUTES_MS-1
+  );
+  if(!Number.isSafeInteger(completeFrom))return null;
+  return schedule.decision_times.find(at=>Number(at)>=completeFrom)??null;
+}
+
 export function verifyNeuralClosureRawCoverage({
   minuteCandles,fiveMinuteCandles,fifteenMinuteCandles,
-  benchmarkFifteenMinuteCandles,schedule
+  benchmarkFifteenMinuteCandles,schedule,allowLeadingGaps=false
 }={}) {
+  if(typeof allowLeadingGaps!=='boolean')
+    throw new TypeError('RAW_COVERAGE_LEADING_GAP_POLICY_INVALID');
   const check=(rows,start,end,interval,name)=>{
-    if(!Array.isArray(rows)||!rows.length)return {valid:false,reason:name+'_EMPTY'};
+    if(!Array.isArray(rows))return {valid:false,reason:name+'_NOT_ARRAY'};
+    const expectedCount=Math.floor((end-start)/interval)+1;
+    if(rows.length===0){
+      if(!allowLeadingGaps)return {valid:false,reason:name+'_EMPTY'};
+      return {
+        valid:true,count:0,empty_window:true,first_open_at:null,last_open_at:null,
+        leading_missing_candles:expectedCount,leading_history_complete:false
+      };
+    }
     const sorted=[...rows].sort((a,b)=>candleOpenTime(a)-candleOpenTime(b));
-    if(candleOpenTime(sorted[0])!==start||candleOpenTime(sorted.at(-1))!==end)
+    const first=candleOpenTime(sorted[0]);
+    const last=candleOpenTime(sorted.at(-1));
+    const leadingMs=first-start;
+    if(!finite(first)||!finite(last)||leadingMs<0||leadingMs%interval!==0||
+      last!==end||(!allowLeadingGaps&&leadingMs!==0))
       return {valid:false,reason:name+'_BOUNDARY_MISMATCH'};
     for(let index=0;index<sorted.length;index++){
       if(sorted[index].closed!==true)return {valid:false,reason:name+'_CONTAINS_UNCLOSED_CANDLE'};
       if(index&&candleOpenTime(sorted[index])-candleOpenTime(sorted[index-1])!==interval)
         return {valid:false,reason:name+'_GAP_OR_DUPLICATE'};
     }
-    return {valid:true,count:sorted.length,first_open_at:start,last_open_at:end};
+    return {
+      valid:true,count:sorted.length,first_open_at:first,last_open_at:last,
+      leading_missing_candles:leadingMs/interval,
+      leading_history_complete:leadingMs===0,empty_window:false
+    };
   };
   if(!schedule)return {valid:false,reason:'SCHEDULE_REQUIRED'};
   const checks={
@@ -509,6 +554,7 @@ export function verifyNeuralClosureRawCoverage({
   };
   return {
     valid:Object.values(checks).every(result=>result.valid),
+    allow_leading_gaps:allowLeadingGaps,
     checks
   };
 }
