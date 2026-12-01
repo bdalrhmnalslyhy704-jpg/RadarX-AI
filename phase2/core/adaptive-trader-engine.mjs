@@ -97,6 +97,7 @@ const POLICY = Object.freeze({
   takeProfitPct: 3,
   stopLossPct: -2,
   maxHoldMs: 4 * 60 * 60 * 1000,
+  maxPaperQuoteAgeMs: 3 * 60 * 1000,
   estimatedRoundTripCostPct: 0.30,
   realOrderExecution: false
 });
@@ -1641,42 +1642,60 @@ export function openPaperPosition(portfolio, candidate, now = Date.now()) {
   return { opened: true, reason: null, position: { ...position }, portfolio };
 }
 
-export function advancePaperPortfolio(portfolio, currentPrices = [], now = Date.now()) {
+export function advancePaperPortfolio(portfolio, currentPrices = [], now = Date.now(), marketDataAsOf = now) {
   if (!portfolio || portfolio.real_order_execution !== false || portfolio.mode !== 'PAPER_ONLY') {
     throw new Error('PAPER_PORTFOLIO_POLICY_VIOLATION');
   }
+  const rawAsOf=marketDataAsOf instanceof Date?marketDataAsOf.getTime():
+    typeof marketDataAsOf==='string'?Date.parse(marketDataAsOf):finite(marketDataAsOf);
+  const quoteAgeMs=rawAsOf===null||!Number.isFinite(Number(rawAsOf))
+    ?null:Number(now)-Number(rawAsOf);
+  const marketDataFresh=quoteAgeMs!==null&&quoteAgeMs>=0&&quoteAgeMs<=POLICY.maxPaperQuoteAgeMs;
   const prices = new Map((Array.isArray(currentPrices) ? currentPrices : [])
     .map(row => [String(row?.symbol || '').toUpperCase(), finite(row?.price)]));
   const open = [];
   const newlyClosed = [];
   for (const position of (portfolio.open_positions || [])) {
     const price = prices.get(String(position.symbol || '').toUpperCase());
-    const mark = price !== null && price !== undefined && price > 0 ? price : finite(position.mark_price) || finite(position.entry_price);
-    const entry = finite(position.entry_price);
-    const age = Number(now) - Number(position.opened_at);
-    const gross = entry > 0 ? (mark / entry - 1) * 100 : 0;
-    const reason = gross >= POLICY.takeProfitPct ? 'PAPER_TAKE_PROFIT'
-      : gross <= POLICY.stopLossPct ? 'PAPER_STOP_LOSS'
-      : age >= POLICY.maxHoldMs ? 'PAPER_TIME_EXIT' : null;
-    if (reason) {
-      const notional = Number(position.notional) || 0;
-      const pnl = notional * (gross - POLICY.estimatedRoundTripCostPct) / 100;
-      portfolio.cash = Number(portfolio.cash) + notional + pnl;
+    const hasFreshPrice=marketDataFresh&&price!==null&&price!==undefined&&price>0;
+    const entry=finite(position.entry_price);
+    const mark=hasFreshPrice?price:(finite(position.mark_price)||entry);
+    const age=Number(now)-Number(position.opened_at);
+    const gross=entry>0?(mark/entry-1)*100:0;
+    // Never trigger TP, SL or the four-hour time exit from a cached/absent quote.
+    // Keep the position open and explicitly flag that a fresh mark is required.
+    const reason=hasFreshPrice
+      ?gross>=POLICY.takeProfitPct?'PAPER_TAKE_PROFIT'
+        :gross<=POLICY.stopLossPct?'PAPER_STOP_LOSS'
+        :age>=POLICY.maxHoldMs?'PAPER_TIME_EXIT':null
+      :null;
+    if(reason){
+      const notional=Number(position.notional)||0;
+      const pnl=notional*(gross-POLICY.estimatedRoundTripCostPct)/100;
+      portfolio.cash=Number(portfolio.cash)+notional+pnl;
       newlyClosed.push({
-        ...position, exit_price: mark, closed_at: Number(now), gross_return_pct: Number(gross.toFixed(3)),
-        net_pnl: Number(pnl.toFixed(4)), net_return_pct: Number((gross - POLICY.estimatedRoundTripCostPct).toFixed(3)),
-        exit_reason: reason, paper_trading: true, real_order_execution: false
+        ...position,exit_price:mark,closed_at:Number(now),gross_return_pct:Number(gross.toFixed(3)),
+        net_pnl:Number(pnl.toFixed(4)),
+        net_return_pct:Number((gross-POLICY.estimatedRoundTripCostPct).toFixed(3)),
+        exit_reason:reason,market_data_status:'FRESH_QUOTE',paper_trading:true,real_order_execution:false
       });
-    } else {
-      open.push({ ...position, mark_price: mark, gross_return_pct: Number(gross.toFixed(3)),
-        estimated_net_pnl: Number((Number(position.notional) * (gross - 0.15) / 100).toFixed(4)),
-        age_ms: Math.max(0, age) });
+    }else{
+      open.push({
+        ...position,mark_price:mark,gross_return_pct:Number(gross.toFixed(3)),
+        estimated_net_pnl:Number((Number(position.notional)*
+          (gross-POLICY.estimatedRoundTripCostPct)/100).toFixed(4)),
+        age_ms:Math.max(0,age),
+        market_data_status:hasFreshPrice?'FRESH_QUOTE':'WAITING_FOR_FRESH_QUOTE',
+        exit_due:age>=POLICY.maxHoldMs&&!hasFreshPrice,
+        quote_age_ms:quoteAgeMs
+      });
     }
   }
-  portfolio.open_positions = open;
-  portfolio.closed_trades = [...(portfolio.closed_trades || []), ...newlyClosed].slice(-2000);
-  portfolio.updated_at = Number(now);
-  return { portfolio, newlyClosed, equity: estimatePaperEquity(portfolio), real_order_execution: false };
+  portfolio.open_positions=open;
+  portfolio.closed_trades=[...(portfolio.closed_trades||[]),...newlyClosed].slice(-2000);
+  portfolio.updated_at=Number(now);
+  return {portfolio,newlyClosed,equity:estimatePaperEquity(portfolio),
+    real_order_execution:false,market_data_fresh:marketDataFresh,market_data_age_ms:quoteAgeMs};
 }
 
 export function estimatePaperEquity(portfolio) {
@@ -1687,7 +1706,7 @@ export function estimatePaperEquity(portfolio) {
     return sum + (entry > 0 ? (Number(position.notional) || 0) * mark / entry : 0);
   }, 0);
   const floatingCost = (Array.isArray(portfolio?.open_positions) ? portfolio.open_positions : []).reduce((sum, position) =>
-    sum + (Number(position.notional) || 0) * 0.0015, 0);
+    sum + (Number(position.notional) || 0) * (POLICY.estimatedRoundTripCostPct / 2) / 100, 0);
   return Number((cash + marked - floatingCost).toFixed(2));
 }
 
