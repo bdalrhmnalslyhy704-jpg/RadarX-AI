@@ -566,6 +566,9 @@ test('paper exits require a fresh market quote and open-position estimates charg
   assert.equal(marked.portfolio.open_positions[0].estimated_net_pnl,
     Number((notional*(1.0-ADAPTIVE_TRADER_POLICY.estimatedRoundTripCostPct)/100).toFixed(4)),
     'open PnL estimates must include both entry and expected exit costs');
+  assert.equal(estimatePaperEquity(portfolio),
+    Number((10_000+notional*(1.0-ADAPTIVE_TRADER_POLICY.estimatedRoundTripCostPct)/100).toFixed(2)),
+    'marked equity must reserve the same full round-trip cost as unrealized net PnL');
 
   const overdueAt=f.now+5*60*60*1000;
   const missing=advancePaperPortfolio(portfolio,[],overdueAt,f.now);
