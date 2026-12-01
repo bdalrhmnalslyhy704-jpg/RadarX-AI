@@ -32,6 +32,10 @@ https://github.com/bdalrhmnalslyhy704-jpg/RadarX-AI/actions/runs/46734207227
 
 After saving the secret, use **Actions → Build 224 — Capture Locked Out-of-Time Backfill Cohort → Run workflow**. Select branch `research/build224-prospective-full-universe-20261201` and set `max_symbols=500`. This starts the current branch SHA; do not rerun an older failed SHA.
 
+## Minimum observation horizon
+
+The predeclared backfill starts at `2026-11-18T00:14:59.999Z`. The paired daily-bootstrap execution policy requires at least 20 distinct UTC-day blocks. On 2026-12-01 this cohort has only about 14 UTC dates available; the 20-day calendar horizon is not reached until 2026-12-08 UTC, after the final four-hour labels mature. Do not relax the 20-day requirement or use the cohort for training, selection, calibration, or scoring: it remains `LOCKED_UNSCORED` until a separate evaluation protocol is predeclared and approved.
+
 ## Security and data contract
 
 - The capture uses the all-eligible currently trading Binance Spot/USDT universe (hard cap 500; it fails closed rather than silently truncating).
