@@ -420,6 +420,7 @@ test('05. Hurdle objective and calibration contract are explicit', () => {
   assert.ok(artifact.calibration_id);
 });
 // [RUN-HURDLE-INNER-ONLY] persist and verify the calibration floor in the manifest.
+// [RUN-HURDLE-INNER-ONLY] strict 50-observation-per-class contract.
 test('05h. artifact manifest and training provenance pin the complete Hurdle support floor',()=>{
   assert.deepEqual(artifact.calibration_support_contract,{
     schema:'RADARX_HURDLE_CALIBRATION_SUPPORT_FLOOR_V1',
@@ -444,6 +445,15 @@ test('05h. artifact manifest and training provenance pin the complete Hurdle sup
   const result=verifyHurdleV2Artifact(resealArtifact(invalid));
   assert.equal(result.valid,false);
   assert.equal(result.reason,'CALIBRATION_SUPPORT_CONTRACT_INVALID');
+});
+
+test('05j. default Hurdle fit refuses fewer than 50 samples in either return class',()=>{
+  const features=Array.from({length:108},(_,index)=>[
+    Math.sin(index*0.13),Math.cos(index*0.07)
+  ]);
+  const returns=Array.from({length:108},(_,index)=>index<8?1.1:-0.6);
+  assert.throws(()=>fitHurdleReturnHead(features,returns),
+    /HURDLE_RETURN_HEAD_CLASS_SUPPORT_TOO_SMALL:8:100/);
 });
 
 test('05i. default Hurdle calibrators refuse 8 positive rows even when hundreds of negatives exist',()=>{
