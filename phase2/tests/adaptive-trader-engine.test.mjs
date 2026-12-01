@@ -543,6 +543,56 @@ test('paper portfolio opens only strict labelled setups, estimates costs and nev
   assert.equal(ADAPTIVE_TRADER_POLICY.realOrderExecution,false);
 });
 
+test('paper exits require a fresh market quote and open-position estimates charge full round-trip cost',()=>{
+  const portfolio=createPaperPortfolio(10000);
+  portfolio.enabled=true;
+  const f=marketFixture();
+  const candidate=scoreAdaptiveTraderCandidate(f);
+  const valid={
+    ...candidate,tier:'EARLY_SETUP',score:82,paper_candidate:true,entry_eligible:false,
+    thresholds:{no_chase:true},
+    features:{volume_ratio:2,trade_ratio:1.6,taker_buy_ratio:0.6,close_location:0.75,higher_low:true,compression_ratio:0.7}
+  };
+  const opened=openPaperPosition(portfolio,valid,f.now);
+  assert.equal(opened.opened,true);
+  const entry=opened.position.entry_price;
+  const notional=opened.position.notional;
+
+  const firstMarkAt=f.now+60_000;
+  const marked=advancePaperPortfolio(portfolio,
+    [{symbol:'TESTUSDT',price:entry*1.01}],firstMarkAt,firstMarkAt);
+  assert.equal(marked.newlyClosed.length,0);
+  assert.equal(marked.portfolio.open_positions[0].market_data_status,'FRESH_QUOTE');
+  assert.equal(marked.portfolio.open_positions[0].estimated_net_pnl,
+    Number((notional*(1.0-ADAPTIVE_TRADER_POLICY.estimatedRoundTripCostPct)/100).toFixed(4)),
+    'open PnL estimates must include both entry and expected exit costs');
+
+  const overdueAt=f.now+5*60*60*1000;
+  const missing=advancePaperPortfolio(portfolio,[],overdueAt,f.now);
+  assert.equal(missing.newlyClosed.length,0,
+    'the four-hour exit must not execute against a stale stored mark');
+  assert.equal(missing.portfolio.open_positions.length,1);
+  assert.equal(missing.portfolio.open_positions[0].market_data_status,'WAITING_FOR_FRESH_QUOTE');
+  assert.equal(missing.portfolio.open_positions[0].exit_due,true);
+  assert.equal(missing.portfolio.open_positions[0].mark_price,entry*1.01);
+
+  const stalePrice=advancePaperPortfolio(portfolio,
+    [{symbol:'TESTUSDT',price:entry*1.10}],overdueAt+60_000,f.now);
+  assert.equal(stalePrice.newlyClosed.length,0,
+    'a high but stale price must not trigger an exit');
+  assert.equal(stalePrice.portfolio.open_positions[0].mark_price,entry*1.01);
+
+  const freshAt=overdueAt+120_000;
+  const fresh=advancePaperPortfolio(portfolio,
+    [{symbol:'TESTUSDT',price:entry*1.04}],freshAt,freshAt);
+  assert.equal(fresh.newlyClosed.length,1);
+  assert.equal(fresh.newlyClosed[0].exit_reason,'PAPER_TAKE_PROFIT');
+  assert.equal(fresh.newlyClosed[0].market_data_status,'FRESH_QUOTE');
+  assert.equal(fresh.newlyClosed[0].net_return_pct,3.7);
+  assert.equal(fresh.portfolio.open_positions.length,0);
+  assert.equal(fresh.portfolio.real_order_execution,false);
+});
+
 test('market snapshot service obtains exchange universe, tickers and candles from the injected public REST client',async()=>{
   const f=marketFixture();
   const requests=[];
