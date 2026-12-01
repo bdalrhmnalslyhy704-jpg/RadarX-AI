@@ -918,16 +918,17 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
             or not math.isfinite(float(learning_rate)) or learning_rate <= 0
             or not math.isfinite(float(l2_leaf_reg)) or l2_leaf_reg < 0):
         raise RuntimeError("CATBOOST_RANKER_TRAINING_CONFIGURATION_INVALID")
-    fit_rows, early_stop_rows, selection_rows, purged_rows = (
-        split_ranker_training_stages(train_rows)
-    )
+    (
+        fit_rows, development_rows, confirmation_rows, selection_rows, purged_rows
+    ) = split_ranker_training_stages(train_rows)
     if max(int(row["resolved_at"]) for row in train_rows) >= min(
         int(row["at"]) for row in valid_rows
     ):
-        raise RuntimeError("CATBOOST_RANKER_OUTER_VALIDATION_MATURITY_FAILURE")
+        raise RuntimeError("RANKER_TRAINING_OUTER_VALIDATION_MATURITY_FAILURE")
 
     X, _ = xy(fit_rows)
-    E, _ = xy(early_stop_rows)
+    D, development_y = xy(development_rows)
+    C, confirmation_y = xy(confirmation_rows)
     S, selection_y = xy(selection_rows)
     V, validation_y = xy(valid_rows)
 
@@ -937,42 +938,50 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
         max_pairs_per_timestamp=max_pairs_per_timestamp,
         pair_strategy=pair_strategy,
     )
-    early_group_ids, early_pairs = build_return_rank_pairs(
-        early_stop_rows, round_trip_cost_bps=30,
+    development_group_ids, development_pairs = build_return_rank_pairs(
+        development_rows, round_trip_cost_bps=30,
         minimum_return_gap_pct=minimum_return_gap_pct,
         max_pairs_per_timestamp=max_pairs_per_timestamp,
         pair_strategy=pair_strategy,
     )
-    if len(fit_pairs) < 20 or len(early_pairs) < 20:
+    confirmation_group_ids, confirmation_pairs = build_return_rank_pairs(
+        confirmation_rows, round_trip_cost_bps=30,
+        minimum_return_gap_pct=minimum_return_gap_pct,
+        max_pairs_per_timestamp=max_pairs_per_timestamp,
+        pair_strategy=pair_strategy,
+    )
+    if (len(fit_pairs) < 20 or len(development_pairs) < 20
+            or len(confirmation_pairs) < 20):
         raise RuntimeError(
-            "CATBOOST_RANKER_EARLY_STOP_PAIR_SUPPORT_INSUFFICIENT:"
-            f"{len(fit_pairs)}:{len(early_pairs)}"
+            "CATBOOST_RANKER_DUAL_BLOCK_PAIR_SUPPORT_INSUFFICIENT:"
+            f"{len(fit_pairs)}:{len(development_pairs)}:{len(confirmation_pairs)}"
         )
     fit_labels = np.asarray([
         float(row["realized_return_pct"]) - 30.0 / 100.0
         for row in fit_rows
     ], dtype=np.float32)
-    early_labels = np.asarray([
-        float(row["realized_return_pct"]) - 30.0 / 100.0
-        for row in early_stop_rows
-    ], dtype=np.float32)
     fit_pool = Pool(data=X, label=fit_labels, group_id=fit_group_ids, pairs=fit_pairs)
-    early_pool = Pool(
-        data=E, label=early_labels, group_id=early_group_ids, pairs=early_pairs
-    )
-    # Fit a fold-local Logistic ranking anchor on the same fit block and
-    # score it only on the purged early-stop block. It selects no parameters
-    # using early-stop labels; it is a fixed comparator for checkpoint choice.
-    early_logistic_y, _, early_logistic_scores, early_logistic_tuning = (
-        tune_logistic_inside_training_partition(fit_rows, early_stop_rows)
-    )
-    if not np.array_equal(early_logistic_y, np.asarray([
-        int(row["target"]) for row in early_stop_rows
-    ], dtype=np.int8)):
-        raise RuntimeError("RANKER_EARLY_STOP_LOGISTIC_LABEL_ALIGNMENT_FAILURE")
 
-    # Broader, predeclared regularization/learning-rate coverage addresses
-    # the fold-2 early-stop conflict without looking at outer-validation rows.
+    # The Logistic anchor is fitted/tuned exclusively inside the fit block.
+    # It is scored twice: first on checkpoint development, then on a later,
+    # separately purged confirmation block that was not used to screen stages.
+    development_logistic_y, _, development_logistic_scores, development_logistic_tuning = (
+        tune_logistic_inside_training_partition(fit_rows, development_rows)
+    )
+    confirmation_logistic_y, _, confirmation_logistic_scores, confirmation_logistic_tuning = (
+        tune_logistic_inside_training_partition(fit_rows, confirmation_rows)
+    )
+    if (not np.array_equal(development_logistic_y, np.asarray([
+            int(row["target"]) for row in development_rows
+        ], dtype=np.int8))
+            or not np.array_equal(confirmation_logistic_y, np.asarray([
+                int(row["target"]) for row in confirmation_rows
+            ], dtype=np.int8))):
+        raise RuntimeError("RANKER_DUAL_BLOCK_LOGISTIC_LABEL_ALIGNMENT_FAILURE")
+
+    # Six fixed model settings are screened on the earlier development block.
+    # The best per-setting checkpoint is then evaluated exactly once on the
+    # later confirmation block; this block is distinct from policy selection.
     model_candidates = [
         {"depth": max(2, depth - 2), "learning_rate": learning_rate,
          "l2_leaf_reg": max(1.0, 2.0 * l2_leaf_reg)},
@@ -991,10 +1000,12 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
     staged_checkpoints = []
     fitted_models = {}
     progress(
-        f"PAIRLOGIT_DUAL_METRIC_FIT_BEGIN fit_rows={len(fit_rows)} "
-        f"fit_pairs={len(fit_pairs)} early_rows={len(early_stop_rows)} "
-        f"early_pairs={len(early_pairs)} candidates={len(model_candidates)} "
-        f"eval_period={eval_period}"
+        f"PAIRLOGIT_DUAL_BLOCK_FIT_BEGIN fit_rows={len(fit_rows)} "
+        f"fit_pairs={len(fit_pairs)} development_rows={len(development_rows)} "
+        f"development_pairs={len(development_pairs)} "
+        f"confirmation_rows={len(confirmation_rows)} "
+        f"confirmation_pairs={len(confirmation_pairs)} "
+        f"candidates={len(model_candidates)} eval_period={eval_period}"
     )
     for candidate_index, candidate in enumerate(model_candidates):
         candidate_model = CatBoostRanker(
@@ -1010,17 +1021,15 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
             thread_count=max(1, min(4, os.cpu_count() or 1)),
         )
         progress(
-            f"PAIRLOGIT_DUAL_METRIC_CANDIDATE_BEGIN index={candidate_index} "
-            f"depth={candidate['depth']} l2={candidate['l2_leaf_reg']}"
+            f"PAIRLOGIT_DUAL_BLOCK_CANDIDATE_BEGIN index={candidate_index} "
+            f"depth={candidate['depth']} lr={candidate['learning_rate']} "
+            f"l2={candidate['l2_leaf_reg']}"
         )
-        # Do not early-stop on PairLogit loss alone. The full fixed budget is
-        # trained, then a checkpoint is selected on the purged early-stop
-        # partition using both accuracy and log-loss against the Logistic anchor.
         candidate_model.fit(fit_pool, verbose=False)
         fitted_models[candidate_index] = candidate_model
         staged_count = 0
         for stage_index, score_vector in enumerate(
-            candidate_model.staged_predict(E, eval_period=eval_period)
+            candidate_model.staged_predict(D, eval_period=eval_period)
         ):
             iterations = min((stage_index + 1) * eval_period, candidate_model.tree_count_)
             staged_checkpoints.append({
@@ -1032,13 +1041,41 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
             })
             staged_count += 1
         if staged_count == 0:
-            raise RuntimeError("RANKER_DUAL_METRIC_STAGED_PREDICTIONS_EMPTY")
+            raise RuntimeError("RANKER_DUAL_BLOCK_STAGED_PREDICTIONS_EMPTY")
         progress(
-            f"PAIRLOGIT_DUAL_METRIC_CANDIDATE_DONE index={candidate_index} "
+            f"PAIRLOGIT_DUAL_BLOCK_CANDIDATE_DONE index={candidate_index} "
             f"tree_count={candidate_model.tree_count_} staged={staged_count}"
         )
-    checkpoint_selection = select_dual_metric_ranker_checkpoint(
-        early_stop_rows, staged_checkpoints, early_logistic_scores,
+
+    development_selection = select_dual_metric_ranker_checkpoint(
+        development_rows, staged_checkpoints, development_logistic_scores,
+        round_trip_cost_bps=30,
+        minimum_return_gap_pct=minimum_return_gap_pct,
+        max_pairs_per_timestamp=max_pairs_per_timestamp,
+        pair_strategy=pair_strategy,
+    )
+    confirmation_shortlist = build_dual_metric_confirmation_shortlist(
+        development_selection,max_candidates=3
+    )
+    confirmation_checkpoint_scores = []
+    for candidate in confirmation_shortlist:
+        candidate_index = int(candidate["candidate_index"])
+        iterations = int(candidate["iterations"])
+        scores = np.clip(
+            np.asarray(
+                fitted_models[candidate_index].predict(C, ntree_end=iterations),
+                dtype=np.float64,
+            ),
+            -30.0, 30.0,
+        )
+        confirmation_checkpoint_scores.append({
+            "candidate_index": candidate_index,
+            "iterations": iterations,
+            "scores": scores,
+        })
+    checkpoint_selection = select_confirmed_dual_metric_ranker_checkpoint(
+        development_selection,confirmation_rows,confirmation_logistic_scores,
+        confirmation_checkpoint_scores,
         round_trip_cost_bps=30,
         minimum_return_gap_pct=minimum_return_gap_pct,
         max_pairs_per_timestamp=max_pairs_per_timestamp,
@@ -1048,7 +1085,7 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
     selected_iterations = int(checkpoint_selection["selected_iterations"])
     model = fitted_models[selected_candidate_index]
     progress(
-        f"PAIRLOGIT_DUAL_METRIC_SELECTED candidate={selected_candidate_index} "
+        f"PAIRLOGIT_DUAL_BLOCK_SELECTED candidate={selected_candidate_index} "
         f"iterations={selected_iterations} qualified={checkpoint_selection['qualified']} "
         f"margin={checkpoint_selection['selected_metrics']['minimum_normalized_dual_metric_margin']:.6f}"
     )
