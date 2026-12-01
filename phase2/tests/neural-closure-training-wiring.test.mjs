@@ -734,6 +734,9 @@ test('Hurdle class-conditional return means are separately calibrated on the lat
   assert.match(contract,/training_provenance:[\s\S]*?conditional_mean_calibration:/);
   assert.match(trainer,/executionHurdleReturnHeads[\s\S]*?positive_conditional_mean_model[\s\S]*?conditional_mean_calibration/);
   assert.match(trainer,/executionHurdleReturnHeads[\s\S]*?non_positive_conditional_mean_model[\s\S]*?conditional_mean_calibration/);
+  assert.match(trainer,/inspectTcnLstmHurdleCalibrationQualification/);
+  assert.match(trainer,/contextualHurdleQualification\.qualified===true[\s\S]*?pooledHurdleQualification\.qualified===true/);
+  assert.match(trainer,/HURDLE_CALIBRATION_SUPPORT_OR_PROVENANCE_BELOW_MINIMUM/);
 });
 
 test('neural candidates cannot open outer validation before passing their purged inner-selection and calibration gates',async()=>{
