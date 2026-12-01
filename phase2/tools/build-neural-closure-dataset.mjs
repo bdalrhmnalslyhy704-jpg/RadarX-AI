@@ -569,9 +569,10 @@ async function main(){
         execution_return_contract:validated[0].execution_return_contract
       },
       universe:{
-        selection:'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3',
+        selection:'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3',
         candidate_prefilter:{
           method:'CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_STATUS_ONLY',
+          exclusion_policy:'EXCLUDES_STABLE_BASE_ASSETS_AND_LEVERAGED_SUFFIXES',
           current_24h_ticker_used_for_eligibility:false,
           current_24h_ticker_used_for_ordering:false,
           current_24h_ticker_volume_is_diagnostic_only:true,
@@ -631,7 +632,9 @@ async function main(){
         no_synthetic_or_mock_rows:true
       },
       policy:{
-        ...NEURAL_CLOSURE_MARKET_DATA_POLICY,
+        ...buildNeuralClosureMarketDataPolicy({
+          prospectiveOnly:args.prospectiveOnly,maxSymbols:args.maxSymbols
+        }),
         paper_trading:true,real_order_execution:false
       },
       training_allowed:false,
@@ -799,4 +802,32 @@ try{
     policy:{paper_trading:true,real_order_execution:false,market:'BINANCE_SPOT_ONLY'}
   },null,2));
   process.exitCode=1;
+}
+
+/**
+ * Emit a mode-specific market-data contract. The prospective backfill does
+ * not use current 24h ticker volume to select or order candidates; its event
+ * gate is calculated from each decision-time 96-candle history window.
+ */
+export function buildNeuralClosureMarketDataPolicy({
+  prospectiveOnly=false,maxSymbols=100
+}={}){
+  if(typeof prospectiveOnly!=='boolean')
+    throw new TypeError('NEURAL_CLOSURE_POLICY_MODE_INVALID');
+  if(!prospectiveOnly)return NEURAL_CLOSURE_MARKET_DATA_POLICY;
+  if(!Number.isInteger(maxSymbols)||maxSymbols<10||maxSymbols>500)
+    throw new TypeError('NEURAL_CLOSURE_PROSPECTIVE_MAX_SYMBOLS_INVALID');
+  return {
+    ...NEURAL_CLOSURE_MARKET_DATA_POLICY,
+    candidate_universe_prefilter:
+      'CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_ALL_CANDIDATES_NO_CURRENT_TICKER_FILTER',
+    candidate_universe_scope:
+      'CURRENTLY_TRADING_BINANCE_SPOT_USDT_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS',
+    candidate_universe_max_symbols:maxSymbols,
+    current_24h_ticker_used_for_eligibility:false,
+    current_24h_ticker_used_for_ordering:false,
+    current_24h_ticker_volume_is_diagnostic_only:true,
+    historical_event_liquidity_gate:
+      'SUM_OF_96_CLOSED_15M_QUOTE_VOLUME_CANDLES_AT_EACH_DECISION_CLOSE'
+  };
 }
