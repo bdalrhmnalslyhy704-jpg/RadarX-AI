@@ -511,7 +511,7 @@ test('historical report attachment includes measured early/missed move outcome a
 
 test('historical replay CLI profile dry-run performs no network access and identifies candle-only shadow limitations',()=>{
   const script=resolve(dirname(fileURLToPath(import.meta.url)),'../tools/historical-replay.mjs');
-  const run=spawnSync(process.execPath,[script,'--dry-run','--detector-profile','RADAR8_PREMOVE_SHADOW','--symbols','GTCUSDT'],{encoding:'utf8',timeout:10_000});
+  const run=spawnSync(process.execPath,[script,'--dry-run','--detector-profile','RADAR8_PREMOVE_SHADOW','--symbols','GTCUSDT','--max-trades','2000000'],{encoding:'utf8',timeout:10_000});
   assert.equal(run.status,0,run.stderr||run.stdout);
   const report=JSON.parse(run.stdout);
   assert.equal(report.status,'DRY_RUN_NO_NETWORK');
@@ -520,6 +520,7 @@ test('historical replay CLI profile dry-run performs no network access and ident
   assert.equal(report.detector.historical_book_required,true);
   assert.equal(report.detector.required_history.frames['4h'],220);
   assert.equal(report.detector.required_history.frames['BTCUSDT:5m'],60);
+  assert.equal(report.limits.max_trades,2_000_000);
   assert.equal(report.policy.real_order_execution,false);
 });
 
