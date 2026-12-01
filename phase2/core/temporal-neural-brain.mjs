@@ -81,37 +81,60 @@ function firstPassageOutcomeConsistent(row){
 }
 
 function cleanRows(samples) {
-  const seen = new Set();
-  return (Array.isArray(samples) ? samples : []).filter(row => {
-    if (!row || row.training_eligible !== true ||
-        (row.closed_candle_baseline !== true && row.historical_baseline !== true) ||
-        row.target_definition !== TEMPORAL_TARGET_DEFINITION ||
-        row.first_passage?.path_resolution !== '15M' ||
-        row.first_passage?.outcome !== row.outcome ||
-        !['UP', 'DOWN', 'FLAT'].includes(row.outcome) ||
-        !firstPassageOutcomeConsistent(row) ||
-        row.outcome_source !== (row.historical_baseline === true
-          ? 'HISTORICAL_CLOSED_CANDLE_FIRST_PASSAGE_V1'
-          : 'CLOSED_CANDLE_4H_FIRST_PASSAGE_V1') ||
-        !validSequence(row.temporal_sequence)) return false;
-    const at = finite(row.at), resolvedAt = finite(row.resolved_at), horizon = finite(row.horizon_ms);
-    const symbol = String(row.symbol || '').trim().toUpperCase();
-    const id = String(row.id || '');
-    const baseline = symbol + ':' + String(Math.trunc(at || 0));
-    if (!id || !symbol || at === null || at <= 0 || resolvedAt === null ||
-        resolvedAt - at !== HORIZON_MS || horizon !== HORIZON_MS ||
-        seen.has(id) || seen.has(baseline)) return false;
-    seen.add(id); seen.add(baseline);
-    return true;
-  }).map(row => ({
-    id: String(row.id),
-    symbol: String(row.symbol).toUpperCase(),
-    at: Number(row.at),
-    resolved_at: Number(row.resolved_at),
-    outcome: row.outcome,
-    target: targetOf(row),
-    sequence: row.temporal_sequence.map(step => step.map(Number))
-  })).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  const candidates=[];
+  const idVariants=new Map();
+  for(const row of Array.isArray(samples)?samples:[]){
+    if(!row||row.training_eligible!==true||
+       (row.closed_candle_baseline!==true&&row.historical_baseline!==true)||
+       row.target_definition!==TEMPORAL_TARGET_DEFINITION||
+       row.first_passage?.path_resolution!=='15M'||
+       row.first_passage?.outcome!==row.outcome||
+       !['UP','DOWN','FLAT'].includes(row.outcome)||
+       !firstPassageOutcomeConsistent(row)||
+       row.outcome_source!==(row.historical_baseline===true
+         ?'HISTORICAL_CLOSED_CANDLE_FIRST_PASSAGE_V1'
+         :'CLOSED_CANDLE_4H_FIRST_PASSAGE_V1')||
+       !validSequence(row.temporal_sequence))continue;
+    const at=finite(row.at),resolvedAt=finite(row.resolved_at),horizon=finite(row.horizon_ms);
+    const symbol=String(row.symbol||'').trim().toUpperCase();
+    const id=String(row.id||'');
+    if(!id||!symbol||at===null||at<=0||resolvedAt===null||
+       resolvedAt-at!==HORIZON_MS||horizon!==HORIZON_MS)continue;
+    const baseline=symbol+':'+String(Math.trunc(at));
+    const idSignature=JSON.stringify([baseline,resolvedAt,row.outcome,row.temporal_sequence]);
+    if(!idVariants.has(id))idVariants.set(id,new Set());
+    idVariants.get(id).add(idSignature);
+    candidates.push({row,id,symbol,at,resolvedAt,baseline});
+  }
+  // One id cannot refer to different events, outcomes or tensors. Reject every
+  // variant of a reused id rather than letting input order choose the survivor.
+  const safe=candidates.filter(item=>idVariants.get(item.id)?.size===1);
+  const byBaseline=new Map();
+  for(const item of safe){
+    if(!byBaseline.has(item.baseline))byBaseline.set(item.baseline,[]);
+    byBaseline.get(item.baseline).push(item);
+  }
+  const cleaned=[];
+  for(const group of byBaseline.values()){
+    const outcomes=new Set(group.map(item=>item.row.outcome));
+    const resolutions=new Set(group.map(item=>item.resolvedAt));
+    // Conflicting labels for the same pair/candle poison the whole event.
+    if(outcomes.size!==1||resolutions.size!==1)continue;
+    // Prefer an actual live closed-candle observation over a historical
+    // reconstruction. Break remaining ties deterministically.
+    group.sort((a,b)=>
+      Number(b.row.closed_candle_baseline===true)-Number(a.row.closed_candle_baseline===true)||
+      String(a.id).localeCompare(String(b.id))||
+      JSON.stringify(a.row.temporal_sequence).localeCompare(JSON.stringify(b.row.temporal_sequence)));
+    const selected=group[0];
+    cleaned.push({
+      id:selected.id,symbol:selected.symbol,at:Number(selected.at),
+      resolved_at:Number(selected.resolvedAt),outcome:selected.row.outcome,
+      target:targetOf(selected.row),
+      sequence:selected.row.temporal_sequence.map(step=>step.map(Number))
+    });
+  }
+  return cleaned.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
 }
 
 function zerosLike(value) {
