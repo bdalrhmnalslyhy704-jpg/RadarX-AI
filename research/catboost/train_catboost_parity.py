@@ -560,21 +560,38 @@ def build_return_rank_pairs(rows, round_trip_cost_bps=30,
     return group_ids, pairs
 
 def split_ranker_training_stages(rows):
-    """Fit, early-stop and policy-selection blocks; two full-day purges."""
+    """Split fit, checkpoint development, independent confirmation and policy selection.
+
+    Each boundary has a complete UTC-day purge, and each stage must be label-mature
+    before the following stage starts. The confirmation block prevents choosing a
+    checkpoint solely because it fits one short early-stop window.
+    """
     days = sorted({(int(row["at"]) // DAY_MS) * DAY_MS for row in rows})
-    if len(days) < 15:
+    if len(days) < 30:
         raise RuntimeError("RANKER_TRAINING_STAGE_CHRONOLOGY_TOO_SHORT")
-    fit_end = max(5, math.floor(len(days) * 0.60))
-    early_end = max(fit_end + 5, math.floor(len(days) * 0.80))
-    if fit_end + 1 >= early_end or early_end + 1 >= len(days):
+    fit_end = max(5, math.floor(len(days) * 0.55))
+    development_end = max(fit_end + 5, math.floor(len(days) * 0.68))
+    confirmation_end = max(development_end + 5, math.floor(len(days) * 0.81))
+    if (fit_end + 1 >= development_end or
+            development_end + 1 >= confirmation_end or
+            confirmation_end + 1 >= len(days)):
         raise RuntimeError("RANKER_TRAINING_STAGE_BOUNDARIES_INVALID")
+
     fit_days = set(days[:fit_end])
-    early_stop_days = set(days[fit_end + 1:early_end])
-    selection_days = set(days[early_end + 1:])
-    purge_days = {days[fit_end], days[early_end]}
+    development_days = set(days[fit_end + 1:development_end])
+    confirmation_days = set(days[development_end + 1:confirmation_end])
+    selection_days = set(days[confirmation_end + 1:])
+    purge_days = {
+        days[fit_end], days[development_end], days[confirmation_end]
+    }
     fit_rows = [r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in fit_days]
-    early_stop_rows = [
-        r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in early_stop_days
+    development_rows = [
+        r for r in rows
+        if (int(r["at"]) // DAY_MS) * DAY_MS in development_days
+    ]
+    confirmation_rows = [
+        r for r in rows
+        if (int(r["at"]) // DAY_MS) * DAY_MS in confirmation_days
     ]
     selection_rows = [
         r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in selection_days
@@ -582,21 +599,26 @@ def split_ranker_training_stages(rows):
     purged_rows = [
         r for r in rows if (int(r["at"]) // DAY_MS) * DAY_MS in purge_days
     ]
-    if (len(fit_rows) < 100 or len(early_stop_rows) < 50
-            or len(selection_rows) < 50 or not purged_rows):
+    if (len(fit_rows) < 100 or len(development_rows) < 50
+            or len(confirmation_rows) < 50 or len(selection_rows) < 50
+            or not purged_rows):
         raise RuntimeError("RANKER_TRAINING_STAGE_PARTITION_TOO_SMALL")
-    stages = [fit_rows, early_stop_rows, selection_rows]
+
+    stages = [fit_rows, development_rows, confirmation_rows, selection_rows]
     if any(
-        max(int(row["resolved_at"]) for row in left) >= min(int(row["at"]) for row in right)
+        max(int(row["resolved_at"]) for row in left) >=
+        min(int(row["at"]) for row in right)
         for left, right in zip(stages, stages[1:])
     ):
         raise RuntimeError("RANKER_TRAINING_STAGE_LABEL_MATURITY_FAILURE")
-    if (min(int(r["at"]) for r in early_stop_rows)
-            - max(int(r["at"]) for r in fit_rows) < DAY_MS
-            or min(int(r["at"]) for r in selection_rows)
-            - max(int(r["at"]) for r in early_stop_rows) < DAY_MS):
+    if any(
+        min(int(row["at"]) for row in right) -
+        max(int(row["at"]) for row in left) < DAY_MS
+        for left, right in zip(stages, stages[1:])
+    ):
         raise RuntimeError("RANKER_TRAINING_STAGE_PURGE_FAILURE")
-    return fit_rows, early_stop_rows, selection_rows, purged_rows
+    return fit_rows, development_rows, confirmation_rows, selection_rows, purged_rows
+
 
 def select_dual_metric_ranker_checkpoint(rows, staged_checkpoints, logistic_logits, *,
                                          round_trip_cost_bps=30,
@@ -696,6 +718,187 @@ def select_dual_metric_ranker_checkpoint(rows, staged_checkpoints, logistic_logi
         "selected_metrics": selected,
         "qualified": bool(selected["qualified"]),
         "candidate_count": len(candidates),
+        "candidates": candidates,
+        "outer_validation_or_holdout_used": False,
+    }
+
+
+
+def build_dual_metric_confirmation_shortlist(development_selection, max_candidates=3):
+    """Keep the strongest development-block checkpoint for each model configuration."""
+    if (not isinstance(development_selection, dict)
+            or not isinstance(development_selection.get("candidates"), list)
+            or not isinstance(max_candidates, int) or max_candidates < 1):
+        raise RuntimeError("RANKER_CONFIRMATION_SHORTLIST_INPUT_INVALID")
+    best_by_candidate = {}
+    for candidate in development_selection["candidates"]:
+        index = candidate.get("candidate_index")
+        iterations = candidate.get("iterations")
+        margin = candidate.get("minimum_normalized_dual_metric_margin")
+        if (not isinstance(index, int) or not isinstance(iterations, int)
+                or iterations < 1 or not math.isfinite(float(margin))):
+            raise RuntimeError("RANKER_CONFIRMATION_SHORTLIST_CANDIDATE_INVALID")
+        previous = best_by_candidate.get(index)
+        key = (
+            int(candidate.get("qualified") is True),
+            float(margin),
+            -int(iterations),
+        )
+        if previous is None or key > previous["_selection_key"]:
+            best_by_candidate[index] = {**candidate, "_selection_key": key}
+    ordered = sorted(
+        best_by_candidate.values(),
+        key=lambda item: (
+            -int(item.get("qualified") is True),
+            -float(item["minimum_normalized_dual_metric_margin"]),
+            int(item["iterations"]),
+            int(item["candidate_index"]),
+        ),
+    )
+    qualifying = [item for item in ordered if item.get("qualified") is True]
+    selected_pool = qualifying if qualifying else ordered
+    shortlist = selected_pool[:max_candidates]
+    return [
+        {key: value for key, value in item.items() if key != "_selection_key"}
+        for item in shortlist
+    ]
+
+
+def select_confirmed_dual_metric_ranker_checkpoint(
+    development_selection, confirmation_rows, confirmation_logistic_logits,
+    confirmation_checkpoint_scores, *,
+    round_trip_cost_bps=30,
+    minimum_return_gap_pct=RANKER_MINIMUM_RETURN_GAP_PCT,
+    max_pairs_per_timestamp=RANKER_MAX_PAIRS_PER_TIMESTAMP,
+    pair_strategy=RANKER_PAIR_STRATEGY,
+):
+    """Select a ranker only when the same checkpoint beats Logistic in two disjoint train-only blocks."""
+    if (not isinstance(confirmation_checkpoint_scores, list)
+            or not confirmation_checkpoint_scores
+            or len(confirmation_rows) != len(confirmation_logistic_logits)):
+        raise RuntimeError("RANKER_CONFIRMATION_EVIDENCE_INVALID")
+    shortlist = build_dual_metric_confirmation_shortlist(
+        development_selection, max_candidates=3
+    )
+    if not shortlist:
+        raise RuntimeError("RANKER_CONFIRMATION_SHORTLIST_EMPTY")
+    supplied = {}
+    for item in confirmation_checkpoint_scores:
+        key = (item.get("candidate_index"), item.get("iterations"))
+        scores = item.get("scores")
+        if (key in supplied or not isinstance(key[0], int)
+                or not isinstance(key[1], int) or key[1] < 1
+                or not isinstance(scores, (list, np.ndarray))
+                or len(scores) != len(confirmation_rows)
+                or not np.isfinite(np.asarray(scores, dtype=np.float64)).all()):
+            raise RuntimeError("RANKER_CONFIRMATION_SCORE_VECTOR_INVALID")
+        supplied[key] = np.asarray(scores, dtype=np.float64)
+    anchor = pairwise_metrics(
+        confirmation_rows, confirmation_logistic_logits,
+        round_trip_cost_bps=round_trip_cost_bps,
+        minimum_return_gap_pct=minimum_return_gap_pct,
+        max_pairs_per_timestamp=max_pairs_per_timestamp,
+        pair_strategy=pair_strategy,
+    )
+    if anchor.get("status") != "AVAILABLE":
+        raise RuntimeError("RANKER_CONFIRMATION_LOGISTIC_ANCHOR_UNAVAILABLE")
+    anchor_accuracy = float(anchor["pairwise_accuracy_pct"])
+    anchor_loss = float(anchor["pairwise_log_loss"])
+    candidates = []
+    for dev in shortlist:
+        candidate_index = int(dev["candidate_index"])
+        iterations = int(dev["iterations"])
+        key = (candidate_index, iterations)
+        if key not in supplied:
+            raise RuntimeError("RANKER_CONFIRMATION_SCORE_MISSING:"+
+                               f"{candidate_index}:{iterations}")
+        metrics = pairwise_metrics(
+            confirmation_rows, supplied[key],
+            round_trip_cost_bps=round_trip_cost_bps,
+            minimum_return_gap_pct=minimum_return_gap_pct,
+            max_pairs_per_timestamp=max_pairs_per_timestamp,
+            pair_strategy=pair_strategy,
+        )
+        if metrics.get("status") != "AVAILABLE":
+            continue
+        accuracy_gain = float(metrics["pairwise_accuracy_pct"]) - anchor_accuracy
+        log_loss_gain = anchor_loss - float(metrics["pairwise_log_loss"])
+        accuracy_scale = max(0.25, abs(anchor_accuracy) * 0.01)
+        loss_scale = max(0.001, abs(anchor_loss) * 0.01)
+        normalized_accuracy_gain = accuracy_gain / accuracy_scale
+        normalized_log_loss_gain = log_loss_gain / loss_scale
+        confirmation_margin = min(normalized_accuracy_gain, normalized_log_loss_gain)
+        development_margin = float(dev["minimum_normalized_dual_metric_margin"])
+        dual_margin = min(development_margin, confirmation_margin)
+        confirmation_qualified = accuracy_gain > 0 and log_loss_gain > 0
+        candidates.append({
+            "candidate_index": candidate_index,
+            "iterations": iterations,
+            "development_pairwise_accuracy_pct": float(dev["pairwise_accuracy_pct"]),
+            "development_pairwise_log_loss": float(dev["pairwise_log_loss"]),
+            "development_accuracy_gain_percentage_points":
+                float(dev["accuracy_gain_percentage_points"]),
+            "development_log_loss_reduction": float(dev["log_loss_reduction"]),
+            "development_qualified": bool(dev["qualified"]),
+            "confirmation_pairwise_accuracy_pct":
+                float(metrics["pairwise_accuracy_pct"]),
+            "confirmation_pairwise_log_loss": float(metrics["pairwise_log_loss"]),
+            "confirmation_accuracy_gain_percentage_points": accuracy_gain,
+            "confirmation_log_loss_reduction": log_loss_gain,
+            "confirmation_normalized_accuracy_gain": normalized_accuracy_gain,
+            "confirmation_normalized_log_loss_gain": normalized_log_loss_gain,
+            "confirmation_minimum_normalized_dual_metric_margin": confirmation_margin,
+            "minimum_normalized_dual_metric_margin": dual_margin,
+            "confirmation_qualified": confirmation_qualified,
+            "qualified": bool(dev["qualified"]) and confirmation_qualified,
+        })
+    if not candidates:
+        raise RuntimeError("RANKER_CONFIRMATION_CANDIDATES_UNAVAILABLE")
+    candidates.sort(key=lambda item: (
+        -int(item["qualified"]),
+        -item["minimum_normalized_dual_metric_margin"],
+        item["iterations"],
+        item["candidate_index"],
+    ))
+    selected = candidates[0]
+    qualified = bool(selected["qualified"])
+    return {
+        "schema": "RADARX_BUILD224_PAIRLOGIT_DUAL_BLOCK_LOGISTIC_CONFIRMATION_V1",
+        "status": "SELECTED" if qualified else
+            "DIAGNOSTIC_ONLY_NO_DUAL_BLOCK_CONFIRMATION",
+        "source_partition": "PURGED_CHECKPOINT_DEVELOPMENT_AND_CONFIRMATION_BLOCKS_ONLY",
+        "pair_strategy": pair_strategy,
+        "round_trip_cost_bps": float(round_trip_cost_bps),
+        "minimum_return_gap_pct": float(minimum_return_gap_pct),
+        "maximum_pairs_per_timestamp": int(max_pairs_per_timestamp),
+        "development_selection": {
+            "source_partition": development_selection.get("source_partition"),
+            "logistic_anchor": development_selection.get("logistic_anchor"),
+            "qualified": bool(development_selection.get("qualified")),
+            "selected_candidate_index": development_selection.get("selected_candidate_index"),
+            "selected_iterations": development_selection.get("selected_iterations"),
+            "selected_metrics": development_selection.get("selected_metrics"),
+            "candidate_count": development_selection.get("candidate_count"),
+        },
+        "confirmation_logistic_anchor": {
+            "pairwise_accuracy_pct": anchor_accuracy,
+            "pairwise_log_loss": anchor_loss,
+            "comparison_pairs": int(anchor["comparison_pairs"]),
+        },
+        "confirmation_candidate_count": len(candidates),
+        "selected_candidate_index": int(selected["candidate_index"]),
+        "selected_iterations": int(selected["iterations"]),
+        "selected_metrics": {
+            "pairwise_accuracy_pct": selected["confirmation_pairwise_accuracy_pct"],
+            "pairwise_log_loss": selected["confirmation_pairwise_log_loss"],
+            "accuracy_gain_percentage_points":
+                selected["confirmation_accuracy_gain_percentage_points"],
+            "log_loss_reduction": selected["confirmation_log_loss_reduction"],
+            "minimum_normalized_dual_metric_margin":
+                selected["minimum_normalized_dual_metric_margin"],
+            "qualified": qualified,
+        },
+        "qualified": qualified,
         "candidates": candidates,
         "outer_validation_or_holdout_used": False,
     }
