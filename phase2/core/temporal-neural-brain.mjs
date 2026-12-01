@@ -71,6 +71,15 @@ function validSequence(sequence) {
       row.every(value => finite(value) !== null && Math.abs(Number(value)) <= 4));
 }
 
+function firstPassageOutcomeConsistent(row){
+  const hit=String(row?.first_passage?.hit||'');
+  if(row?.outcome==='UP')return hit==='TAKE_PROFIT_REACHED_FIRST';
+  if(row?.outcome==='DOWN')return hit==='STOP_LEVEL_REACHED_FIRST';
+  if(row?.outcome==='FLAT')return hit==='AMBIGUOUS_BOTH_LEVELS_IN_SAME_CANDLE'||
+    hit==='NEITHER_LEVEL_REACHED_WITHIN_4H';
+  return false;
+}
+
 function cleanRows(samples) {
   const seen = new Set();
   return (Array.isArray(samples) ? samples : []).filter(row => {
@@ -80,6 +89,7 @@ function cleanRows(samples) {
         row.first_passage?.path_resolution !== '15M' ||
         row.first_passage?.outcome !== row.outcome ||
         !['UP', 'DOWN', 'FLAT'].includes(row.outcome) ||
+        !firstPassageOutcomeConsistent(row) ||
         row.outcome_source !== (row.historical_baseline === true
           ? 'HISTORICAL_CLOSED_CANDLE_FIRST_PASSAGE_V1'
           : 'CLOSED_CANDLE_4H_FIRST_PASSAGE_V1') ||
@@ -1380,11 +1390,19 @@ export function buildTemporalNeuralProfile(samples = [], {
       validationModel.evaluated&&validationLogistic.evaluated&&
       validationModel.beat_base_rate===true&&
       validationModel.model_brier_score+comparisonMargin<validationLogistic.model_brier_score;
-    const holdoutModel=selectedMemberIndex>=0
+    // The final holdout stays sealed until the candidate clears the outer
+    // chronological validation gate. Diagnostic candidates are never scored
+    // on the final block, even when their validation metrics are interesting.
+    const holdoutModel=validationPassed
       ?evaluate(regimeHoldout,sequence=>predict(sequence,fitted),regimePrior)
-      :evaluate(regimeHoldout,diagnosticPrediction,regimePrior);
-    const holdoutLogistic=evaluate(regimeHoldout,
-      predictCalibratedLogistic,regimeBaseline.base_rate);
+      :{evaluated:false,sample_count:regimeHoldout.length,model_brier_score:null,
+        base_rate_brier_score:null,beat_base_rate:false,
+        reason:'TCN_FAILED_OUTER_VALIDATION_HOLDOUT_REMAINS_SEALED'};
+    const holdoutLogistic=validationPassed
+      ?evaluate(regimeHoldout,predictCalibratedLogistic,regimeBaseline.base_rate)
+      :{evaluated:false,sample_count:regimeHoldout.length,model_brier_score:null,
+        base_rate_brier_score:null,beat_base_rate:false,
+        reason:'TCN_FAILED_OUTER_VALIDATION_HOLDOUT_REMAINS_SEALED'};
     const predictCalibratedTemporalTree=sequence=>calibratedProbability(
       temporalTreeFit&&temporalTreeWinner
         ?predictTemporalResidualTrees(sequence,temporalTreeFit,
@@ -1398,19 +1416,23 @@ export function buildTemporalNeuralProfile(samples = [], {
     const predictCalibratedTreeLogistic=sequence=>calibratedProbability(
       predictLogistic(sequence,regimeBaseline),treeLogisticCalibrator);
     const temporalTreeValidationLogistic=evaluate(regimeValidation,predictCalibratedTreeLogistic,regimePrior);
-    const temporalTreeHoldoutLogistic=evaluate(regimeHoldout,predictCalibratedTreeLogistic,regimePrior);
     const temporalTreeValidation=temporalTreeFit&&temporalTreeWinner
       ?evaluate(regimeValidation,predictCalibratedTemporalTree,regimePrior)
       :{evaluated:false,sample_count:regimeValidation.length,model_brier_score:null,
         base_rate_brier_score:null,beat_base_rate:false,reason:'TEMPORAL_TREE_NOT_SELECTED'};
     const temporalTreeValidationPassed=temporalTreeSelectionPassed&&
-      temporalTreeCalibrator.fitted===true&&logisticProbabilityCalibrator.fitted===true&&
+      temporalTreeCalibrator.fitted===true&&treeLogisticCalibrator.fitted===true&&
       temporalTreeValidation.evaluated===true&&temporalTreeValidationLogistic.evaluated===true&&
       temporalTreeValidation.beat_base_rate===true&&
       temporalTreeValidation.model_brier_score+comparisonMargin<
         temporalTreeValidationLogistic.model_brier_score;
-    // Do not even score the untouched holdout for a tree that failed the
-    // earlier validation gate. This keeps the final block out of model review.
+    // Do not score either side of the tree-vs-logistic comparison on the
+    // untouched block until the tree clears outer chronological validation.
+    const temporalTreeHoldoutLogistic=temporalTreeValidationPassed
+      ?evaluate(regimeHoldout,predictCalibratedTreeLogistic,regimePrior)
+      :{evaluated:false,sample_count:regimeHoldout.length,model_brier_score:null,
+        base_rate_brier_score:null,beat_base_rate:false,
+        reason:'TEMPORAL_TREE_FAILED_OUTER_VALIDATION_HOLDOUT_REMAINS_SEALED'};
     const temporalTreeHoldout=temporalTreeValidationPassed
       ?evaluate(regimeHoldout,predictCalibratedTemporalTree,regimePrior)
       :{evaluated:false,sample_count:regimeHoldout.length,model_brier_score:null,
