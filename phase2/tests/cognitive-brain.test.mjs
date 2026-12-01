@@ -188,7 +188,25 @@ test('learner rejects unresolved, duplicate and non-training observations', () =
   assert.equal(profile.identifier_features_used, false);
 });
 
-test('live and historical copies of the same symbol/candle count as one training event', () => {
+test('consistent live and historical copies of one symbol/candle count once, preferring the live baseline', () => {
+  const live = sample(12, 'UP');
+  const backfill = {
+    ...live,
+    id: 'HISTORICAL_CLOSED_CANDLE:MEMORYUSDT:' + String(live.at),
+    closed_candle_baseline: false,
+    historical_baseline: true,
+    outcome_source: 'HISTORICAL_CLOSED_CANDLE',
+    outcome: 'UP',
+    return_pct: 2.8
+  };
+  const invalidSource = { ...sample(13, 'UP'), outcome_source: 'LIVE_TICKER_PRICE' };
+  const profile = buildCognitiveLearningProfile([backfill, live, invalidSource]);
+  assert.equal(profile.resolved_samples, 1);
+  assert.equal(profile.outcome_counts.up, 1);
+  assert.equal(profile.outcome_counts.down, 0);
+});
+
+test('conflicting live and historical labels invalidate the whole market event regardless of input order', () => {
   const live = sample(12, 'UP');
   const backfill = {
     ...live,
@@ -199,11 +217,13 @@ test('live and historical copies of the same symbol/candle count as one training
     outcome: 'DOWN',
     return_pct: -2.5
   };
-  const invalidSource = { ...sample(13, 'UP'), outcome_source: 'LIVE_TICKER_PRICE' };
-  const profile = buildCognitiveLearningProfile([live, backfill, invalidSource]);
-  assert.equal(profile.resolved_samples, 1);
-  assert.equal(profile.outcome_counts.up, 1);
-  assert.equal(profile.outcome_counts.down, 0);
+  for (const rows of [[live, backfill], [backfill, live]]) {
+    const profile = buildCognitiveLearningProfile(rows);
+    assert.equal(profile.resolved_samples, 0,
+      'conflicting labels must not be resolved by the arbitrary order of merged sources');
+    assert.equal(profile.outcome_counts.up, 0);
+    assert.equal(profile.outcome_counts.down, 0);
+  }
 });
 
 test('nested chronological validation purges labels crossing both validation and untouched test boundaries', () => {
