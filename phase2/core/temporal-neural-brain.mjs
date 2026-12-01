@@ -166,6 +166,188 @@ function cleanRows(samples) {
   return cleaned.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
 }
 
+function buildPairedPnlObservations(samples,predictModel,predictLogistic){
+  const rows=[];
+  const excluded={
+    ambiguous_path:0,conflicting_or_missing_return_metadata:0,
+    invalid_realized_return:0,invalid_prediction_or_timing:0
+  };
+  for(const row of Array.isArray(samples)?samples:[]){
+    if(row?.pnl_eligible!==true){
+      excluded.conflicting_or_missing_return_metadata++;
+      continue;
+    }
+    const hit=String(row.first_passage_hit||'');
+    const grossReturn=finite(row.return_pct);
+    const validOutcomeReturn=
+      (row.outcome==='UP'&&hit==='TAKE_PROFIT_REACHED_FIRST'&&grossReturn!==null&&grossReturn>0)||
+      (row.outcome==='DOWN'&&hit==='STOP_LEVEL_REACHED_FIRST'&&grossReturn!==null&&grossReturn<0)||
+      (row.outcome==='FLAT'&&hit==='NEITHER_LEVEL_REACHED_WITHIN_4H'&&
+        grossReturn!==null&&grossReturn>-2&&grossReturn<3);
+    if(hit==='AMBIGUOUS_BOTH_LEVELS_IN_SAME_CANDLE'){
+      excluded.ambiguous_path++;
+      continue;
+    }
+    if(!validOutcomeReturn){
+      excluded.invalid_realized_return++;
+      continue;
+    }
+    const at=finite(row.at);
+    const resolvedAt=finite(row.resolved_at);
+    const exitAt=finite(row.first_passage_target_at)??resolvedAt;
+    if(at===null||resolvedAt===null||exitAt===null||at<=0||exitAt<=at||exitAt>resolvedAt){
+      excluded.invalid_prediction_or_timing++;
+      continue;
+    }
+    let modelProbability=null,logisticProbability=null;
+    try{
+      modelProbability=finite(predictModel(row.sequence));
+      logisticProbability=finite(predictLogistic(row.sequence));
+    }catch{
+      excluded.invalid_prediction_or_timing++;
+      continue;
+    }
+    if(modelProbability===null||logisticProbability===null||
+       modelProbability<0||modelProbability>1||logisticProbability<0||logisticProbability>1){
+      excluded.invalid_prediction_or_timing++;
+      continue;
+    }
+    rows.push({
+      id:String(row.id),symbol:String(row.symbol).toUpperCase(),
+      at,exit_at:exitAt,gross_return_pct:grossReturn,
+      model_probability:modelProbability,logistic_probability:logisticProbability
+    });
+  }
+  return {rows:rows.sort((a,b)=>a.at-b.at||a.symbol.localeCompare(b.symbol)||a.id.localeCompare(b.id)),
+    excluded};
+}
+
+function deterministicRandom(seedText){
+  const digest=createHash('sha256').update(String(seedText)).digest('hex');
+  let state=Number.parseInt(digest.slice(0,8),16)>>>0;
+  return ()=>{
+    state=(state+0x6D2B79F5)>>>0;
+    let value=state;
+    value=Math.imul(value^(value>>>15),value|1);
+    value^=value+Math.imul(value^(value>>>7),value|61);
+    return ((value^(value>>>14))>>>0)/4294967296;
+  };
+}
+
+function quantile(sortedValues,probability){
+  if(!sortedValues.length)return null;
+  const position=clamp(probability,0,1)*(sortedValues.length-1);
+  const lower=Math.floor(position),upper=Math.ceil(position);
+  if(lower===upper)return sortedValues[lower];
+  const weight=position-lower;
+  return sortedValues[lower]*(1-weight)+sortedValues[upper]*weight;
+}
+
+export function evaluatePairedPnlBootstrap(observations,seed='RADARX_BUILD224_PAIRED_PNL_V1'){
+  const policy=TEMPORAL_PAIRED_PNL_POLICY;
+  const rows=(Array.isArray(observations)?observations:[])
+    .filter(row=>row&&finite(row.at)>0&&finite(row.exit_at)>finite(row.at)&&
+      String(row.symbol||'').trim()&&finite(row.gross_return_pct)!==null&&
+      finite(row.model_probability)!==null&&finite(row.logistic_probability)!==null&&
+      finite(row.model_probability)>=0&&finite(row.model_probability)<=1&&
+      finite(row.logistic_probability)>=0&&finite(row.logistic_probability)<=1)
+    .map(row=>({
+      id:String(row.id||''),symbol:String(row.symbol).trim().toUpperCase(),
+      at:Number(row.at),exit_at:Number(row.exit_at),
+      gross_return_pct:Number(row.gross_return_pct),
+      model_probability:Number(row.model_probability),
+      logistic_probability:Number(row.logistic_probability)
+    }))
+    .sort((a,b)=>a.at-b.at||a.symbol.localeCompare(b.symbol)||a.id.localeCompare(b.id));
+  const simulate=probabilityKey=>{
+    const active=[];
+    return rows.map(row=>{
+      for(let index=active.length-1;index>=0;index--)
+        if(active[index].exit_at<=row.at)active.splice(index,1);
+      const canEnter=row[probabilityKey]>=policy.probability_threshold&&
+        active.length<policy.max_open_positions&&
+        !active.some(position=>position.symbol===row.symbol);
+      if(!canEnter)return {traded:false,net_return_pct:0};
+      active.push({symbol:row.symbol,exit_at:row.exit_at});
+      return {traded:true,net_return_pct:row.gross_return_pct-policy.round_trip_cost_pct};
+    });
+  };
+  const model=simulate('model_probability');
+  const logisticResult=simulate('logistic_probability');
+  const paired=rows.map((row,index)=>({
+    at:row.at,model_net_return_pct:model[index].net_return_pct,
+    logistic_net_return_pct:logisticResult[index].net_return_pct,
+    model_traded:model[index].traded,logistic_traded:logisticResult[index].traded
+  }));
+  const modelTrades=paired.filter(row=>row.model_traded).length;
+  const logisticTrades=paired.filter(row=>row.logistic_traded).length;
+  const modelNet=paired.reduce((sum,row)=>sum+row.model_net_return_pct,0);
+  const logisticNet=paired.reduce((sum,row)=>sum+row.logistic_net_return_pct,0);
+  const delta=paired.reduce((sum,row)=>sum+
+    row.model_net_return_pct-row.logistic_net_return_pct,0);
+  const meanDelta=paired.length?delta/paired.length:null;
+  const dayBlocks=new Map();
+  for(const row of paired){
+    const day=Math.floor(row.at/86_400_000);
+    if(!dayBlocks.has(day))dayBlocks.set(day,[]);
+    dayBlocks.get(day).push(row);
+  }
+  const blocks=[...dayBlocks.values()];
+  let lower=null,upper=null,pValue=null;
+  if(paired.length>=policy.minimum_paired_samples&&
+     blocks.length>=policy.minimum_utc_day_blocks){
+    const random=deterministicRandom(seed+'|'+JSON.stringify(paired.map(row=>[
+      row.at,row.model_net_return_pct,row.logistic_net_return_pct
+    ])));
+    const bootstrapMeans=[];
+    for(let iteration=0;iteration<policy.bootstrap_iterations;iteration++){
+      let sum=0,count=0;
+      for(let blockIndex=0;blockIndex<blocks.length;blockIndex++){
+        const sampled=blocks[Math.floor(random()*blocks.length)];
+        for(const row of sampled){
+          sum+=row.model_net_return_pct-row.logistic_net_return_pct;
+          count++;
+        }
+      }
+      bootstrapMeans.push(count?sum/count:0);
+    }
+    bootstrapMeans.sort((a,b)=>a-b);
+    lower=quantile(bootstrapMeans,(1-policy.confidence_level)/2);
+    upper=quantile(bootstrapMeans,1-(1-policy.confidence_level)/2);
+    const nonPositive=bootstrapMeans.filter(value=>value<=0).length;
+    pValue=(nonPositive+1)/(bootstrapMeans.length+1);
+  }
+  const reason=paired.length<policy.minimum_paired_samples
+    ?'INSUFFICIENT_PAIRED_HOLDOUT_SAMPLES'
+    :blocks.length<policy.minimum_utc_day_blocks
+      ?'INSUFFICIENT_INDEPENDENT_UTC_DAY_BLOCKS'
+      :modelTrades<policy.minimum_model_trades
+        ?'INSUFFICIENT_TCN_HOLDOUT_TRADES'
+        :modelNet<=0?'TCN_HOLDOUT_NET_PNL_NOT_POSITIVE'
+          :modelNet<=logisticNet?'TCN_HOLDOUT_PNL_DID_NOT_EXCEED_LOGISTIC'
+            :lower===null||lower<=0?'PAIRED_BOOTSTRAP_95_PERCENT_CI_INCLUDES_ZERO'
+              :pValue===null||pValue>1-policy.confidence_level
+                ?'PAIRED_BOOTSTRAP_ONE_SIDED_P_VALUE_ABOVE_ALPHA':null;
+  return {
+    evaluated:paired.length>0,passed:reason===null,
+    reason,paired_sample_count:paired.length,independent_utc_day_blocks:blocks.length,
+    model_trade_count:modelTrades,logistic_trade_count:logisticTrades,
+    model_total_net_return_pct:Number(modelNet.toFixed(4)),
+    logistic_total_net_return_pct:Number(logisticNet.toFixed(4)),
+    paired_mean_delta_per_opportunity_pct:meanDelta===null?null:Number(meanDelta.toFixed(6)),
+    bootstrap_ci_95_lower_pct:lower===null?null:Number(lower.toFixed(6)),
+    bootstrap_ci_95_upper_pct:upper===null?null:Number(upper.toFixed(6)),
+    one_sided_p_value:pValue===null?null:Number(pValue.toFixed(6)),
+    bootstrap_iterations:lower===null?0:policy.bootstrap_iterations,
+    probability_threshold:policy.probability_threshold,
+    round_trip_cost_pct:policy.round_trip_cost_pct,
+    max_open_positions:policy.max_open_positions,
+    max_hold_ms:policy.max_hold_ms,
+    resampling_unit:policy.resampling_unit,
+    simulation_scope:'SAME_HOLDOUT_OPPORTUNITIES_ONE_UNIT_PER_TRADE_NO_COMPOUNDING'
+  };
+}
+
 function zerosLike(value) {
   if (Array.isArray(value)) return value.map(zerosLike);
   if (value && typeof value === 'object') {
