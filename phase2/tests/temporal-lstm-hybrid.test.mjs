@@ -85,25 +85,25 @@ test('artifact candidate ordering matches the ranker maximin dual-metric selecto
 
 test('hurdle return head learns feature-conditional class means without class reweighting',()=>{
   const features=[],returns=[];
-  for(let index=0;index<200;index++){
+  for(let index=0;index<250;index++){
     const profitable=index%10<2;
     const x=(index%20)/10-1;
     features.push([x,profitable?1:-1]);
     returns.push(profitable?1.5+0.6*x:-0.8+0.25*x);
   }
   const head=fitHurdleReturnHead(features,returns,{
-    learningRate:0.02,epochs:200,l2:0.05,minimumClassRows:10
+    learningRate:0.02,epochs:200,l2:0.05,minimumClassRows:50
   });
   assert.equal(head.schema,'RADARX_TCN_LSTM_HURDLE_RETURN_HEAD_V2');
   assert.equal(head.fitted,true);
-  assert.equal(head.positive_rows,40);
-  assert.equal(head.non_positive_rows,160);
+  assert.equal(head.positive_rows,50);
+  assert.equal(head.non_positive_rows,200);
   assert.equal(head.class_reweighting_used,false);
   assert.equal(head.positive_probability_class_weight,1);
   assert.equal(head.negative_probability_class_weight,1);
   assert.equal(head.conditional_mean_type,'FEATURE_CONDITIONAL_HUBER_REGRESSION_V1');
-  assert.equal(head.positive_conditional_mean_model.rows,40);
-  assert.equal(head.non_positive_conditional_mean_model.rows,160);
+  assert.equal(head.positive_conditional_mean_model.rows,50);
+  assert.equal(head.non_positive_conditional_mean_model.rows,200);
   assert.equal(head.validation_or_holdout_used,false);
   const high=predictHurdleExpectedNetReturn([0.9,1],head);
   const low=predictHurdleExpectedNetReturn([-0.9,-1],head);
@@ -118,25 +118,25 @@ test('hurdle return head learns feature-conditional class means without class re
 });
 
 test('Hurdle positive-net-return probability calibration is fitted on its separate calibration block and drives expected value',()=>{
-  const returns=Array.from({length:200},(_,index)=>
+  const returns=Array.from({length:250},(_,index)=>
     index%5===0?1.1+(index%7)*0.03:-0.65-(index%9)*0.02
   );
   const raw=Array(returns.length).fill(0.70);
   const calibration=fitHurdlePositiveReturnCalibration(raw,returns,{
-    minimumSamples:30,minimumPositive:8,minimumNegative:8,
+    minimumSamples:100,minimumPositive:50,minimumNegative:50,
     iterations:800,learningRate:0.03,regularization:0.05
   });
   assert.equal(calibration.fitted,true);
   assert.equal(calibration.schema,'RADARX_HURDLE_POSITIVE_NET_RETURN_PLATT_CALIBRATOR_V1');
   assert.equal(calibration.fit_boundary,
     'PURGED_INNER_TRAINING_EXECUTION_HEAD_CALIBRATION_BLOCK_ONLY');
-  assert.equal(calibration.positive_rows,40);
-  assert.equal(calibration.negative_rows,160);
+  assert.equal(calibration.positive_rows,50);
+  assert.equal(calibration.negative_rows,200);
   assert.ok(calibration.slope>=0.05&&calibration.slope<=8);
   assert.ok(Number.isFinite(calibration.intercept));
   const head=fitHurdleReturnHead(
     returns.map((value,index)=>[Math.sin(index*0.13),value>0?1:-1]),returns,
-    {learningRate:0.02,epochs:120,l2:0.05,minimumClassRows:8}
+    {learningRate:0.02,epochs:120,l2:0.05,minimumClassRows:50}
   );
   const rawPrediction=predictHurdleExpectedNetReturn([0.4,1],head);
   head.probability_calibration=calibration;
