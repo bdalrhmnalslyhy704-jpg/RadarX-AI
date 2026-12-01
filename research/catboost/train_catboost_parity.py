@@ -701,14 +701,14 @@ def select_dual_metric_ranker_checkpoint(rows, staged_checkpoints, logistic_logi
     }
 
 
-def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
+def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
                         depth=6, learning_rate=0.035, l2_leaf_reg=5,
                         early_stopping_rounds=50,
                         positive_return_candidate_grid=None,
                         pair_strategy=RANKER_PAIR_STRATEGY,
                         minimum_return_gap_pct=RANKER_MINIMUM_RETURN_GAP_PCT,
                         max_pairs_per_timestamp=RANKER_MAX_PAIRS_PER_TIMESTAMP):
-    """Fit PairLogit, early-stop, and select entry threshold on disjoint train-only stages."""
+    """Fit PairLogit and select a Logistic-anchored dual-metric checkpoint on purged early-stop rows."""
     if (not isinstance(max_iterations, int) or max_iterations < 2
             or not isinstance(depth, int) or depth < 2
             or not isinstance(early_stopping_rounds, int) or early_stopping_rounds < 1
@@ -991,6 +991,8 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=700,
         "best_iteration": int(selected_iterations - 1),
         "selected_model_candidate_index": int(selected_candidate_index),
         "selected_model_configuration": model_candidates[selected_candidate_index],
+        "model_candidate_grid": model_candidates,
+        "dual_metric_checkpoint_qualified": bool(checkpoint_selection["qualified"]),
         "best_early_stop_pairlogit": float(
             checkpoint_selection["selected_metrics"]["pairwise_log_loss"]
         ),
