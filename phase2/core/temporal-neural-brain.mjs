@@ -1940,6 +1940,24 @@ export function buildTemporalNeuralProfile(samples = [], {
         result.validation_passed?'REGIME_VALIDATION_PASSED_HOLDOUT_NOT_PASSED':
         'REGIME_TCN_DID_NOT_PASS_VALIDATION',
       support_gaps:result.support_gaps||[],
+      validation_passed:result.validation_passed===true,
+      holdout_passed:result.holdout_passed===true,
+      validation_model:result.validation_model||{
+        evaluated:false,sample_count:Number(result.validation_samples)||0,
+        reason:'VALIDATION_NOT_AVAILABLE'
+      },
+      validation_logistic:result.validation_logistic||{
+        evaluated:false,sample_count:Number(result.validation_samples)||0,
+        reason:'VALIDATION_NOT_AVAILABLE'
+      },
+      holdout_model:result.holdout_model||{
+        evaluated:false,sample_count:Number(result.holdout_samples)||0,
+        reason:'OUTER_VALIDATION_NOT_PASSED_HOLDOUT_REMAINS_SEALED'
+      },
+      holdout_logistic:result.holdout_logistic||{
+        evaluated:false,sample_count:Number(result.holdout_samples)||0,
+        reason:'OUTER_VALIDATION_NOT_PASSED_HOLDOUT_REMAINS_SEALED'
+      },
       model_scope:'SHARED_POOLED_TCN_WITH_PER_REGIME_OUTER_GATES',
       model_split_scope:'SHARED_POOLED_CHRONOLOGICAL_PURGED_WALK_FORWARD_WITH_REGIME_GATES_V1',
       training_cutoff_at:sharedTrainingCutoffAt,
@@ -2161,13 +2179,17 @@ export function buildTemporalNeuralProfile(samples = [], {
     },
     holdout:{
       ...holdoutModel,
+      // Preserve the size of the untouched partition separately from the
+      // number of rows actually scored. A sealed holdout has zero scored rows.
+      partition_sample_count:holdout.length,
       pooled_logistic_brier_score:holdoutLogistic.model_brier_score,
       reason:holdoutReason
     },
     holdout_comparison:{
-      // sample_count is the exact diagnostic holdout sample count; the
-      // selected-regime count is separate and alone contributes to readiness.
+      // sample_count remains the exact count actually scored; partition_sample_count
+      // reports available rows without exposing or scoring them.
       sample_count:holdoutModel.sample_count,
+      partition_sample_count:holdout.length,
       selected_regime_sample_count:selectedRegimeHoldoutSamples,
       required_live_holdout_samples:liveHoldoutSamples,
       required_brier_margin:comparisonMargin,
