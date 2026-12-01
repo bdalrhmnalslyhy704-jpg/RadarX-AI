@@ -255,22 +255,24 @@ test('failed outer validation leaves both TCN and tree holdouts sealed',()=>{
 test('temporal boosted trees compete on the same first-passage target with regime-local purged blocks',()=>{
   const rows=[];
   const groups=70,perGroup=20;
+  const signalValues=[-2.0,-0.5,0.5,2.0];
   for(let group=0;group<groups;group++){
     for(let index=0;index<perGroup;index++){
-      const volumeState=index%2===0;
-      const compressionState=Math.floor(index/2)%2===0;
-      const up=volumeState!==compressionState;
+      const signal=signalValues[index%signalValues.length];
+      // U-shaped labels are deliberately non-monotonic: extreme values are
+      // positive on both sides, middle values negative. A depth-2 tree can
+      // express the two boundaries; one pooled linear Logistic cannot.
+      const up=Math.abs(signal)>1;
       const at=BASE_TIME+group*EIGHT_HOURS;
       const sequence=Array.from({length:TEMPORAL_SEQUENCE_STEPS},()=>{
         const step=Array(TEMPORAL_SEQUENCE_CHANNELS).fill(0);
-        step[0]=volumeState?1.2:-1.2;
-        step[1]=compressionState?1.1:-1.1;
+        step[0]=signal;
         step[19]=-0.5; // BTC risk-off: a single independent regime specialist.
         return step;
       });
       rows.push({
-        id:'TEMPORAL-AND-'+group+'-'+index,
-        symbol:'ANDPAIR'+String(index).padStart(2,'0')+'USDT',
+        id:'TEMPORAL-U-SHAPE-'+group+'-'+index,
+        symbol:'USHAPEPAIR'+String(index).padStart(2,'0')+'USDT',
         at,resolved_at:at+FOUR_HOURS,horizon_ms:FOUR_HOURS,
         training_eligible:true,historical_baseline:true,closed_candle_baseline:false,
         target_definition:TEMPORAL_TARGET_DEFINITION,
@@ -290,7 +292,20 @@ test('temporal boosted trees compete on the same first-passage target with regim
   assert.equal(tree.model_kind,'TEMPORAL_FIRST_PASSAGE_RESIDUAL_GBDT_V1');
   assert.equal(tree.target_definition,TEMPORAL_TARGET_DEFINITION);
   assert.equal(tree.architecture,'TEMPORAL_POOLED_58_NEWTON_GBDT_DEPTH2_24_ROUNDS');
-  assert.equal(tree.trained,true);
+  assert.equal(tree.trained,true,JSON.stringify({
+    status:tree.status,
+    supported_regimes:tree.supported_regimes,
+    specialist:tree.regime_specialists.BTC_RISK_OFF
+      ?{
+        status:tree.regime_specialists.BTC_RISK_OFF.status,
+        support_gaps:tree.regime_specialists.BTC_RISK_OFF.support_gaps,
+        training_samples:tree.regime_specialists.BTC_RISK_OFF.training_samples,
+        tree_count:tree.regime_specialists.BTC_RISK_OFF.tree_count,
+        selection_passed:tree.regime_specialists.BTC_RISK_OFF.selection_passed,
+        selection_brier:tree.regime_specialists.BTC_RISK_OFF.selection_brier,
+        logistic_brier:tree.regime_specialists.BTC_RISK_OFF.selection_logistic_brier
+      }:null
+  }));
   assert.ok(tree.regime_specialists.BTC_RISK_OFF.tree_count>0);
   const expert=tree.regime_specialists.BTC_RISK_OFF;
   assert.equal(expert.supported,true);
