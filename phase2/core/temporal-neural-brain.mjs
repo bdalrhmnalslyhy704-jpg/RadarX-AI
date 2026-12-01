@@ -1637,6 +1637,10 @@ export function buildTemporalNeuralProfile(samples = [], {
       :{evaluated:false,sample_count:regimeHoldout.length,model_brier_score:null,
         base_rate_brier_score:null,beat_base_rate:false,
         reason:'TCN_FAILED_OUTER_VALIDATION_HOLDOUT_REMAINS_SEALED'};
+    const pairedPnlEvidence=validationPassed&&holdoutModel.evaluated&&holdoutLogistic.evaluated
+      ?buildPairedPnlObservations(regimeHoldout,
+        sequence=>predict(sequence,fitted),predictCalibratedLogistic)
+      :{rows:[],excluded:{},reason:'TCN_FAILED_OUTER_VALIDATION_HOLDOUT_REMAINS_SEALED'};
     const predictCalibratedTemporalTree=sequence=>calibratedProbability(
       temporalTreeFit&&temporalTreeWinner
         ?predictTemporalResidualTrees(sequence,temporalTreeFit,
@@ -1748,6 +1752,8 @@ export function buildTemporalNeuralProfile(samples = [], {
       validation_passed:validationPassed,holdout_passed:holdoutPassed,
       validation_model:validationModel,validation_logistic:validationLogistic,
       holdout_model:holdoutModel,holdout_logistic:holdoutLogistic,
+      paired_pnl_observations:pairedPnlEvidence.rows,
+      paired_pnl_exclusions:pairedPnlEvidence.excluded,
       member_selection_scores:memberSelectionScores,
       member_selection_logistic_brier:memberSelectionLogistic.model_brier_score??null,
       member_selection_qualified_candidates:memberRanks.length,
@@ -1884,8 +1890,18 @@ export function buildTemporalNeuralProfile(samples = [], {
     supportedRegimes.every(regime=>selectedRegimes.includes(regime));
   const selectedRegimeHoldoutSamples=selectedRegimes.reduce((sum,regime)=>
     sum+Number(regimeResults[regime]?.holdout_model?.sample_count||0),0);
+  const pairedPnlObservations=selectedRegimes.flatMap(regime=>
+    regimeResults[regime]?.paired_pnl_observations||[]);
+  const pairedPnlBootstrap=evaluatePairedPnlBootstrap(
+    pairedPnlObservations,sampleIdentityFingerprint(holdout)+'|TEMPORAL_TCN_PAIRED_PNL_V1');
+  const pairedPnlExclusions=Object.fromEntries(
+    [...new Set(selectedRegimes.flatMap(regime=>
+      Object.keys(regimeResults[regime]?.paired_pnl_exclusions||{})))].map(key=>[
+        key,selectedRegimes.reduce((sum,regime)=>
+          sum+Number(regimeResults[regime]?.paired_pnl_exclusions?.[key]||0),0)
+      ]));
   const liveReady=probabilityReady&&allSupportedRegimesValidated&&
-    selectedRegimeHoldoutSamples>=liveHoldoutSamples;
+    selectedRegimeHoldoutSamples>=liveHoldoutSamples&&pairedPnlBootstrap.passed===true;
   const specialistProfiles=Object.fromEntries(regimes.map(regime=>{
     const supported=supportedRegimes.includes(regime);
     const result=regimeResults[regime]||{};
@@ -1947,6 +1963,8 @@ export function buildTemporalNeuralProfile(samples = [], {
       logistic_calibration_samples:Number(result.logistic_calibration_samples)||0,
       validation_samples:validationByRegime[regime],
       holdout_samples:holdoutByRegime[regime],
+      paired_pnl_eligible_holdout_samples:result.paired_pnl_observations?.length||0,
+      paired_pnl_exclusions:result.paired_pnl_exclusions||{},
       training_positive_samples:trainingTargets[regime].positive,
       training_negative_samples:trainingTargets[regime].negative,
       selection_positive_samples:selectionTargets[regime].positive,
