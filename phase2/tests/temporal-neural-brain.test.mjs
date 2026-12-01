@@ -11,7 +11,9 @@ import {
   TEMPORAL_LATENT_CHANNELS,
   TEMPORAL_TRAINABLE_PARAMETER_COUNT,
   TEMPORAL_BRIER_SUPERIORITY_MARGIN,
+  TEMPORAL_PAIRED_PNL_POLICY,
   hasTemporalBrierSuperiority,
+  evaluatePairedPnlBootstrap,
   buildTemporalNeuralProfile,
   predictTemporalProbability
 } from '../core/temporal-neural-brain.mjs';
@@ -61,6 +63,65 @@ test('TCN baseline gates require a strict 0.003 Brier improvement',()=>{
     'an improvement greater than 0.003 must pass');
   assert.equal(hasTemporalBrierSuperiority(null,0.5),false,
     'missing metrics must fail closed');
+});
+
+function pairedPnlFixture({days=20,perDay=5,modelProbability=0.9,logisticProbability=0.1}={}){
+  const baseUtcDay=Math.floor(BASE_TIME/86_400_000);
+  return Array.from({length:days*perDay},(_,index)=>{
+    const day=Math.floor(index/perDay);
+    const slot=index%perDay;
+    const at=(baseUtcDay+day)*86_400_000+slot*4*60*60*1000;
+    return {
+      id:'PAIRED-PNL-'+day+'-'+slot,
+      symbol:'PAIR'+String(index).padStart(4,'0')+'USDT',
+      at,exit_at:at+FOUR_HOURS,
+      gross_return_pct:0.7+(day%5)*0.1,
+      model_probability:modelProbability,
+      logistic_probability:logisticProbability
+    };
+  });
+}
+
+test('paired PnL bootstrap beats Logistic only with a deterministic positive day-cluster confidence interval',()=>{
+  assert.equal(TEMPORAL_PAIRED_PNL_POLICY.minimum_paired_samples,100);
+  assert.equal(TEMPORAL_PAIRED_PNL_POLICY.minimum_utc_day_blocks,20);
+  assert.equal(TEMPORAL_PAIRED_PNL_POLICY.minimum_model_trades,20);
+  assert.equal(TEMPORAL_PAIRED_PNL_POLICY.round_trip_cost_pct,0.30);
+  assert.equal(TEMPORAL_PAIRED_PNL_POLICY.probability_threshold,0.65);
+  const observations=pairedPnlFixture();
+  const first=evaluatePairedPnlBootstrap(observations,'test-seed-fixed');
+  const second=evaluatePairedPnlBootstrap(observations,'test-seed-fixed');
+  assert.deepEqual(first,second,'bootstrap output must be reproducible for the same frozen holdout');
+  assert.equal(first.passed,true);
+  assert.equal(first.reason,null);
+  assert.equal(first.paired_sample_count,100);
+  assert.equal(first.independent_utc_day_blocks,20);
+  assert.equal(first.model_trade_count,100);
+  assert.equal(first.logistic_trade_count,0);
+  assert.ok(first.model_total_net_return_pct>first.logistic_total_net_return_pct);
+  assert.ok(first.bootstrap_ci_95_lower_pct>0);
+  assert.ok(first.one_sided_p_value<=0.05);
+  assert.equal(first.resampling_unit,'UTC_DAY_CLUSTER');
+});
+
+test('paired PnL bootstrap rejects a holdout without 20 independent UTC-day blocks',()=>{
+  const result=evaluatePairedPnlBootstrap(
+    pairedPnlFixture({days:10,perDay:10}),'insufficient-day-blocks');
+  assert.equal(result.passed,false);
+  assert.equal(result.reason,'INSUFFICIENT_INDEPENDENT_UTC_DAY_BLOCKS');
+  assert.equal(result.paired_sample_count,100);
+  assert.equal(result.independent_utc_day_blocks,10);
+  assert.equal(result.bootstrap_iterations,0);
+});
+
+test('paired PnL bootstrap rejects a model that never enters despite 100 paired opportunities',()=>{
+  const result=evaluatePairedPnlBootstrap(
+    pairedPnlFixture({modelProbability:0.4,logisticProbability:0.4}),'no-model-trades');
+  assert.equal(result.passed,false);
+  assert.equal(result.reason,'INSUFFICIENT_TCN_HOLDOUT_TRADES');
+  assert.equal(result.paired_sample_count,100);
+  assert.equal(result.model_trade_count,0);
+  assert.equal(result.bootstrap_iterations,5000);
 });
 
 test('temporal network fails closed without first-passage tensor samples',()=>{
