@@ -8,6 +8,11 @@ on:
         required: true
         default: "500"
         type: string
+  push:
+    branches:
+      - research/build224-prospective-full-universe-20261201
+    paths:
+      - '.github/workflows/neural-closure-prospective-cohort.yml'
 
 permissions:
   contents: read
@@ -66,7 +71,7 @@ jobs:
 
       - name: Capture real Binance Spot candles after the legacy cohort boundary
         env:
-          MAX_SYMBOLS: ${{ inputs.max_symbols }}
+          MAX_SYMBOLS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_symbols || '500' }}
         run: |
           set -euo pipefail
           test "$(date -u -d "$PROSPECTIVE_START_AT" +%s)" -gt "$(date -u -d "$LEGACY_LAST_LABEL_RESOLVED_AT" +%s)"
