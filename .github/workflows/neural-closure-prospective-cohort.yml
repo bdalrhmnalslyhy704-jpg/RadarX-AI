@@ -203,6 +203,10 @@ jobs:
              cohort.policy?.current_24h_ticker_used_for_eligibility!==false||
              cohort.policy?.current_24h_ticker_used_for_ordering!==false)
             failures.push('MARKET_DATA_POLICY_METADATA_MISMATCH');
+          if(cohort.policy?.paper_trading!==true||
+             cohort.policy?.real_order_execution!==false||
+             cohort.cohort_contract?.execution_allowed!==false)
+            failures.push('PAPER_ONLY_EXECUTION_POLICY_MISMATCH');
           if(cohort.data_quality?.raw_archive_verification?.verified_count!==
              cohort.data_quality?.raw_archive_files)
             failures.push('RAW_ARCHIVE_VERIFICATION_INCOMPLETE');
