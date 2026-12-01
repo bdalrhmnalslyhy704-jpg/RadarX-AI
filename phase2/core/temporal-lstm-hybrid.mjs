@@ -2389,8 +2389,7 @@ function fitTcnLstmExecutionRegressionHeads(rows,evidenceRows,model,anchor,{
     const fitReturns=fitIndexes.map(index=>Number(vectors[index].net));
     const positiveCount=fitReturns.filter(value=>value>0).length;
     const nonPositiveCount=fitReturns.length-positiveCount;
-    const requiredFitClassRows=hurdleCalibrationSplit.status==='READY'
-      ?TCN_LSTM_HURDLE_MIN_CALIBRATION_CLASS_ROWS:8;
+    const requiredFitClassRows=TCN_LSTM_HURDLE_MIN_CALIBRATION_CLASS_ROWS;
     if(positiveCount<requiredFitClassRows||nonPositiveCount<requiredFitClassRows)return {
       schema:'RADARX_TCN_LSTM_HURDLE_RETURN_HEAD_V2',fitted:false,
       reason:'HURDLE_RETURN_HEAD_CLASS_SUPPORT_TOO_SMALL',
