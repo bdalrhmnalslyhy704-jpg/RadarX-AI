@@ -300,22 +300,27 @@ export function evaluatePairedPnlBootstrap(observations,seed='RADARX_BUILD224_PA
       row.at,row.model_net_return_pct,row.logistic_net_return_pct
     ])));
     const bootstrapMeans=[];
+    const nullBootstrapMeans=[];
     for(let iteration=0;iteration<policy.bootstrap_iterations;iteration++){
-      let sum=0,count=0;
+      let sum=0,nullSum=0,count=0;
       for(let blockIndex=0;blockIndex<blocks.length;blockIndex++){
         const sampled=blocks[Math.floor(random()*blocks.length)];
         for(const row of sampled){
-          sum+=row.model_net_return_pct-row.logistic_net_return_pct;
+          const difference=row.model_net_return_pct-row.logistic_net_return_pct;
+          sum+=difference;
+          // Center the cluster bootstrap under H0: mean paired difference = 0.
+          nullSum+=difference-meanDelta;
           count++;
         }
       }
       bootstrapMeans.push(count?sum/count:0);
+      nullBootstrapMeans.push(count?nullSum/count:0);
     }
     bootstrapMeans.sort((a,b)=>a-b);
     lower=quantile(bootstrapMeans,(1-policy.confidence_level)/2);
     upper=quantile(bootstrapMeans,1-(1-policy.confidence_level)/2);
-    const nonPositive=bootstrapMeans.filter(value=>value<=0).length;
-    pValue=(nonPositive+1)/(bootstrapMeans.length+1);
+    const nullUpperTail=nullBootstrapMeans.filter(value=>value>=meanDelta).length;
+    pValue=(nullUpperTail+1)/(nullBootstrapMeans.length+1);
   }
   const reason=paired.length<policy.minimum_paired_samples
     ?'INSUFFICIENT_PAIRED_HOLDOUT_SAMPLES'
