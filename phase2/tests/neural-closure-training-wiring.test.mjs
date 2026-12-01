@@ -717,8 +717,16 @@ test('Hurdle class-conditional return means are separately calibrated on the lat
   assert.match(contract,/HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS = 50/);
   assert.match(contract,/HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES = 100/);
   assert.match(contract,/CALIBRATION_SUPPORT_CONTRACT_INVALID/);
-  assert.match(returnHead,/minimumSamples = 100[\s\S]*?minimumPositive = 50[\s\S]*?minimumNegative = 50/);
-  assert.match(returnHead,/minimumClassRows = 50/);
+  assert.match(returnHead,/HURDLE_MIN_TRAINING_CLASS_ROWS = 50/);
+  assert.match(returnHead,/HURDLE_MIN_CALIBRATION_CLASS_ROWS = 50/);
+  assert.match(returnHead,/HURDLE_MIN_PROBABILITY_CALIBRATION_SAMPLES = 100/);
+  assert.match(returnHead,/minimumSamples = HURDLE_MIN_PROBABILITY_CALIBRATION_SAMPLES/);
+  assert.match(returnHead,/minimumPositive = HURDLE_MIN_CALIBRATION_CLASS_ROWS/);
+  assert.match(returnHead,/minimumNegative = HURDLE_MIN_CALIBRATION_CLASS_ROWS/);
+  assert.match(returnHead,/minimumClassRows = HURDLE_MIN_TRAINING_CLASS_ROWS/);
+  assert.match(returnHead,/minimumSamples < HURDLE_MIN_PROBABILITY_CALIBRATION_SAMPLES/);
+  assert.match(returnHead,/minimumSamples<HURDLE_MIN_CALIBRATION_CLASS_ROWS/);
+  assert.match(returnHead,/minimumClassRows < HURDLE_MIN_TRAINING_CLASS_ROWS/);
 
   assert.match(contract,/HURDLE_V2_PURGED_EXECUTION_HEAD_PLATT_AND_CLASS_MEAN_CALIBRATION_V3_SUPPORT_50_100/);
   assert.match(contract,/training_provenance:[\s\S]*?conditional_mean_calibration:/);
