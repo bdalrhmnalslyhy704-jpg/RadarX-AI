@@ -453,7 +453,7 @@ test('05k. artifact verifier rejects class counts that do not sum to training ro
   invalid.contextual_head_parameters.probability_calibration.training_rows+=1;
   const checked=verifyHurdleV2Artifact(resealArtifact(invalid));
   assert.equal(checked.valid,false);
-  assert.equal(checked.reason,'HURDLE_V2_HEAD_INVALID:contextual');
+  assert.equal(checked.reason,'ARTIFACT_VALIDATION_ERROR:HURDLE_V2_HEAD_INVALID:contextual');
 });
 
 test('05l. artifact verifier rejects different calibration partitions between contextual and pooled heads',()=>{
