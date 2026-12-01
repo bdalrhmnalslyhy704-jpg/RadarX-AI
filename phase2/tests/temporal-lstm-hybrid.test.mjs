@@ -244,7 +244,8 @@ test('Hurdle calibration split default refuses a thin positive class inside the 
   assert.equal(split.reason,'HURDLE_CALIBRATION_SUPPORT_OR_CHRONOLOGY_FAILED');
   assert.equal(split.diagnostics.calibration_net_return_support.positive,48);
   assert.equal(split.diagnostics.calibration_net_return_support.non_positive,144);
-  assert.equal(split.diagnostics.minimum_class_rows,undefined);
+  assert.equal(split.diagnostics.minimum_class_rows,50);
+  assert.equal(split.diagnostics.minimum_probability_calibration_samples,100);
   assert.equal(split.diagnostics.validation_or_holdout_used,false);
 });
 
