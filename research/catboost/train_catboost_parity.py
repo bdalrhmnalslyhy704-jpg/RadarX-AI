@@ -1187,19 +1187,30 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
         if (float(fit_rows[high]["realized_return_pct"]) - 0.30 > 0
             and float(fit_rows[low]["realized_return_pct"]) - 0.30 > 0)
     )
-    early_positive_vs_non_positive_pairs = sum(
-        1 for high, low in early_pairs
-        if (float(early_stop_rows[high]["realized_return_pct"]) - 0.30 > 0
-            and float(early_stop_rows[low]["realized_return_pct"]) - 0.30 <= 0)
+    development_positive_vs_non_positive_pairs = sum(
+        1 for high, low in development_pairs
+        if (float(development_rows[high]["realized_return_pct"]) - 0.30 > 0
+            and float(development_rows[low]["realized_return_pct"]) - 0.30 <= 0)
     )
-    early_positive_vs_positive_pairs = sum(
-        1 for high, low in early_pairs
-        if (float(early_stop_rows[high]["realized_return_pct"]) - 0.30 > 0
-            and float(early_stop_rows[low]["realized_return_pct"]) - 0.30 > 0)
+    development_positive_vs_positive_pairs = sum(
+        1 for high, low in development_pairs
+        if (float(development_rows[high]["realized_return_pct"]) - 0.30 > 0
+            and float(development_rows[low]["realized_return_pct"]) - 0.30 > 0)
+    )
+    confirmation_positive_vs_non_positive_pairs = sum(
+        1 for high, low in confirmation_pairs
+        if (float(confirmation_rows[high]["realized_return_pct"]) - 0.30 > 0
+            and float(confirmation_rows[low]["realized_return_pct"]) - 0.30 <= 0)
+    )
+    confirmation_positive_vs_positive_pairs = sum(
+        1 for high, low in confirmation_pairs
+        if (float(confirmation_rows[high]["realized_return_pct"]) - 0.30 > 0
+            and float(confirmation_rows[low]["realized_return_pct"]) - 0.30 > 0)
     )
     if pair_strategy == "PROFITABILITY_TOPK_V2" and (
         fit_positive_vs_non_positive_pairs <= 0
-        or early_positive_vs_non_positive_pairs <= 0
+        or development_positive_vs_non_positive_pairs <= 0
+        or confirmation_positive_vs_non_positive_pairs <= 0
     ):
         raise RuntimeError("CATBOOST_RANKER_PROFITABILITY_BOUNDARY_PAIR_SUPPORT_MISSING")
 
@@ -1208,34 +1219,57 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
         "training_decision_groups": len(set(fit_group_ids)),
         "training_positive_vs_non_positive_pairs": fit_positive_vs_non_positive_pairs,
         "training_positive_vs_positive_pairs": fit_positive_vs_positive_pairs,
-        "early_stop_pairs": len(early_pairs),
-        "early_stop_positive_vs_non_positive_pairs": early_positive_vs_non_positive_pairs,
-        "early_stop_positive_vs_positive_pairs": early_positive_vs_positive_pairs,
-        "early_stop_decision_groups": len(set(early_group_ids)),
+        "checkpoint_development_pairs": len(development_pairs),
+        "checkpoint_development_positive_vs_non_positive_pairs":
+            development_positive_vs_non_positive_pairs,
+        "checkpoint_development_positive_vs_positive_pairs":
+            development_positive_vs_positive_pairs,
+        "checkpoint_development_decision_groups": len(set(development_group_ids)),
+        "checkpoint_confirmation_pairs": len(confirmation_pairs),
+        "checkpoint_confirmation_positive_vs_non_positive_pairs":
+            confirmation_positive_vs_non_positive_pairs,
+        "checkpoint_confirmation_positive_vs_positive_pairs":
+            confirmation_positive_vs_positive_pairs,
+        "checkpoint_confirmation_decision_groups": len(set(confirmation_group_ids)),
+        # Compatibility aliases identify only the earlier development block.
+        "early_stop_pairs": len(development_pairs),
+        "early_stop_positive_vs_non_positive_pairs":
+            development_positive_vs_non_positive_pairs,
+        "early_stop_positive_vs_positive_pairs":
+            development_positive_vs_positive_pairs,
+        "early_stop_decision_groups": len(set(development_group_ids)),
         "fit_rows": len(fit_rows),
-        "early_stop_rows": len(early_stop_rows),
+        "checkpoint_development_rows": len(development_rows),
+        "checkpoint_confirmation_rows": len(confirmation_rows),
+        "early_stop_rows": len(development_rows),
         "policy_selection_rows": len(selection_rows),
         "purged_rows": len(purged_rows),
         "full_fold_training_rows": len(train_rows),
         "fit_end_at": max(int(row["at"]) for row in fit_rows),
-        "early_stop_start_at": min(int(row["at"]) for row in early_stop_rows),
+        "checkpoint_development_start_at": min(int(row["at"]) for row in development_rows),
+        "checkpoint_confirmation_start_at": min(int(row["at"]) for row in confirmation_rows),
         "policy_selection_start_at": min(int(row["at"]) for row in selection_rows),
         "maximum_fit_label_resolved_at": max(int(row["resolved_at"]) for row in fit_rows),
-        "maximum_early_stop_label_resolved_at": max(
-            int(row["resolved_at"]) for row in early_stop_rows
+        "maximum_checkpoint_development_label_resolved_at": max(
+            int(row["resolved_at"]) for row in development_rows
+        ),
+        "maximum_checkpoint_confirmation_label_resolved_at": max(
+            int(row["resolved_at"]) for row in confirmation_rows
         ),
         "maximum_selection_label_resolved_at": max(
             int(row["resolved_at"]) for row in selection_rows
         ),
         "outer_validation_start_at": min(int(row["at"]) for row in valid_rows),
         "checkpoint_selection_policy": (
-            "MAXIMIZE_MINIMUM_NORMALIZED_ACCURACY_AND_LOG_LOSS_GAIN_VS_FOLD_LOGISTIC_V1"
+            "DUAL_METRIC_DEVELOPMENT_SCREEN_THEN_INDEPENDENT_CHRONOLOGICAL_CONFIRMATION_V1"
         ),
         "model_candidate_grid_policy": (
             "SIX_FIXED_DEPTH_LEARNING_RATE_AND_L2_CONFIGURATIONS_TRAINING_BLOCK_ONLY_V2"
         ),
         "model_candidate_grid_count": len(model_candidates),
-        "checkpoint_evaluation_partition": "PURGED_EARLY_STOP_BLOCK_ONLY",
+        "checkpoint_evaluation_partition":
+            "PURGED_CHECKPOINT_DEVELOPMENT_AND_CONFIRMATION_BLOCKS_ONLY",
+        "checkpoint_shortlist_max_candidates": 3,
         "checkpoint_eval_period": int(eval_period),
         "checkpoint_selection": checkpoint_selection,
         "early_stopping_rounds": early_stopping_rounds,
@@ -1248,7 +1282,9 @@ def fit_catboost_ranker(train_rows, valid_rows, *, max_iterations=300,
         "best_early_stop_pairlogit": float(
             checkpoint_selection["selected_metrics"]["pairwise_log_loss"]
         ),
-        "early_stop_logistic_tuning": early_logistic_tuning,
+        "early_stop_logistic_tuning": development_logistic_tuning,
+        "checkpoint_development_logistic_tuning": development_logistic_tuning,
+        "checkpoint_confirmation_logistic_tuning": confirmation_logistic_tuning,
         "selection_logistic_tuning": selection_logistic_tuning,
         "positive_net_return_classifier": {
             "schema": "RADARX_BUILD224_POSITIVE_NET_RETURN_PROBABILITY_GATE_V3",
