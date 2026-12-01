@@ -85,7 +85,7 @@ before(async () => {
     learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 50
   });
   const pooled = fitHurdleReturnHead(rows44.map(row => row.slice(0, 8)), returns, {
-    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 8
+    learningRate: 0.02, epochs: 120, l2: 0.05, minimumClassRows: 50
   });
   const calibration=fitHurdlePositiveReturnCalibration(
     Array(returns.length).fill(0.65),returns,{
