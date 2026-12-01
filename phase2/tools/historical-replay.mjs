@@ -594,7 +594,7 @@ async function main() {
       'RadarX historical replay (public Binance Spot data; read-only)',
       'Usage: node phase2/tools/historical-replay.mjs [--symbols GTCUSDT,WUSDT] [--start ISO|ms] [--end ISO|ms]',
       '       [--detector-profile one of 12 canonical radars; use --list-profiles]',
-      '       [--lookback-hours 24] [--outcome-horizon-hours 24] [--max-trade-pages 500] [--max-trades 500000] [--output path] [--dry-run]',
+      '       [--lookback-hours 24] [--outcome-horizon-hours 24] [--max-trade-pages 500] [--max-trades 500000 (maximum 2000000)] [--output path] [--dry-run]',
       'Default window: last completed minute minus 24 hours. Maximum window: 7 days.',
       'Candle-only profiles are labeled candidate shadows; missing historical order-book/news data is never synthesized.',
       'Trade-history pagination that reaches a cap is flagged incomplete and fails closed. No orders or credentials are used.'
@@ -614,12 +614,15 @@ async function main() {
   if(args.includes('--dry-run')){
     const startRaw=timeArg(flag(args,'--start'),'start');
     const endRaw=timeArg(flag(args,'--end'),'end');
+    const dryRunMaxTradePages=integerArg(flag(args,'--max-trade-pages','500'),500,1,1000,'max-trade-pages');
+    const dryRunMaxTrades=integerArg(flag(args,'--max-trades','500000'),500000,1000,2000000,'max-trades');
     process.stdout.write(JSON.stringify({
       status:'DRY_RUN_NO_NETWORK',
       detector:detectorSpec,
       symbols:String(flag(args,'--symbols','GTCUSDT,WUSDT')).split(',').map(x=>x.trim().toUpperCase()).filter(Boolean),
       window:{start:startRaw,end:endRaw,lookback_hours:integerArg(flag(args,'--lookback-hours','24'),24,1,168,'lookback-hours'),
         outcome_horizon_hours:integerArg(flag(args,'--outcome-horizon-hours','24'),24,1,168,'outcome-horizon-hours')},
+      limits:{max_trade_pages:dryRunMaxTradePages,max_trades:dryRunMaxTrades},
       policy:{market:'BINANCE_SPOT_USDT',paper_trading:true,real_order_execution:false,credentials_used:false}
     },null,2)+'\n');
     return;
@@ -638,7 +641,7 @@ async function main() {
   const observationEnd = Math.min(latestClosedMinuteEnd, requestedOutcomeEnd);
   if (observationEnd < end) throw new Error('OUTCOME_OBSERVATION_WINDOW_INVALID');
   const maxPages = integerArg(flag(args, '--max-trade-pages', '500'), 500, 1, 1000, 'max-trade-pages');
-  const maxTrades = integerArg(flag(args, '--max-trades', '500000'), 500000, 1000, 1000000, 'max-trades');
+  const maxTrades = integerArg(flag(args, '--max-trades', '500000'), 500000, 1000, 2000000, 'max-trades');
   const output = resolve(flag(args, '--output', './.radarx-data/historical-replay-' + new Date(now).toISOString().replace(/[:.]/g, '-') + '.json'));
   const config = CONFIG;
   const client = new RestClient({...config.rest, baseUrls: config.rest.baseUrls ?? config.rest.urls});
