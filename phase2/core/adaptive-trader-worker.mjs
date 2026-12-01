@@ -598,8 +598,7 @@ recordServerPaperPortfolio(snapshot,now){
       if(openedResult.opened)opened++;
     }
     paper.updated_at=Number(now);
-    const afterEntryEquitySnapshot=recordPaperEquitySnapshot(
-      paper,now,'FRESH_SCAN_AFTER_PAPER_ENTRIES');
+    recordPaperEquitySnapshot(paper,now,'FRESH_SCAN_AFTER_PAPER_ENTRIES');
     this.state.paper_validation_profile=buildAdaptiveTraderPaperValidationProfile(paper);
     this.state.paper_activity={
       last_updated_at:Number(now),
