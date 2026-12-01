@@ -278,7 +278,8 @@ export function splitTcnLstmHurdleProbabilityCalibrationRows(rows, netReturns, {
       calibrationGroupFraction >= 0.5 ||
       !Number.isInteger(minimumTrainingGroups) || minimumTrainingGroups < 1 ||
       !Number.isInteger(minimumCalibrationGroups) || minimumCalibrationGroups < 1 ||
-      !Number.isInteger(minimumClassRows) || minimumClassRows < 1 ||
+      !Number.isInteger(minimumClassRows) ||
+      minimumClassRows < TCN_LSTM_HURDLE_MIN_CALIBRATION_CLASS_ROWS ||
       rows.some((row, index) => !row || !finite(row.at) ||
         !finite(row.resolved_at) || row.resolved_at <= row.at ||
         row.resolved_at > Number(row.at) + Number(horizonMs) ||
