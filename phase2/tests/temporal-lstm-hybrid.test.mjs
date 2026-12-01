@@ -156,6 +156,7 @@ test('Hurdle positive-net-return probability calibration is fitted on its separa
   assert.deepEqual(predictHurdleExpectedNetReturn([0.4,1],restored),calibratedPrediction);
 });
 
+// [RUN-HURDLE-INNER-ONLY] latest calibration-support contract regression.
 test('Hurdle execution calibration rejects the historical thin positive-class support',()=>{
   const weak={
     fitted:true,
