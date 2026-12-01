@@ -746,7 +746,13 @@ test('DHDTech production acceptance requires both V5 and TCN scientific live gat
     'temporalNetwork.selected===true',
     'temporalNetwork.probability_ready===true',
     'temporalNetwork.live_eligibility_ready===true',
-    'temporalComparison.beats_pooled_logistic===true'
+    'temporalComparison.beats_pooled_logistic===true',
+    'temporalComparison.paired_pnl_bootstrap?.passed===true',
+    'Number(pairedPnl.paired_sample_count)>=100',
+    'Number(pairedPnl.independent_utc_day_blocks)>=20',
+    'Number(pairedPnl.model_trade_count)>=20',
+    'Number(pairedPnl.bootstrap_ci_95_lower_pct)>0',
+    'Number(pairedPnl.one_sided_p_value)<=0.05'
   ]){
     assert.ok(workflow.includes(gate),'DHDTech model acceptance must verify '+gate);
   }
@@ -762,6 +768,9 @@ test('DHDTech production acceptance requires both V5 and TCN scientific live gat
   assert.ok(containerWorkflow.includes('!sharedPhaseFingerprintsMatch'));
   assert.ok(workflow.includes('sharedComparison.shared_phase_identity_matches===true'));
   assert.ok(workflow.includes('sharedPhaseFingerprintsMatch'));
+  assert.ok(containerWorkflow.includes('temporal_paired_pnl_passed'));
+  assert.ok(containerWorkflow.includes("pairedPnl.resampling_unit==='UTC_DAY_CLUSTER'"));
+  assert.ok(containerWorkflow.includes('ADAPTIVE_TRADER_TEMPORAL_LIVE_GATE_WITHOUT_PAIRED_PNL'));
   assert.ok(containerWorkflow.includes("temporal_label_resolution==='15M_ONLY'"),
     'container smoke must verify the same uniform 15m target contract');
   assert.ok(containerWorkflow.includes("training_strategy==='SHARED_POOLED_TCN_TRAIN_ONLY_SELECTION_CALIBRATION_V1'"));
