@@ -129,37 +129,85 @@ test('mainnet remains locked until the neural ensemble beats logistic challenger
   assert.equal(exchange.calls.buys,0);
 });
 
-test('server paper validation requires 100 closed trades, at least 55 percent wins, positive net PnL and bounded drawdown',()=>{
-  const trade=(i,profit)=>({closed_at:i+1,net_pnl:profit,net_return_pct:profit, paper_trading:true,real_order_execution:false});
-  const notEnough=buildAdaptiveTraderPaperValidationProfile({
-    starting_balance:10000,closed_trades:Array.from({length:99},(_,i)=>trade(i,i%5===0?-1:2))
-  });
+function paperTrade(index,profit){
+  const openedAt=index*60_000+1_000;
+  return {
+    opened_at:openedAt,closed_at:openedAt+1_000,net_pnl:profit,net_return_pct:profit,
+    market_data_status:'FRESH_QUOTE',paper_trading:true,real_order_execution:false
+  };
+}
+function paperPortfolioWithEquityCurve(trades,startingBalance=10_000){
+  let equity=startingBalance;
+  const equity_curve=[{at:1,equity,source:'INITIAL_CASH'}];
+  for(const row of [...trades].sort((a,b)=>a.closed_at-b.closed_at)){
+    equity+=row.net_pnl;
+    equity_curve.push({at:row.closed_at,equity,source:'FRESH_SCAN_MARK_TO_MARKET'});
+  }
+  return {starting_balance:startingBalance,closed_trades:trades,equity_curve};
+}
+
+test('server paper validation requires 100 fresh-quote trades, 55 percent wins, positive net PnL and observed drawdown',()=>{
+  const notEnoughTrades=Array.from({length:99},(_,i)=>paperTrade(i,i%5===0?-1:2));
+  const notEnough=buildAdaptiveTraderPaperValidationProfile(
+    paperPortfolioWithEquityCurve(notEnoughTrades));
   assert.equal(notEnough.ready,false);
   assert.equal(notEnough.gate_conditions.minimum_trades_met,false);
-  const good=buildAdaptiveTraderPaperValidationProfile({
-    starting_balance:10000,closed_trades:Array.from({length:100},(_,i)=>trade(i,i%5===0?-1:2))
-  });
+
+  const goodTrades=Array.from({length:100},(_,i)=>paperTrade(i,i%5===0?-1:2));
+  const good=buildAdaptiveTraderPaperValidationProfile(paperPortfolioWithEquityCurve(goodTrades));
   assert.equal(good.ready,true);
   assert.equal(good.resolved_paper_trades,100);
   assert.equal(good.gate_conditions.net_profit_positive,true);
-  const bad=buildAdaptiveTraderPaperValidationProfile({
-    starting_balance:10000,closed_trades:Array.from({length:100},(_,i)=>trade(i,i<55?1:-3))
-  });
+  assert.equal(good.gate_conditions.drawdown_within_limit,true);
+  assert.equal(good.drawdown_evidence_complete,true);
+  assert.equal(good.drawdown_calculation,'FRESH_SCAN_MARK_TO_MARKET_EQUITY_CURVE');
+
+  const badTrades=Array.from({length:100},(_,i)=>paperTrade(i,i<55?1:-3));
+  const bad=buildAdaptiveTraderPaperValidationProfile(paperPortfolioWithEquityCurve(badTrades));
   assert.equal(bad.ready,false);
   assert.equal(bad.gate_conditions.net_profit_positive,false);
 });
+
 test('a strong old paper history cannot hide a losing most-recent validation window',()=>{
-  const row=(i,pnl)=>({closed_at:i+1,net_pnl:pnl,net_return_pct:pnl,paper_trading:true,real_order_execution:false});
   const history=[
-    ...Array.from({length:100},(_,i)=>row(i,2)),
-    ...Array.from({length:100},(_,i)=>row(100+i,-1))
+    ...Array.from({length:100},(_,i)=>paperTrade(i,2)),
+    ...Array.from({length:100},(_,i)=>paperTrade(100+i,-1))
   ];
-  const profile=buildAdaptiveTraderPaperValidationProfile({starting_balance:10000,closed_trades:history});
+  const profile=buildAdaptiveTraderPaperValidationProfile(paperPortfolioWithEquityCurve(history));
   assert.equal(profile.resolved_paper_trades,200);
   assert.equal(profile.evaluation_window_trades,100);
   assert.equal(profile.win_rate_pct,0);
   assert.equal(profile.ready,false);
   assert.equal(profile.gate_conditions.net_profit_positive,false);
+});
+
+test('rolling paper drawdown starts from equity immediately before the last-100-trade window',()=>{
+  const history=[
+    ...Array.from({length:100},(_,i)=>paperTrade(i,100)),
+    ...Array.from({length:56},(_,i)=>paperTrade(100+i,30)),
+    ...Array.from({length:44},(_,i)=>paperTrade(156+i,-30))
+  ];
+  const profile=buildAdaptiveTraderPaperValidationProfile(paperPortfolioWithEquityCurve(history));
+  assert.equal(profile.evaluation_window_trades,100);
+  assert.equal(profile.win_rate_pct,56);
+  assert.equal(profile.net_pnl_usdt,360);
+  assert.equal(profile.equity_start_usdt,20_000);
+  assert.equal(profile.equity_end_usdt,20_360);
+  assert.ok(Math.abs(profile.max_drawdown_pct-6.0886)<0.001,
+    'the drawdown baseline must include the +10,000 USDT earned before the rolling window');
+  assert.equal(profile.gate_conditions.drawdown_within_limit,true);
+  assert.equal(profile.ready,true);
+});
+
+test('paper validation refuses a drawdown claim when the rolling equity curve has a large observation gap',()=>{
+  const history=Array.from({length:100},(_,i)=>paperTrade(i,i%5===0?-1:2));
+  const portfolio=paperPortfolioWithEquityCurve(history);
+  portfolio.equity_curve=[portfolio.equity_curve[0],portfolio.equity_curve.at(-1)];
+  const profile=buildAdaptiveTraderPaperValidationProfile(portfolio);
+  assert.equal(profile.drawdown_evidence_complete,false);
+  assert.equal(profile.max_drawdown_pct,null);
+  assert.equal(profile.gate_conditions.drawdown_within_limit,false);
+  assert.equal(profile.ready,false);
 });
 test('live entry gates reject weak setups and require mature resolved observations',()=>{
   const now=Date.now();
