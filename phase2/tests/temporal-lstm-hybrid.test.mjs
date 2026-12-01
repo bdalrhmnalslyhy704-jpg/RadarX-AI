@@ -229,7 +229,7 @@ test('Hurdle calibration split default refuses a thin positive class inside the 
   const rows=[],returns=[];
   for(let group=0;group<120;group++){
     const at=BASE+group*bucketMs;
-    for(let symbolIndex=0;symbolIndex<10;symbolIndex++){
+    for(let symbolIndex=0;symbolIndex<4;symbolIndex++){
       const index=group*4+symbolIndex;
       rows.push({
         id:'thin-default-'+index,symbol:'THINPAIR'+symbolIndex,
@@ -255,8 +255,8 @@ test('Hurdle probability calibration split keeps an earlier training block, four
   const rows=[],netReturns=[];
   for(let group=0;group<200;group++){
     const at=BASE+group*bucketMs;
-    for(let symbolIndex=0;symbolIndex<4;symbolIndex++){
-      const index=group*4+symbolIndex;
+    for(let symbolIndex=0;symbolIndex<10;symbolIndex++){
+      const index=group*10+symbolIndex;
       rows.push({
         id:'hurdle-cal-'+index,symbol:'PAIR'+symbolIndex,
         at,resolved_at:at+((index%16)+1)*bucketMs
