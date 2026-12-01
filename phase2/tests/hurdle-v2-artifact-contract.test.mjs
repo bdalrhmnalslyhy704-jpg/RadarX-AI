@@ -76,7 +76,7 @@ function makeNormalizer(count) {
 }
 
 before(async () => {
-  const rows44 = makeRows(44, 96);
+  const rows44 = makeRows(44, 150);
   const returns = rows44.map((row, index) =>
     index % 3 === 0 ? 1.25 + row[0] * 0.15
       : index % 3 === 1 ? -0.75 + row[1] * 0.08
@@ -301,9 +301,9 @@ test('01. deterministic fixture actually trains both Hurdle heads', () => {
     assert.equal(head.non_positive_conditional_mean_model
       .conditional_mean_calibration.class_condition,'NON_POSITIVE_NET_RETURN');
     assert.equal(head.positive_conditional_mean_model
-      .conditional_mean_calibration.samples,32);
+      .conditional_mean_calibration.samples,50);
     assert.equal(head.non_positive_conditional_mean_model
-      .conditional_mean_calibration.samples,64);
+      .conditional_mean_calibration.samples,100);
   }
 });
 test('02. contextual and pooled head parameters are learned, non-zero and finite', () => {
@@ -403,9 +403,9 @@ test('05. Hurdle objective and calibration contract are explicit', () => {
   assert.equal(artifact.selection_objective_id, fixture.selectionObjectiveId);
   assert.match(artifact.calibration_definition, /CLASS_CONDITIONAL/);
   assert.equal(artifact.calibration_id,
-    'RADARX_HURDLE_V2_PURGED_EXECUTION_HEAD_PLATT_AND_CLASS_MEAN_CALIBRATION_V2');
+    'RADARX_HURDLE_V2_PURGED_EXECUTION_HEAD_PLATT_AND_CLASS_MEAN_CALIBRATION_V3_SUPPORT_50_100');
   assert.equal(artifact.model_version,
-    'HURDLE_V2_FEATURE_CONDITIONAL_MEANS_V5_PURGED_CLASS_MEAN_AND_PLATT_CALIBRATION_EXECUTION_POLICY');
+    'HURDLE_V2_FEATURE_CONDITIONAL_MEANS_V6_PURGED_CLASS_MEAN_PLATT_SUPPORT_50_100_EXECUTION_POLICY');
   assert.equal(artifact.artifact_schema_version,2);
   for(const key of ['contextual','pooled']){
     const calibration=artifact.training_provenance.hurdle_return_head
@@ -419,6 +419,35 @@ test('05. Hurdle objective and calibration contract are explicit', () => {
   assert.equal(artifact.pooled_head_parameters.probability_calibration.fitted,true);
   assert.ok(artifact.calibration_id);
 });
+test('05f. artifact verifier rejects the historical thin 8-positive/278-negative calibration',()=>{
+  const invalid=structuredClone(artifact);
+  const head=invalid.contextual_head_parameters;
+  head.probability_calibration.samples=286;
+  head.probability_calibration.calibration_rows=286;
+  head.probability_calibration.positive_rows=8;
+  head.probability_calibration.negative_rows=278;
+  head.probability_calibration.calibration_positive_rows=8;
+  head.probability_calibration.calibration_non_positive_rows=278;
+  head.positive_conditional_mean_model.conditional_mean_calibration.samples=8;
+  head.positive_conditional_mean_model.conditional_mean_calibration.calibration_rows=286;
+  head.positive_conditional_mean_model.conditional_mean_calibration.calibration_positive_rows=8;
+  head.positive_conditional_mean_model.conditional_mean_calibration.calibration_non_positive_rows=278;
+  const result=verifyHurdleV2Artifact(resealArtifact(invalid));
+  assert.equal(result.valid,false);
+  assert.match(result.reason,/HURDLE_V2_HEAD_INVALID:contextual|HURDLE_V2_CONDITIONAL_MEAN_CALIBRATION_INVALID/);
+});
+
+test('05g. artifact verifier rejects insufficient training-class support even when calibration support is sound',()=>{
+  const invalid=structuredClone(artifact);
+  const head=invalid.contextual_head_parameters;
+  head.probability_calibration.training_positive_rows=49;
+  head.positive_conditional_mean_model.conditional_mean_calibration.training_positive_rows=49;
+  head.non_positive_conditional_mean_model.conditional_mean_calibration.training_positive_rows=49;
+  const result=verifyHurdleV2Artifact(resealArtifact(invalid));
+  assert.equal(result.valid,false);
+  assert.match(result.reason,/HURDLE_V2_HEAD_INVALID:contextual|HURDLE_V2_CONDITIONAL_MEAN_CALIBRATION_INVALID/);
+});
+
 test('05b. artifact verifier rejects a head without the purged probability calibrator',()=>{
   const invalid=JSON.parse(JSON.stringify(artifact));
   delete invalid.contextual_head_parameters.probability_calibration;
