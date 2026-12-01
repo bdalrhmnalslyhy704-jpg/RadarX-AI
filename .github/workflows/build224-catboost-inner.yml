@@ -4,6 +4,7 @@ on:
     branches:
       - experiment/build224-catboost-logistic-parity-20261129
       - experiment/build224-catboost-profitability-topk-v2-20261201
+      - experiment/build224-catboost-dual-metric-checkpoint-20261201
     paths:
       - 'research/catboost/**'
       - 'research/requirements-catboost.txt'
