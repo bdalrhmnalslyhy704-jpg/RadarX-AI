@@ -134,8 +134,16 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
       tuningGrid.every(item=>finite(item?.learning_rate)&&item.learning_rate>0&&item.learning_rate<=0.25);
     const foldCount=tuning?.fold_count;
     const isThreeFoldV6=tuning?.schema==='RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6';
+    const isCurrentLogisticAnchoredV4=isThreeFoldV6&&tuning?.method===
+      'THREE_FOLD_NESTED_LOGISTIC_ANCHORED_MAX_MIN_DUAL_METRIC_SELECTION_V4'&&
+      tuning?.epoch_checkpoint_selection_policy===
+        'STRICT_BOTH_METRIC_IMPROVEMENT_VS_LOGISTIC_ANCHOR_MAX_MIN_MARGIN_V1';
     const isCurrentParetoV3=isThreeFoldV6&&tuning?.method===
       'THREE_FOLD_NESTED_PARETO_CHECKPOINT_REQUIRED_LOGISTIC_ANCHORED_VALIDATION_V3';
+    const isCurrentDualMetricCheckpointPolicy=isCurrentLogisticAnchoredV4||(
+      isCurrentParetoV3&&tuning?.epoch_checkpoint_selection_policy===
+        'PARETO_NON_REGRESSION_PAIRWISE_ACCURACY_AND_LOG_LOSS_V1'
+    );
     const isLegacyTwoFoldV5=tuning?.schema==='RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V5';
     const validTemporalBlockCounts=[1,2,3,4,6,8,12,24];
     const temporalBlockCount=trainingConfig?.temporal_block_count;
@@ -235,7 +243,7 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
         const foldResultsValid=foldResults.every((result,index)=>{
           const fold=tuningFolds[index];
           return result?.fold_index===fold.fold_index&&Number.isInteger(result?.best_epoch)&&result.best_epoch>=1&&
-            (!isCurrentParetoV3||typeof result?.epoch_checkpoint_selected==='boolean')&&
+            (!isCurrentDualMetricCheckpointPolicy||typeof result?.epoch_checkpoint_selected==='boolean')&&
             finite(result?.best_validation_pairwise_accuracy_pct)&&result.best_validation_pairwise_accuracy_pct>=0&&
             result.best_validation_pairwise_accuracy_pct<=100&&finite(result?.logistic_validation_pairwise_accuracy_pct)&&
             result.logistic_validation_pairwise_accuracy_pct===fold.logistic_validation_pairwise_accuracy_pct&&
@@ -263,7 +271,7 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
         const checkpointSelectedCount=foldResults.filter(result=>
           result.epoch_checkpoint_selected===true).length;
         const allEpochCheckpointsSelected=checkpointSelectedCount===foldCount;
-        if(isCurrentParetoV3&&(
+        if(isCurrentDualMetricCheckpointPolicy&&(
           item.epoch_checkpoint_selected_count!==checkpointSelectedCount||
           item.all_epoch_checkpoints_selected!==allEpochCheckpointsSelected
         ))return false;
@@ -323,7 +331,7 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
         (!isThreeFoldV6||item?.minimum_fold_pairwise_log_loss_improvement===tuning?.selected_minimum_fold_pairwise_log_loss_improvement)&&
         item?.best_validation_pairwise_log_loss_improvement===tuning?.selected_validation_pairwise_log_loss_improvement):null;
     const robustTuningCandidates=isThreeFoldV6&&candidateGridValid?[...tuningGrid].filter(item=>
-      (!isCurrentParetoV3||item.all_epoch_checkpoints_selected===true&&
+      (!isCurrentDualMetricCheckpointPolicy||item.all_epoch_checkpoints_selected===true&&
         item.epoch_checkpoint_selected_count===foldCount)&&
       item.minimum_fold_pairwise_accuracy_improvement_pct>0&&
       item.minimum_fold_pairwise_log_loss_improvement>0
@@ -353,6 +361,9 @@ export function verifyOrderedTemporalRankerArtifact(artifact){
         :'MIN_FOLD_LOGISTIC_ACCURACY_MARGIN_THEN_PAIR_WEIGHTED_MARGIN_AND_LOG_LOSS_NESTED_PURGED_EXPANDING_WINDOW_V5')||
       !(isThreeFoldV6
         ?(
+          tuning?.method==='THREE_FOLD_NESTED_LOGISTIC_ANCHORED_MAX_MIN_DUAL_METRIC_SELECTION_V4'&&
+          tuning?.epoch_checkpoint_selection_policy===
+            'STRICT_BOTH_METRIC_IMPROVEMENT_VS_LOGISTIC_ANCHOR_MAX_MIN_MARGIN_V1'||
           tuning?.method==='THREE_FOLD_NESTED_PARETO_CHECKPOINT_REQUIRED_LOGISTIC_ANCHORED_VALIDATION_V3'&&
           tuning?.epoch_checkpoint_selection_policy===
             'PARETO_NON_REGRESSION_PAIRWISE_ACCURACY_AND_LOG_LOSS_V1'||
