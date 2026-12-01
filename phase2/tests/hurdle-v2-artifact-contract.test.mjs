@@ -419,6 +419,7 @@ test('05. Hurdle objective and calibration contract are explicit', () => {
   assert.equal(artifact.pooled_head_parameters.probability_calibration.fitted,true);
   assert.ok(artifact.calibration_id);
 });
+// [RUN-HURDLE-INNER-ONLY] persist and verify the calibration floor in the manifest.
 test('05h. artifact manifest and training provenance pin the complete Hurdle support floor',()=>{
   assert.deepEqual(artifact.calibration_support_contract,{
     schema:'RADARX_HURDLE_CALIBRATION_SUPPORT_FLOOR_V1',
@@ -436,6 +437,8 @@ test('05h. artifact manifest and training provenance pin the complete Hurdle sup
     minimum_probability_calibration_samples:100,
     validation_or_holdout_used:false
   });
+  assert.deepEqual(artifact.artifact_manifest.calibration_support_contract,
+    artifact.calibration_support_contract);
   const invalid=structuredClone(artifact);
   invalid.calibration_support_contract.minimum_calibration_positive_rows=8;
   const result=verifyHurdleV2Artifact(resealArtifact(invalid));
