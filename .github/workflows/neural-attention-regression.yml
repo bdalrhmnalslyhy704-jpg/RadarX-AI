@@ -15,6 +15,7 @@ on:
       - research/build224-logistic-warmstart-ranking-20261127
       - research/build224-logistic-residual-ranker-v2-20261127
       - research/build224-ranker-training-coverage-8192-20261128
+      - research/build224-prospective-full-universe-20261201
     paths:
       - 'phase2/core/temporal-neural-brain.mjs'
       - 'phase2/core/temporal-lstm-hybrid.mjs'
