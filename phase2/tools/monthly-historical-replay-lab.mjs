@@ -8,7 +8,8 @@ import {RestClient} from '../market/binance-rest.mjs';
 import {classifyBtcMarketRegime} from '../core/historical-replay-matrix.mjs';
 import {buildShadowCandidateMetrics} from '../core/historical-shadow-candidate-metrics.mjs';
 import {
-  buildHistoricalLearningDataset,evaluateHistoricalLearningMetrics,splitHistoricalLearningRows
+  buildHistoricalLearningDataset,summarizeHistoricalLearningDatasetRows,
+  evaluateHistoricalLearningMetrics,splitHistoricalLearningRows
 } from '../core/historical-learning-lab.mjs';
 
 const HOUR=60*60*1000,DAY=24*HOUR,MINUTE=60*1000;
@@ -143,7 +144,7 @@ async function main(){
     return result;
   }
 
-  const records=[],reports=[],expectedCaseIds=[];
+  const records=[],learningRows=[],expectedCaseIds=[];
   let processed=0,coverageComplete=0,replayFailures=0,positiveAnchors=0,positiveAnchorsWithCandidate=0,positiveAnchorsWithStrictCandidate=0,positiveAnchorsAccepted=0;
   for(let index=0;index<allCases.length;index++){
     const row=allCases[index]??{};
@@ -268,7 +269,8 @@ async function main(){
       }
     }
     await writeFile(replayPath,JSON.stringify(report,null,2)+'\n',{encoding:'utf8'});
-    reports.push(report);
+    const caseDataset=buildHistoricalLearningDataset([report],{moderateMovePct:5,strongMovePct:15});
+    learningRows.push(...caseDataset.rows);
     if(eventPositive)positiveAnchors++;
     if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.candidate_detected_before_anchor)positiveAnchorsWithCandidate++;
     if(eventPositive&&baseRecord.status==='COMPLETE'&&baseRecord.candidate_shadow.strict_candidate_detected_before_anchor)positiveAnchorsWithStrictCandidate++;
@@ -277,10 +279,9 @@ async function main(){
       ' '+baseRecord.status+' steps='+(report.results?.[0]?.summary?.replay_steps??0)+'\n');
   }
 
-  const metadata=Object.fromEntries(reports.map(report=>[report.id,{window_id:report.id,market_regime:report.market_regime}]));
-  const dataset=buildHistoricalLearningDataset(reports,{
-    moderateMovePct:5,strongMovePct:15,reportMetadata:metadata
-  });
+  // Keep only compact classified decision rows. Full replay reports are written to disk
+  // above and released per case; retaining all 1,440-step reports caused multi-GB heap growth.
+  const dataset=summarizeHistoricalLearningDatasetRows(learningRows,{moderateMovePct:5,strongMovePct:15});
   const metrics=evaluateHistoricalLearningMetrics(dataset,{moderateMovePct:5,strongMovePct:15});
   const split=splitHistoricalLearningRows(dataset.rows,{
     trainFraction:0.6,validationFraction:0.2,embargoMs:outcomeHorizonHours*HOUR
