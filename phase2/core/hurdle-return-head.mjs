@@ -437,7 +437,7 @@ export function fitHurdleReturnHead(featureRows, netReturns, {
   learningRate = 0.02,
   epochs = 200,
   l2 = 0.05,
-  minimumClassRows = 10
+  minimumClassRows = 50
 } = {}) {
   if (!Array.isArray(featureRows) || !Array.isArray(netReturns) ||
       featureRows.length !== netReturns.length || featureRows.length < 20 ||
