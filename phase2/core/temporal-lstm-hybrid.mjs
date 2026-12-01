@@ -1653,6 +1653,33 @@ export function isTcnLstmDualMetricCheckpointBetter(candidate,incumbent,epsilon=
     candidate.pairwise_log_loss<incumbent.pairwise_log_loss-epsilon;
   return accuracyNotWorse&&lossNotWorse&&strictImprovement;
 }
+
+/**
+ * Score an epoch checkpoint against the fixed fold-local Logistic anchor.
+ * A checkpoint is eligible only when BOTH ranking accuracy and pairwise
+ * log-loss strictly improve over that same anchor. Among eligible epochs,
+ * select the largest minimum normalized margin; do not compare one epoch's
+ * accuracy directly with another epoch's loss/accuracy trade-off.
+ *
+ * Scales match the ranker grid's predeclared margin ordering: 1 accuracy
+ * percentage point and 0.01 pairwise log-loss. Null means one or both strict
+ * Logistic margins failed. This is selection-only; the three outer fold gates
+ * remain unchanged and strict.
+ */
+export function tcnLstmLogisticAnchoredCheckpointMarginScore(candidate,baseline,epsilon=1e-9){
+  const valid=metric=>metric&&
+    finite(metric.pairwise_accuracy_pct)&&
+    metric.pairwise_accuracy_pct>=0&&metric.pairwise_accuracy_pct<=100&&
+    finite(metric.pairwise_log_loss)&&metric.pairwise_log_loss>=0;
+  if(!valid(candidate)||!valid(baseline)||!finite(epsilon)||epsilon<0||epsilon>1e-3)
+    throw new TypeError('TCN_LSTM_LOGISTIC_ANCHORED_CHECKPOINT_ARGUMENTS_INVALID');
+  const accuracyImprovement=Number(candidate.pairwise_accuracy_pct)-
+    Number(baseline.pairwise_accuracy_pct);
+  const logLossImprovement=Number(baseline.pairwise_log_loss)-
+    Number(candidate.pairwise_log_loss);
+  if(accuracyImprovement<=epsilon||logLossImprovement<=epsilon)return null;
+  return Math.min(accuracyImprovement,logLossImprovement/0.01);
+}
 export function tcnLstmPairwiseReturnRankingLoss(highProbability,lowProbability) {
   if(!finite(highProbability)||!finite(lowProbability)||highProbability<0||
     highProbability>1||lowProbability<0||lowProbability>1)
@@ -3243,8 +3270,11 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
       initialLogisticModel.standardizer.scales.some(value=>!finite(value)||value<=0)||
       initialLogisticModel?.standardizer?.fit_partition!=='CURRENT_TRAINING_FOLD_ONLY'
     )||
-    !['VALIDATION_CHECKPOINT','FIXED_EPOCHS'].includes(epochSelectionMode)||
-    epochSelectionMode==='FIXED_EPOCHS'&&validationRows!==null)
+    !['VALIDATION_CHECKPOINT','FIXED_EPOCHS','LOGISTIC_ANCHORED_DUAL_METRIC'].includes(epochSelectionMode)||
+    epochSelectionMode==='FIXED_EPOCHS'&&validationRows!==null||
+    epochSelectionMode==='LOGISTIC_ANCHORED_DUAL_METRIC'&&(
+      initialLogisticModel===null||validationRows===null||!Array.isArray(validationPairs)
+    ))
     throw new TypeError('TCN_LSTM_ORDERED_RANKING_HEAD_CONFIGURATION_INVALID');
   const rawVectors=rows.map(row=>buildTcnLstmFlattenedFeatures(row.sequence));
   const featureCount=TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT;
@@ -3395,6 +3425,7 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
   let bestLoss=initialValidationMetrics.pairwise_log_loss;
   let bestAccuracy=initialValidationMetrics.pairwise_accuracy_pct;
   let bestWeights=[...initialWeights],wait=0,completed=0,bestEpoch=0;
+  let bestLogisticAnchoredCheckpointMargin=-Infinity;
   let validationCheckpointSelected=false;
   const firstMoment=Array(parameterCount).fill(0),secondMoment=Array(parameterCount).fill(0);
   const beta1=0.9,beta2=0.999,epsilon=1e-8;
@@ -3442,6 +3473,22 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
       bestAccuracy=trainingMetrics.pairwise_accuracy_pct;
       bestLoss=trainingMetrics.pairwise_log_loss;
       bestWeights=[...initialWeights];bestEpoch=epoch;wait=0;
+    }else if(epochSelectionMode==='LOGISTIC_ANCHORED_DUAL_METRIC'){
+      // Every epoch is compared with the SAME initial fold-local Logistic
+      // validation score. This permits a better balanced checkpoint to replace
+      // an earlier Pareto point while preserving strict improvement on BOTH
+      // metrics over Logistic. No validation/outer/holdout labels are added.
+      const marginScore=tcnLstmLogisticAnchoredCheckpointMarginScore(
+        validationMetrics,initialValidationMetrics
+      );
+      if(marginScore!==null&&
+        marginScore>bestLogisticAnchoredCheckpointMargin+1e-9){
+        bestLogisticAnchoredCheckpointMargin=marginScore;
+        bestAccuracy=validationMetrics.pairwise_accuracy_pct;
+        bestLoss=validationMetrics.pairwise_log_loss;
+        bestWeights=[...initialWeights];wait=0;bestEpoch=epoch;
+        validationCheckpointSelected=true;
+      }else wait++;
     }else{
       const currentAccuracy=validationMetrics.pairwise_accuracy_pct;
       const currentLoss=validationMetrics.pairwise_log_loss;
@@ -3455,7 +3502,11 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
         validationCheckpointSelected=true;
       }else wait++;
     }
-    if(epochSelectionMode!=='FIXED_EPOCHS'&&wait>=patience)break;
+    // Do not stop before a first Logistic-superior checkpoint can appear;
+    // once one exists, ordinary patience applies to the anchored margin score.
+    if(epochSelectionMode==='LOGISTIC_ANCHORED_DUAL_METRIC'){
+      if(validationCheckpointSelected&&wait>=patience)break;
+    }else if(epochSelectionMode!=='FIXED_EPOCHS'&&wait>=patience)break;
   }
   const expandedWeights=Array(featureCount);
   for(let step=0;step<steps;step++){
@@ -3520,12 +3571,16 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
     epoch_selection_mode:epochSelectionMode,
     epoch_checkpoint_selection_policy:epochSelectionMode==='FIXED_EPOCHS'
       ?'FIXED_EPOCH_COUNT_NO_CHECKPOINT_SELECTION'
-      :'PARETO_NON_REGRESSION_PAIRWISE_ACCURACY_AND_LOG_LOSS_V1',
+      :epochSelectionMode==='LOGISTIC_ANCHORED_DUAL_METRIC'
+        ?'STRICT_BOTH_METRIC_IMPROVEMENT_VS_LOGISTIC_ANCHOR_MAX_MIN_MARGIN_V1'
+        :'PARETO_NON_REGRESSION_PAIRWISE_ACCURACY_AND_LOG_LOSS_V1',
     selection_metric:epochSelectionMode==='FIXED_EPOCHS'
       ?'FIXED_EPOCH_COUNT_NO_VALIDATION_CHECKPOINT'
-      :validationPairs
-        ?'NESTED_PURGED_EPOCH_VALIDATION_PARETO_DUAL_METRIC_NON_REGRESSION'
-        :'TRAINING_PAIRWISE_PARETO_DUAL_METRIC_NON_REGRESSION',
+      :epochSelectionMode==='LOGISTIC_ANCHORED_DUAL_METRIC'
+        ?'NESTED_PURGED_MAX_MIN_STRICT_DUAL_MARGIN_VS_FOLD_LOGISTIC_ANCHOR'
+        :validationPairs
+          ?'NESTED_PURGED_EPOCH_VALIDATION_PARETO_DUAL_METRIC_NON_REGRESSION'
+          :'TRAINING_PAIRWISE_PARETO_DUAL_METRIC_NON_REGRESSION',
     initial_pairwise_log_loss:Number(initialTrainingMetrics.pairwise_log_loss.toFixed(8)),
     initial_pairwise_accuracy_pct:Number(initialTrainingMetrics.pairwise_accuracy_pct.toFixed(4)),
     initial_validation_pairwise_log_loss:validationPairs===null?null:
@@ -3827,7 +3882,8 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
             validationRows:fold.epochValidationRows,
             validationPairs:fold.epochValidationPairSupport.pairs,
             temporalBlockCount,
-            initialLogisticModel:fold.epochLogisticBaseline
+            initialLogisticModel:fold.epochLogisticBaseline,
+            epochSelectionMode:'LOGISTIC_ANCHORED_DUAL_METRIC'
           }
         );
         const tuningModel={
@@ -4046,10 +4102,10 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
   const internalPurgeGapMs=Math.min(...foldMetadata.map(item=>item.purge_gap_ms));
   training.internal_training_validation={
     schema:'RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6',
-    method:'THREE_FOLD_NESTED_PARETO_CHECKPOINT_REQUIRED_LOGISTIC_ANCHORED_VALIDATION_V3',
+    method:'THREE_FOLD_NESTED_LOGISTIC_ANCHORED_MAX_MIN_DUAL_METRIC_SELECTION_V4',
     epoch_checkpoint_selection_policy:
-      'PARETO_NON_REGRESSION_PAIRWISE_ACCURACY_AND_LOG_LOSS_V1',
-    epoch_selection_policy:'NESTED_PURGED_EPOCH_WINDOW_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS',
+      'STRICT_BOTH_METRIC_IMPROVEMENT_VS_LOGISTIC_ANCHOR_MAX_MIN_MARGIN_V1',
+    epoch_selection_policy:'NESTED_PURGED_LOGISTIC_ANCHORED_MAX_MIN_MARGIN_THEN_FIXED_EPOCH_REFIT_ON_FULL_OUTER_FOLD_TRAINING_ROWS',
     logistic_baseline_config:{
       schema:'RADARX_FOLD_LOCAL_RAW_TEMPORAL_LOGISTIC_RANKING_REFERENCE_V1',
       ranker_initialization_method:
@@ -5042,6 +5098,10 @@ export function hasFoldStableOrderedRankerQualification(rankHead, rankingReprese
   const tuning = rankHead?.internal_training_validation;
   const isThreeFoldV6=tuning?.schema===
     'RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6';
+  const currentLogisticAnchoredPolicy=tuning?.method===
+    'THREE_FOLD_NESTED_LOGISTIC_ANCHORED_MAX_MIN_DUAL_METRIC_SELECTION_V4'&&
+    tuning?.epoch_checkpoint_selection_policy===
+      'STRICT_BOTH_METRIC_IMPROVEMENT_VS_LOGISTIC_ANCHOR_MAX_MIN_MARGIN_V1';
   const currentParetoPolicy=tuning?.method===
     'THREE_FOLD_NESTED_PARETO_CHECKPOINT_REQUIRED_LOGISTIC_ANCHORED_VALIDATION_V3'&&
     tuning?.epoch_checkpoint_selection_policy===
@@ -5053,7 +5113,7 @@ export function hasFoldStableOrderedRankerQualification(rankHead, rankingReprese
   const legacyAccuracyFirstPolicy=tuning?.method===
     'THREE_FOLD_NESTED_EARLY_STOPPING_LOGISTIC_ANCHORED_DUAL_METRIC_VALIDATION_V1'&&
     tuning?.epoch_checkpoint_selection_policy===undefined;
-  if (!isThreeFoldV6 || !(currentParetoPolicy||previousParetoPolicy||legacyAccuracyFirstPolicy) ||
+  if (!isThreeFoldV6 || !(currentLogisticAnchoredPolicy||currentParetoPolicy||previousParetoPolicy||legacyAccuracyFirstPolicy) ||
       tuning.fold_count !== 3 ||
       tuning.selected_candidate_qualified !== true ||
       tuning.fold_stable_dual_metric_superiority !== true ||
@@ -5072,7 +5132,7 @@ export function hasFoldStableOrderedRankerQualification(rankHead, rankingReprese
   if (!Array.isArray(selected?.fold_results) || selected.fold_results.length !== 3) {
     return false;
   }
-  if(currentParetoPolicy&&(
+  if((currentLogisticAnchoredPolicy||currentParetoPolicy)&&(
     selected.all_epoch_checkpoints_selected!==true||
     selected.epoch_checkpoint_selected_count!==3||
     selected.fold_results.some(fold=>fold?.epoch_checkpoint_selected!==true)
