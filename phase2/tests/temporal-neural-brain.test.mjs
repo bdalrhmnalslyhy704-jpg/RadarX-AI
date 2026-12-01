@@ -65,7 +65,10 @@ test('TCN baseline gates require a strict 0.003 Brier improvement',()=>{
     'missing metrics must fail closed');
 });
 
-function pairedPnlFixture({days=20,perDay=5,modelProbability=0.9,logisticProbability=0.1}={}){
+function pairedPnlFixture({
+  days=20,perDay=5,modelProbability=0.9,logisticProbability=0.1,
+  grossReturnForDay=day=>0.7+(day%5)*0.1
+}={}){
   const baseUtcDay=Math.floor(BASE_TIME/86_400_000);
   return Array.from({length:days*perDay},(_,index)=>{
     const day=Math.floor(index/perDay);
@@ -75,7 +78,7 @@ function pairedPnlFixture({days=20,perDay=5,modelProbability=0.9,logisticProbabi
       id:'PAIRED-PNL-'+day+'-'+slot,
       symbol:'PAIR'+String(index).padStart(4,'0')+'USDT',
       at,exit_at:at+FOUR_HOURS,
-      gross_return_pct:0.7+(day%5)*0.1,
+      gross_return_pct:grossReturnForDay(day),
       model_probability:modelProbability,
       logistic_probability:logisticProbability
     };
@@ -102,6 +105,25 @@ test('paired PnL bootstrap beats Logistic only with a deterministic positive day
   assert.ok(first.bootstrap_ci_95_lower_pct>0);
   assert.ok(first.one_sided_p_value<=0.05);
   assert.equal(first.resampling_unit,'UTC_DAY_CLUSTER');
+});
+
+test('paired PnL bootstrap rejects positive aggregate PnL without statistically significant day-level superiority',()=>{
+  const observations=pairedPnlFixture({
+    grossReturnForDay:day=>day<18?0.6:-1.0
+  });
+  const result=evaluatePairedPnlBootstrap(observations,'positive-net-but-uncertain');
+  assert.equal(result.paired_sample_count,100);
+  assert.equal(result.independent_utc_day_blocks,20);
+  assert.equal(result.model_trade_count,100);
+  assert.ok(result.model_total_net_return_pct>0,
+    'the test case must have positive net PnL after the fixed round-trip cost');
+  assert.ok(result.model_total_net_return_pct>result.logistic_total_net_return_pct,
+    'the test case must beat the zero-trade Logistic baseline in aggregate PnL');
+  assert.ok(result.bootstrap_ci_95_lower_pct<=0,
+    'high day-to-day variance must leave zero inside the confidence interval');
+  assert.ok(result.one_sided_p_value>0.05);
+  assert.equal(result.passed,false);
+  assert.equal(result.reason,'PAIRED_BOOTSTRAP_95_PERCENT_CI_INCLUDES_ZERO');
 });
 
 test('paired PnL bootstrap rejects a holdout without 20 independent UTC-day blocks',()=>{
