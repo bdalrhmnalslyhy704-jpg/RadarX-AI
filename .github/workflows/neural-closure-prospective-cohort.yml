@@ -153,7 +153,8 @@ jobs:
              captureAudit?.rejected_symbol_count!==0||
              JSON.stringify(selectedSymbols)!==JSON.stringify(includedSymbols)||
              symbolResults.length!==cohort.universe?.eligible_candidate_count||
-             symbolResults.some(item=>item.status!=='INCLUDED'))
+             symbolResults.some(item=>item.status!=='INCLUDED'||
+               Number(item.rejected_events)!==0))
             failures.push('PROSPECTIVE_CANDIDATE_CAPTURE_INCOMPLETE');
           try{
             const rowCoverageAudit=verifyProspectiveCohortRowCoverage({
@@ -201,7 +202,9 @@ jobs:
              cohort.policy?.candidate_universe_max_symbols!==
                cohort.universe?.maximum_symbols||
              cohort.policy?.current_24h_ticker_used_for_eligibility!==false||
-             cohort.policy?.current_24h_ticker_used_for_ordering!==false)
+             cohort.policy?.current_24h_ticker_used_for_ordering!==false||
+             cohort.policy?.history_start_handling!==
+               'ALLOW_VERIFIED_LEADING_HISTORY_GAPS_ONLY_AND_ACCOUNT_PRELISTING_EVENTS')
             failures.push('MARKET_DATA_POLICY_METADATA_MISMATCH');
           if(cohort.policy?.paper_trading!==true||
              cohort.policy?.real_order_execution!==false||
