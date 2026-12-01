@@ -258,6 +258,10 @@ test('failed outer validation leaves both TCN and tree holdouts sealed',()=>{
   assert.equal(tree.holdout_logistic.evaluated,false);
   assert.equal(tree.holdout_logistic.sample_count,0);
   assert.equal(tree.holdout_logistic.partition_sample_count,tree.holdout_samples);
+  assert.equal(profile.temporal_boosted_tree.holdout_comparison.sample_count,0);
+  assert.equal(profile.temporal_boosted_tree.holdout_comparison.partition_sample_count,
+    tree.holdout_samples,
+    'tree holdout partition size must remain visible without scoring any holdout row');
 });
 
 test('temporal boosted trees compete on the same first-passage target with regime-local purged blocks',()=>{
