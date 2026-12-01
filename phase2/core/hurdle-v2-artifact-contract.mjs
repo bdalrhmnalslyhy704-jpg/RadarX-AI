@@ -1036,6 +1036,23 @@ export function verifyHurdleV2Artifact(artifact) {
       return fail('COST_PROVENANCE_MISMATCH');
     if (artifact.objective_id !== HURDLE_V2_OBJECTIVE ||
         artifact.calibration_id !== HURDLE_V2_CALIBRATION_ID) return fail('OBJECTIVE_OR_CALIBRATION_MISSING');
+    const calibrationSupport=artifact.calibration_support_contract;
+    const provenanceSupport=artifact.training_provenance?.hurdle_return_head
+      ?.calibration_support_contract;
+    const supportContractValid=
+      calibrationSupport?.schema==='RADARX_HURDLE_CALIBRATION_SUPPORT_FLOOR_V1'&&
+      calibrationSupport.minimum_training_positive_rows===HURDLE_V2_MIN_TRAINING_CLASS_ROWS&&
+      calibrationSupport.minimum_training_non_positive_rows===HURDLE_V2_MIN_TRAINING_CLASS_ROWS&&
+      calibrationSupport.minimum_calibration_positive_rows===HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS&&
+      calibrationSupport.minimum_calibration_non_positive_rows===HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS&&
+      calibrationSupport.minimum_probability_calibration_samples===HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES&&
+      calibrationSupport.same_later_purged_calibration_block_for_probability_and_both_conditional_means===true&&
+      calibrationSupport.validation_or_holdout_used===false&&
+      provenanceSupport?.minimum_training_class_rows===HURDLE_V2_MIN_TRAINING_CLASS_ROWS&&
+      provenanceSupport?.minimum_calibration_class_rows===HURDLE_V2_MIN_CALIBRATION_CLASS_ROWS&&
+      provenanceSupport?.minimum_probability_calibration_samples===HURDLE_V2_MIN_PROBABILITY_CALIBRATION_SAMPLES&&
+      provenanceSupport?.validation_or_holdout_used===false;
+    if(!supportContractValid)return fail('CALIBRATION_SUPPORT_CONTRACT_INVALID');
     for (const [name,value] of [
       ['contextual',artifact.risk_parameters?.contextual?.ranking_score_adjustment_weight],
       ['pooled',artifact.risk_parameters?.pooled?.ranking_score_adjustment_weight]
