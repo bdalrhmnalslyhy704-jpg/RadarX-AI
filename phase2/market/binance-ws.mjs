@@ -1,7 +1,7 @@
 import WebSocket from 'ws';
 import {randomUUID} from 'node:crypto';
 import {normalizeEpochMs} from '../core/data-quality.mjs';
-import {isBinanceRegionRestricted,getBinanceRegionRestriction,subscribeToBinanceRegionRestriction} from './binance-rest.mjs';
+import {isBinanceRegionRestricted,getBinanceRegionRestriction,subscribeToBinanceRegionRestriction,reportBinanceRegionRestriction} from './binance-rest.mjs';
 
 const toCandle = payload => {
   const k=payload?.k;
@@ -116,8 +116,12 @@ export class BinanceStreamClient {
     socket.on('ping',guard(()=>{try{socket.pong?.();}catch{}}));
     socket.on('unexpected-response',guard((request,response)=>{
       const status=Number(response?.statusCode);
-      this.lastConnectionFailure=Number.isFinite(status)?'WS_HTTP_'+status:'WS_UNEXPECTED_RESPONSE';
       try{response?.resume?.();}catch{}
+      if(status===451){
+        reportBinanceRegionRestriction('BINANCE_REGION_RESTRICTED:WS_HTTP_451');
+        return;
+      }
+      this.lastConnectionFailure=Number.isFinite(status)?'WS_HTTP_'+status:'WS_UNEXPECTED_RESPONSE';
       try{socket.terminate?.();}catch{try{socket.close();}catch{}}
     }));
     socket.on('error',guard(e=>this.onState(this.state,'WS_ERROR:'+String(e?.message??e))));
