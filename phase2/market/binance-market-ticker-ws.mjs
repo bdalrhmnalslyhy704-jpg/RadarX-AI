@@ -1,5 +1,6 @@
 import WebSocket from 'ws';
 import {randomUUID} from 'node:crypto';
+import {isBinanceRegionRestricted,registerBinanceRegionRestriction} from './binance-rest.mjs';
 
 const normalizeTicker = x => {
   if (!x || typeof x !== 'object') return null;
@@ -83,6 +84,7 @@ export class BinanceAllMarketTickerClient {
       last_message_at: this.lastMessageAt,
       last_connected_at: this.lastConnectedAt,
       reconnect_attempts: this.reconnectCount,
+      region_restricted:this.state==='REGION_RESTRICTED',
       messages_received: this.messageCount,
       tickers_received: this.tickerCount,
       last_disconnect_reason: this.lastDisconnectReason,
@@ -95,6 +97,11 @@ export class BinanceAllMarketTickerClient {
 
   start() {
     if (this.running) return;
+    if(isBinanceRegionRestricted()){
+      this.running=false;this.state='REGION_RESTRICTED';
+      this.lastDisconnectReason='BINANCE_REGION_RESTRICTED';
+      this.onState(this.state,this.lastDisconnectReason);return;
+    }
     this.running = true;
     this.attempt = 0;
     this.connect();
@@ -130,6 +137,11 @@ export class BinanceAllMarketTickerClient {
 
   scheduleReconnect(reason) {
     if (!this.running) return;
+    if(isBinanceRegionRestricted()){
+      this.running=false;this.state='REGION_RESTRICTED';
+      this.lastDisconnectReason='BINANCE_REGION_RESTRICTED';
+      this.onState(this.state,this.lastDisconnectReason);return;
+    }
     this.state = 'BACKING_OFF';
     this.onState(this.state, reason);
     const exp = Math.min(this.maxBackoffMs, this.initialBackoffMs * (2 ** this.attempt));
@@ -145,6 +157,11 @@ export class BinanceAllMarketTickerClient {
 
   connect() {
     if (!this.running) return;
+    if(isBinanceRegionRestricted()){
+      this.running=false;this.state='REGION_RESTRICTED';
+      this.lastDisconnectReason='BINANCE_REGION_RESTRICTED';
+      this.onState(this.state,this.lastDisconnectReason);return;
+    }
     this.state = 'CONNECTING';
     this.onState(this.state);
     const id = randomUUID();
@@ -177,6 +194,13 @@ export class BinanceAllMarketTickerClient {
     }));
 
     socket.on('message', guard(raw => {
+      if(isBinanceRegionRestricted()){
+        this.running=false;this.state='REGION_RESTRICTED';
+        this.lastDisconnectReason='BINANCE_REGION_RESTRICTED';
+        this.onState(this.state,this.lastDisconnectReason);
+        try{socket.close();}catch{}
+        return;
+      }
       this.messageCount++;
       this.lastMessageAt = Date.now();
       this.state = 'LIVE';
@@ -206,9 +230,19 @@ export class BinanceAllMarketTickerClient {
     socket.on('ping', guard(() => { try { socket.pong?.(); } catch {} }));
     socket.on('unexpected-response', guard((request, response) => {
       const status = Number(response?.statusCode);
-      const reason = Number.isFinite(status) && status > 0 ? 'WS_HTTP_' + status : 'WS_UNEXPECTED_RESPONSE';
-      this.lastConnectionFailure = reason;
-      this.onState(this.state, reason);
+      if(status===451){
+        let host=null;try{host=new URL(this.url()).hostname;}catch{}
+        registerBinanceRegionRestriction({host,path:'SPOT_TICKER_WEBSOCKET',reason:'HTTP_451'});
+        const reason='BINANCE_REGION_RESTRICTED:WS_HTTP_451';
+        this.lastConnectionFailure=reason;
+        this.lastDisconnectReason=reason;
+        this.running=false;this.state='REGION_RESTRICTED';
+        this.onState(this.state,reason);
+      }else{
+        const reason = Number.isFinite(status) && status > 0 ? 'WS_HTTP_' + status : 'WS_UNEXPECTED_RESPONSE';
+        this.lastConnectionFailure = reason;
+        this.onState(this.state, reason);
+      }
       try { response?.resume?.(); } catch {}
       try { socket.terminate?.(); } catch { try { socket.close(); } catch {} }
     }));
