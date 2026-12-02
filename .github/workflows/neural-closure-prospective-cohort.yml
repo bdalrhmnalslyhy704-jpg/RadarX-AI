@@ -8,6 +8,11 @@ on:
         required: true
         default: "500"
         type: string
+      research_source_sha:
+        description: "Exact 40-character commit SHA containing the locked cohort collector and model contracts"
+        required: true
+        default: "8dc19911e9b0cbd426c34cd573d7359ce0ff6d62"
+        type: string
 
 permissions:
   contents: read
@@ -30,10 +35,39 @@ jobs:
       PROSPECTIVE_START_AT: "2026-11-18T00:14:59.999Z"
       EXPECTED_LEGACY_DATASET_SHA256: f9923205db04e0356b0df078c138b8862987b42bbf81b7e329d29179392f8a77
     steps:
-      - name: Checkout exact workflow SHA
+      - name: Checkout pinned research source SHA
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.research_source_sha }}
+          fetch-depth: 1
+
+      - name: Verify pinned research source and collector files
+        shell: bash
+        env:
+          RESEARCH_SOURCE_SHA: ${{ inputs.research_source_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RESEARCH_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::research_source_sha must be a full 40-character lowercase commit SHA."
+            exit 1
+          fi
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          if [[ "$ACTUAL_SHA" != "$RESEARCH_SOURCE_SHA" ]]; then
+            echo "::error::Checked-out research source does not match the pinned SHA."
+            exit 1
+          fi
+          for required_file in \
+            phase2/core/neural-closure-data-builder.mjs \
+            phase2/core/neural-closure-contracts.mjs \
+            phase2/core/neural-closure-universe.mjs \
+            phase2/tools/build-neural-closure-dataset.mjs; do
+            test -s "$required_file" || {
+              echo "::error::Pinned research source is missing $required_file"
+              exit 1
+            }
+          done
+          echo "PINNED_RESEARCH_SOURCE_SHA=$ACTUAL_SHA"
+          echo "EXPECTED_SOURCE_SHA=$ACTUAL_SHA" >> "$GITHUB_ENV"
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -53,11 +87,12 @@ jobs:
       - name: Capture real Binance Spot candles after the legacy cohort boundary
         env:
           MAX_SYMBOLS: ${{ inputs.max_symbols }}
+          RESEARCH_SOURCE_SHA: ${{ inputs.research_source_sha }}
         run: |
           set -euo pipefail
           test "$(date -u -d "$PROSPECTIVE_START_AT" +%s)" -gt "$(date -u -d "$LEGACY_LAST_LABEL_RESOLVED_AT" +%s)"
           mkdir -p artifacts/neural-closure-prospective
-          node --expose-gc --max-old-space-size=3072 phase2/tools/build-neural-closure-dataset.mjs \
+          GITHUB_SHA="$RESEARCH_SOURCE_SHA" node --expose-gc --max-old-space-size=3072 phase2/tools/build-neural-closure-dataset.mjs \
             --prospectiveOnly true \
             --startAt "$PROSPECTIVE_START_AT" \
             --maxSymbols "$MAX_SYMBOLS" \
@@ -68,7 +103,7 @@ jobs:
 
       - name: Verify cohort identity, lock state, maturity and hashes
         env:
-          EXPECTED_SOURCE_SHA: ${{ github.sha }}
+          EXPECTED_SOURCE_SHA: ${{ inputs.research_source_sha }}
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
@@ -162,7 +197,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: radarx-build224-prospective-locked-cohort-${{ github.sha }}
+          name: radarx-build224-prospective-locked-cohort-${{ inputs.research_source_sha }}
           path: artifacts/neural-closure-prospective/
           if-no-files-found: error
           retention-days: 90
