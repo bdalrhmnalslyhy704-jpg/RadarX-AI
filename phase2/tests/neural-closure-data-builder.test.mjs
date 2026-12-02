@@ -846,6 +846,9 @@ test('prospective cohort workflow is manual, locked, data-only and training-free
     '../../.github/workflows/neural-closure-prospective-cohort.yml',import.meta.url
   ),'utf8');
   assert.match(workflow,/workflow_dispatch:/);
+  assert.match(workflow,/currently trading Binance Spot USDT candidates \(20–500\)/);
+  assert.match(workflow,/MAX_SYMBOLS < 20 \|\| MAX_SYMBOLS > 500/);
+  assert.match(workflow,/rows\.length<600/);
   assert.match(workflow,/2026-11-17T20:14:59\.999Z/);
   assert.match(workflow,/--prospectiveOnly true/);
   assert.match(workflow,/PROSPECTIVE_CANDIDATE_CAPTURE_INCOMPLETE/);
