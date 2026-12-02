@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import {randomUUID} from 'node:crypto';
 import {normalizeEpochMs} from '../core/data-quality.mjs';
+import {isBinanceRegionRestricted,getBinanceRegionRestriction,subscribeToBinanceRegionRestriction} from './binance-rest.mjs';
 
 const toCandle = payload => {
   const k=payload?.k;
@@ -33,16 +34,46 @@ export class BinanceStreamClient {
     this.onCandle=onCandle;this.onMessage=onMessage;this.onState=onState;this.socket=null;this.running=false;
     this.timer=null;this.heartbeatTimer=null;this.connectionTimer=null;this.attempt=0;this.urlIndex=0;
     this.lastMessageAt=null;this.lastConnectedAt=null;this.reconnectCount=0;this.consecutiveReconnectCount=0;
-    this.lastConnectionFailure=null;this.state='STOPPED';this.connectionId=null;
+    this.lastConnectionFailure=null;this.state='STOPPED';this.connectionId=null;this.unsubscribeRegionRestriction=null;
   }
-  health(){return {state:this.state,last_message_at:this.lastMessageAt,last_connected_at:this.lastConnectedAt,
+  health(){return {state:isBinanceRegionRestricted()?'REGION_RESTRICTED':this.state,
+    region_restricted:isBinanceRegionRestricted(),region_restriction:getBinanceRegionRestriction(),
+    last_message_at:this.lastMessageAt,last_connected_at:this.lastConnectedAt,
     reconnect_attempts:this.reconnectCount,consecutive_reconnect_attempts:this.consecutiveReconnectCount,
     max_reconnect_attempts:this.maxReconnectAttempts,url:this.urls[this.urlIndex]??null};}
-  start(){if(this.running)return;this.running=true;this.attempt=0;this.consecutiveReconnectCount=0;this.lastConnectionFailure=null;this.connect();}
-  stop(){this.running=false;for(const t of [this.timer,this.heartbeatTimer,this.connectionTimer])if(t)clearTimeout(t);
-    this.timer=this.heartbeatTimer=this.connectionTimer=null;try{this.socket?.close();}catch{}this.socket=null;this.state='STOPPED';this.onState(this.state);}
+  start(){
+    if(this.running)return;
+    this.running=true;
+    this.unsubscribeRegionRestriction=subscribeToBinanceRegionRestriction(restriction=>this.stopForRegionRestriction(restriction));
+    if(!this.running)return;
+    this.attempt=0;this.consecutiveReconnectCount=0;this.lastConnectionFailure=null;this.connect();
+  }
+  stop(){
+    this.running=false;
+    for(const t of [this.timer,this.heartbeatTimer,this.connectionTimer])if(t)clearTimeout(t);
+    this.timer=this.heartbeatTimer=this.connectionTimer=null;
+    this.unsubscribeRegionRestriction?.();this.unsubscribeRegionRestriction=null;
+    const socket=this.socket;this.socket=null;this.connectionId=null;
+    try{socket?.close();}catch{}
+    this.state=isBinanceRegionRestricted()?'REGION_RESTRICTED':'STOPPED';
+    this.onState(this.state,isBinanceRegionRestricted()?'BINANCE_REGION_RESTRICTED:HTTP_451':undefined);
+  }
+  stopForRegionRestriction(restriction=getBinanceRegionRestriction()){
+    if(!this.running&&this.state==='REGION_RESTRICTED')return;
+    this.running=false;
+    for(const t of [this.timer,this.heartbeatTimer,this.connectionTimer])if(t)clearTimeout(t);
+    this.timer=this.heartbeatTimer=this.connectionTimer=null;
+    this.unsubscribeRegionRestriction?.();this.unsubscribeRegionRestriction=null;
+    const socket=this.socket;this.socket=null;this.connectionId=null;
+    try{if(typeof socket?.terminate==='function')socket.terminate();else socket?.close();}catch{}
+    const reason=String(restriction?.message||'BINANCE_REGION_RESTRICTED:HTTP_451');
+    this.lastConnectionFailure=reason;
+    this.state='REGION_RESTRICTED';
+    this.onState(this.state,reason);
+  }
   url(){const u=new URL(this.urls[this.urlIndex]);u.searchParams.set('streams',this.streams.join('/'));return u.toString();}
   scheduleReconnect(reason){
+    if(isBinanceRegionRestricted()){this.stopForRegionRestriction();return;}
     if(!this.running)return;
     const why=String(reason||'WS_CLOSED');
     if(this.reconnectCount>=this.maxReconnectAttempts){
@@ -60,12 +91,17 @@ export class BinanceStreamClient {
     this.timer=setTimeout(()=>{this.timer=null;this.urlIndex=(this.urlIndex+1)%this.urls.length;this.connect();},delay);
   }
   connect(){
+    if(isBinanceRegionRestricted()){this.stopForRegionRestriction();return;}
     if(!this.running)return;this.state='CONNECTING';this.onState(this.state);
     this.lastConnectionFailure=null;
     const id=randomUUID();this.connectionId=id;let socket;
     try{socket=new this.WebSocketImpl(this.url());}catch(e){this.scheduleReconnect(String(e?.message??e));return;}
     this.socket=socket;
-    const guard=fn=>(...args)=>{if(this.connectionId===id)fn(...args);};
+    const guard=fn=>(...args)=>{
+      if(this.connectionId!==id)return;
+      if(isBinanceRegionRestricted()){this.stopForRegionRestriction();return;}
+      fn(...args);
+    };
     socket.on('open',guard(()=>{
       this.lastConnectedAt=Date.now();this.lastMessageAt=this.lastConnectedAt;this.attempt=0;this.consecutiveReconnectCount=0;this.state='LIVE';this.onState(this.state);
       this.connectionTimer=setTimeout(()=>{try{socket.close();}catch{}},this.maxConnectionMs);
@@ -90,6 +126,7 @@ export class BinanceStreamClient {
       if(this.running)this.scheduleReconnect(reason);}));
   }
   checkHeartbeat(socket){
+    if(isBinanceRegionRestricted()){this.stopForRegionRestriction();return;}
     if(!this.running||this.socket!==socket)return;
     if(this.lastMessageAt&&Date.now()-this.lastMessageAt>this.heartbeatTimeoutMs){try{socket.terminate?.();}catch{try{socket.close();}catch{}}return;}
     this.heartbeatTimer=setTimeout(()=>this.checkHeartbeat(socket),this.heartbeatTimeoutMs);
