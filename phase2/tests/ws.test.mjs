@@ -142,28 +142,6 @@ test('TEST_FIXTURE: ticker WebSocket HTTP 451 stops reconnect and does not rotat
   client.stop();
 });
 
-test('TEST_FIXTURE: Spot Kline WebSocket HTTP 451 stops reconnect and host rotation',async()=>{
-  Socket.instances.length=0;
-  const states=[];
-  const client=new BinanceStreamClient({
-    urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
-    streams:['btcusdt@kline_15m'],WebSocketImpl:Socket,
-    initialBackoffMs:5,maxBackoffMs:20,jitterRatio:0,
-    heartbeatTimeoutMs:1000,maxConnectionMs:1000,
-    onState:(state,reason)=>states.push({state,reason})
-  });
-  client.start();
-  Socket.instances[0].emit('unexpected-response',{},{
-    statusCode:451,resume(){}
-  });
-  await new Promise(resolve=>setTimeout(resolve,25));
-  assert.equal(client.running,false);
-  assert.equal(client.health().state,'REGION_RESTRICTED');
-  assert.equal(client.health().region_restricted,true);
-  assert.equal(Socket.instances.length,1,'451 must stop host rotation');
-  assert.ok(states.some(x=>x.state==='REGION_RESTRICTED'));
-  client.stop();
-});
 test('TEST_FIXTURE: normalizes Binance Spot mini tickers without pretending trade count is available',()=>{
   const row=normalizeTicker({s:'BTCUSDT',c:'101',o:'100',h:'102',l:'99',q:'123456',E:1700000000000});
   assert.equal(row.symbol,'BTCUSDT');
