@@ -17,6 +17,7 @@ on:
       - 'phase2/core/historical-replay.mjs'
       - 'phase2/tools/historical-replay.mjs'
       - 'phase2/push/index.mjs'
+      - 'phase2/http/api.mjs'
       - 'phase2/TCN_V6_VALIDATION_POLICY.md'
       - '.github/workflows/dhdtech-adaptive-trader-acceptance.yml'
       - '.github/workflows/pre-move-radar-acceptance.yml'
@@ -212,7 +213,8 @@ jobs:
                 const workerContract=value.scanner_contract==='SERVER_DRIVEN_SCAN_V2';
                 const deployedBuildIdentity=deployment.build_identity||{};
                 const exactBuildCommit=String(deployedBuildIdentity.commit||'')===context.sha;
-                const systemHealthy=deploymentResponse.ok&&exactBuildCommit&&deployment.build_version==='Build 224'&&
+                const deploymentMarkerReady=deployedBuildIdentity.deployment_marker==='BUILD224_DHDTECH_IMAGE_ATTESTATION_V3_20261201';
+                const systemHealthy=deploymentResponse.ok&&exactBuildCommit&&deploymentMarkerReady&&deployment.build_version==='Build 224'&&
                   deployment.expected_radars===12&&deployment.registered_radars===12&&
                   deployment.pre_move_scanner_ready===true&&
                   deployment.analyst_system&&deployment.analyst_system.expected_analysts===20&&
@@ -229,7 +231,7 @@ jobs:
                   real_order_execution:deployment.real_order_execution===true,
                   paper_only_mode_verified:deployment.paper_trading===true&&deployment.real_order_execution===false,
                   radars:deployment.registered_radars,analysts:deployment.analyst_system&&deployment.analyst_system.expected_analysts,
-                  system_healthy:systemHealthy,worker_contract:value.scanner_contract||null,
+                  system_healthy:systemHealthy,deployment_marker:deployedBuildIdentity.deployment_marker||null,worker_contract:value.scanner_contract||null,
                    deployed_build_identity:deployedBuildIdentity,expected_build_commit:context.sha,exact_build_commit:exactBuildCommit,
                   last_scan_at:value.last_scan_at,history_rows:historyRows,
                   candidates:Array.isArray(candidates)?candidates.length:null,
