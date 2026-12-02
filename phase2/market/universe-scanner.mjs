@@ -1901,9 +1901,18 @@ export async function boundedMap(items, concurrency, worker) {
 }
 
 function shouldRetry(error) {
+  // A Binance regional/legal restriction is terminal. The shared RestClient
+  // circuit breaker blocks all subsequent Binance requests in this process;
+  // never turn HTTP 451 into another discovery sweep or alternate-host attempt.
+  if(error?.name==='RestRegionRestrictedError'||
+     error?.code==='BINANCE_REGION_RESTRICTED'||
+     Number(error?.status)===451||
+     /BINANCE_REGION_RESTRICTED|HTTP_451/.test(String(error?.message||error||''))){
+    return false;
+  }
   const m = String(error?.message || error || '');
-  // A single bounded retry handles transient Binance HTTP 451 responses.
-  return /TIMEOUT|429|418|451|502|503|504|NETWORK|FETCH|UNAVAILABLE|ECONN|ENOTFOUND|ETIMEDOUT/.test(m);
+  // Only transient transport, throttling, and server-side errors are retryable.
+  return /TIMEOUT|429|418|502|503|504|NETWORK|FETCH|UNAVAILABLE|ECONN|ENOTFOUND|ETIMEDOUT/.test(m);
 }
 
 export async function withRetry(task, {
