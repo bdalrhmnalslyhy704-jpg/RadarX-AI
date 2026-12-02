@@ -1090,14 +1090,9 @@ export async function buildAdaptiveTraderMarketSnapshot({ rest, limit = POLICY.d
     pendingBySymbol.get(symbol).push(sample);
   }
   const analyzed = await mapLimit(selected, 7, async ticker => {
-    // Start the optional 5m request concurrently, but do not await it before
-    // extending the primary 15m history. This prevents a slow micro-window
-    // response from consuming the remaining shared scan deadline needed for
-    // the older 15m page that feeds historical model training.
-    const fastLatestPromise=rest.request('/api/v3/klines', {
-      symbol:ticker.symbol,interval:'5m',limit:1000
-    }).then(value=>({value,error:null}))
-      .catch(error=>({value:null,error:String(error?.message??error).slice(0,120)}));
+    // The older 15m page is primary training evidence. Complete it before
+    // issuing optional 5m microstructure requests so those requests cannot
+    // consume shared REST budget ahead of the chronological training history.
     const first15m=await rest.request('/api/v3/klines', {
       symbol:ticker.symbol,interval:'15m',limit:1000
     });
@@ -1117,7 +1112,15 @@ export async function buildAdaptiveTraderMarketSnapshot({ rest, limit = POLICY.d
         }
       }
     }
-    const fastLatest=await fastLatestPromise;
+    const requestDeadlineAtMs=Number(rest.requestDeadlineAtMs);
+    const remainingScanBudgetMs=Number.isFinite(requestDeadlineAtMs)&&requestDeadlineAtMs>0
+      ?requestDeadlineAtMs-Date.now():Infinity;
+    const fastLatest=remainingScanBudgetMs>2_000
+      ?await rest.request('/api/v3/klines', {
+          symbol:ticker.symbol,interval:'5m',limit:1000
+        }).then(value=>({value,error:null}))
+          .catch(error=>({value:null,error:String(error?.message??error).slice(0,120)}))
+      :{value:null,error:'OPTIONAL_5M_SKIPPED_TO_PRESERVE_PRIMARY_15M_SCAN_BUDGET'};
     const fastResult=fastLatest.value&&Array.isArray(fastLatest.value.data)
       ?{value:{
           ...fastLatest.value,
