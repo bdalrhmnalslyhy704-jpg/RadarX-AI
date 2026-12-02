@@ -98,8 +98,8 @@ jobs:
             });
 
   production_market_source_readonly:
-    if: github.event_name == 'pull_request'
-    name: Read-only DHDTech REST source health acceptance
+    if: github.event_name == 'push' && github.ref == 'refs/heads/build224-multi-analyst-20261007'
+    name: Post-deploy read-only DHDTech REST source acceptance
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
