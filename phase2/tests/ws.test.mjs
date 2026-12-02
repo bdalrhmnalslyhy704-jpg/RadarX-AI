@@ -13,17 +13,15 @@ class Socket{
   pong(){}
 }
 
-test('default public Spot websocket configuration has a data-only endpoint and a standard endpoint fallback',()=>{
-  assert.deepEqual(resolvePublicSpotWsUrls({}),[
+test('default public Spot websocket configuration uses the approved data stream and official fallback',()=>{
+  const expected=[
     'wss://data-stream.binance.vision/stream',
     'wss://stream.binance.com:9443/stream'
-  ]);
-  assert.deepEqual(resolvePublicSpotWsUrls({BINANCE_WS_URLS:'wss://one.test/stream, wss://two.test/stream'}),[
-    'wss://one.test/stream',
-    'wss://two.test/stream',
-    'wss://data-stream.binance.vision/stream',
-    'wss://stream.binance.com:9443/stream'
-  ]);
+  ];
+  assert.deepEqual(resolvePublicSpotWsUrls({}),expected);
+  assert.deepEqual(resolvePublicSpotWsUrls({
+    BINANCE_WS_URLS:'wss://one.test/stream,wss://two.test/stream'
+  }),expected,'arbitrary hosts must not be inserted into the market-data transport');
 });
 
 test('TEST_FIXTURE: websocket disconnect enters backoff and reconnects with another route',async()=>{
@@ -119,28 +117,51 @@ test('TEST_FIXTURE: ticker heartbeat timeout is explicit and backoff resets only
   client.stop();
 });
 
-test('TEST_FIXTURE: ticker websocket records HTTP rejection status before retry',()=>{
+test('TEST_FIXTURE: ticker WebSocket HTTP 451 stops reconnect and does not rotate to another host',async()=>{
   Socket.instances.length=0;
   const states=[];
   const client=new BinanceAllMarketTickerClient({
-    urls:['wss://one.test/stream','wss://two.test/stream'],
-    WebSocketImpl:Socket,
-    heartbeatTimeoutMs:1000,
-    maxConnectionMs:1000,
-    initialBackoffMs:5,
-    maxBackoffMs:20,
-    jitterRatio:0,
+    urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+    WebSocketImpl:Socket,heartbeatTimeoutMs:1000,maxConnectionMs:1000,
+    initialBackoffMs:5,maxBackoffMs:20,jitterRatio:0,
     onState:(state,reason)=>states.push({state,reason})
   });
   client.start();
   let resumed=false;
   Socket.instances[0].emit('unexpected-response',{},{
-    statusCode:451,
-    resume(){resumed=true;}
+    statusCode:451,resume(){resumed=true;}
   });
+  await new Promise(resolve=>setTimeout(resolve,25));
   assert.equal(resumed,true);
-  assert.ok(states.some(x=>x.reason==='WS_HTTP_451'));
-  assert.equal(client.health().last_disconnect_reason,'WS_HTTP_451');
+  assert.equal(client.running,false);
+  assert.equal(client.health().state,'REGION_RESTRICTED');
+  assert.equal(client.health().region_restricted,true);
+  assert.match(client.health().last_disconnect_reason,/BINANCE_REGION_RESTRICTED/);
+  assert.equal(Socket.instances.length,1,'451 must stop host rotation');
+  assert.ok(states.some(x=>x.state==='REGION_RESTRICTED'));
+  client.stop();
+});
+
+test('TEST_FIXTURE: Spot Kline WebSocket HTTP 451 stops reconnect and host rotation',async()=>{
+  Socket.instances.length=0;
+  const states=[];
+  const client=new BinanceStreamClient({
+    urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+    streams:['btcusdt@kline_15m'],WebSocketImpl:Socket,
+    initialBackoffMs:5,maxBackoffMs:20,jitterRatio:0,
+    heartbeatTimeoutMs:1000,maxConnectionMs:1000,
+    onState:(state,reason)=>states.push({state,reason})
+  });
+  client.start();
+  Socket.instances[0].emit('unexpected-response',{},{
+    statusCode:451,resume(){}
+  });
+  await new Promise(resolve=>setTimeout(resolve,25));
+  assert.equal(client.running,false);
+  assert.equal(client.health().state,'REGION_RESTRICTED');
+  assert.equal(client.health().region_restricted,true);
+  assert.equal(Socket.instances.length,1,'451 must stop host rotation');
+  assert.ok(states.some(x=>x.state==='REGION_RESTRICTED'));
   client.stop();
 });
 test('TEST_FIXTURE: normalizes Binance Spot mini tickers without pretending trade count is available',()=>{
