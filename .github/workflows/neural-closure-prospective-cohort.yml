@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       max_symbols:
-        description: "Maximum currently trading Binance Spot USDT candidates (10–500); historical liquidity determines event eligibility; hard cap fails closed"
+        description: "Maximum currently trading Binance Spot USDT candidates (20–500); at least 20 required; historical liquidity determines event eligibility; hard cap fails closed"
         required: true
         default: "500"
         type: string
@@ -63,6 +63,16 @@ jobs:
             exit 1
           fi
           echo "AES-256-GCM key format verified; secret value was not printed."
+
+      - name: Validate full-universe candidate cap
+        env:
+          MAX_SYMBOLS: ${{ inputs.max_symbols }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$MAX_SYMBOLS" =~ ^[0-9]+$ ]] || (( MAX_SYMBOLS < 20 || MAX_SYMBOLS > 500 )); then
+            echo "::error::max_symbols must be an integer from 20 through 500; the collector requires at least 20 complete eligible symbols."
+            exit 1
+          fi
 
       - name: Capture real Binance Spot candles after the legacy cohort boundary
         env:
@@ -171,7 +181,7 @@ jobs:
              !(expectedStart>legacyLastLabelResolved)||
              cohort.cohort_contract?.strictly_after_legacy_label_maturity!==true)
             failures.push('PROSPECTIVE_START_BOUNDARY_MISMATCH');
-          if(!Array.isArray(rows)||rows.length<200)
+          if(!Array.isArray(rows)||rows.length<600)
             failures.push('PROSPECTIVE_ROW_SUPPORT_TOO_SMALL');
           if(rows?.some(row=>Number(row.at)<=legacyLast||
              Number(row.at)<expectedStart||
