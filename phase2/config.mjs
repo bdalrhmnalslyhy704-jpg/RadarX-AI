@@ -38,10 +38,9 @@ export function resolvePublicSpotRestUrls(env=process.env, additionalUrls=[]){
 }
 
 // Pre-Move and the 20-analyst discovery engine run under hard whole-scan deadlines.
-// A seven-host sequential waterfall for exchangeInfo and 24h ticker discovery can
-// consume minutes before a single symbol is examined. Keep these latency-sensitive
-// scanners on two official mirrors, rotated from the last successful host where
-// possible. All other RadarX clients retain the complete mirror list.
+// Keep discovery on two bounded official mirrors. RestClient always checks the
+// configured primary first, may use the second only for transient transport/server
+// errors, and permanently stops Binance requests in this process after HTTP 451.
 export function resolveFastPublicSpotRestUrls(urls=[], currentBaseIndex=0){
   const input=Array.isArray(urls)
     ?urls.map(value=>String(value??'').trim().replace(/\/+$/,''))
