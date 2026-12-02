@@ -502,6 +502,42 @@ test('TEST_FIXTURE: regional HTTP 451 diagnostics preserve the first restricted 
   assert.equal(client.health().state,'REGION_RESTRICTED');
 });
 
+test('HTTP 451 aborts in-flight requests owned by other radar clients before they can rotate',async()=>{
+  const {RestClient:RestrictedRestClient}=await import('../market/binance-rest.mjs?process-wide-451-inflight-test');
+  let slowCalls=0,restrictedCalls=0,slowStartedResolve;
+  const slowStarted=new Promise(resolve=>{slowStartedResolve=resolve;});
+  const slowClient=new RestrictedRestClient({
+    baseUrls:['https://slow-first.test','https://slow-fallback.test'],
+    minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:(_url,{signal})=>{
+      slowCalls++;slowStartedResolve();
+      return new Promise((resolve,reject)=>{
+        signal.addEventListener('abort',()=>reject(new Error('This operation was aborted')),{once:true});
+      });
+    }
+  });
+  const restrictedClient=new RestrictedRestClient({
+    baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com'],
+    minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:async()=>{
+      restrictedCalls++;
+      return {status:451,ok:false,headers:new Map(),
+        clone:()=>({text:async()=>'Service unavailable from a restricted location'})};
+    }
+  });
+  const pending=slowClient.request('/api/v3/klines',{symbol:'SLOWUSDT',interval:'15m'});
+  await slowStarted;
+  await assert.rejects(
+    restrictedClient.request('/api/v3/exchangeInfo'),
+    error=>error.name==='RestRegionRestrictedError'&&error.status===451
+  );
+  await assert.rejects(pending,error=>error.name==='RestRegionRestrictedError'&&error.status===451);
+  assert.equal(slowCalls,1,'the in-flight request must be aborted instead of rotating to its fallback host');
+  assert.equal(restrictedCalls,1,'the restricted request must stop at its first host');
+  assert.equal(slowClient.health().region_restricted,true);
+  assert.equal(slowClient.health().state,'REGION_RESTRICTED');
+});
+
 test('HTTP 451 latches a process-wide REST circuit across clients and blocks cached payloads',async()=>{
   const {RestClient:RestrictedRestClient}=await import('../market/binance-rest.mjs?process-wide-451-circuit-test');
   let cachedFetches=0,blockedFetches=0;

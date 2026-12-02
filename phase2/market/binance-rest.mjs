@@ -431,6 +431,9 @@ function latchGlobalRegionRestriction(error,sourceController=null){
 }
 
 function annotateClientSuccess(client, result, sourceIndex = null) {
+  // Re-check at the final success boundary to close the race where another
+  // radar observes HTTP 451 while this response is being resolved.
+  assertGlobalRegionAccess(client,client.lastRequestPath);
   if (Number.isInteger(sourceIndex)) client.currentBaseIndex = sourceIndex;
   client.lastSuccessAt = Date.now();
   client.lastError = null;
