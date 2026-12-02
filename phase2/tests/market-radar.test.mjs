@@ -98,36 +98,45 @@ const evaluator = () => ({
   }
 });
 
-test('multi-host market discovery retries exactly once after a transient HTTP 451',async()=>{
+test('multi-host market discovery fails closed immediately on Binance HTTP 451',async()=>{
   let calls=0;
   const rest={
     baseUrls:Array.from({length:7},(_,i)=>'https://spot-mirror-'+i+'.test'),
     async request(path){
       calls++;
       assert.equal(path,'/api/v3/exchangeInfo');
-      if(calls===1)throw new Error('HTTP_451');
-      return {data:exchangeInfo(),source:'https://spot-mirror-2.test'};
+      const error=new Error('BINANCE_REGION_RESTRICTED:HTTP_451');
+      error.name='RestRegionRestrictedError';
+      error.code='BINANCE_REGION_RESTRICTED';
+      error.status=451;
+      throw error;
     }
-  };
-  const scanner=new MarketUniverseScanner({
-    rest,config:{retryAttempts:2,retryBaseMs:1,maxBackoffMs:1},sleepFn:async()=>{}
-  });
-  const result=await scanner.exchangeInfo();
-  assert.equal(result.data.symbols.length,8);
-  assert.equal(calls,2,'one request sweep plus one bounded retry only');
-});
-
-test('multi-host market discovery does not loop on persistent HTTP 451',async()=>{
-  let calls=0;
-  const rest={
-    baseUrls:['https://spot-mirror-a.test','https://spot-mirror-b.test'],
-    async request(){calls++;throw new Error('HTTP_451');}
   };
   const scanner=new MarketUniverseScanner({
     rest,config:{retryAttempts:3,retryBaseMs:1,maxBackoffMs:1},sleepFn:async()=>{}
   });
-  await assert.rejects(()=>scanner.exchangeInfo(),/HTTP_451/);
-  assert.equal(calls,2,'persistent HTTP 451 receives one extra discovery sweep, not an open retry loop');
+  await assert.rejects(()=>scanner.exchangeInfo(),error=>
+    error?.name==='RestRegionRestrictedError'&&error?.code==='BINANCE_REGION_RESTRICTED'&&error?.status===451);
+  assert.equal(calls,1,'a regional restriction must not trigger another discovery request');
+});
+
+test('multi-host market discovery retains one bounded retry for transient HTTP 503',async()=>{
+  let calls=0;
+  const rest={
+    baseUrls:['https://spot-mirror-a.test','https://spot-mirror-b.test'],
+    async request(path){
+      calls++;
+      assert.equal(path,'/api/v3/exchangeInfo');
+      if(calls===1)throw new Error('HTTP_503');
+      return {data:exchangeInfo(),source:'https://spot-mirror-b.test'};
+    }
+  };
+  const scanner=new MarketUniverseScanner({
+    rest,config:{retryAttempts:3,retryBaseMs:1,maxBackoffMs:1},sleepFn:async()=>{}
+  });
+  const result=await scanner.exchangeInfo();
+  assert.equal(result.data.symbols.length,8);
+  assert.equal(calls,2,'a transient server failure may use one bounded retry');
 });
 
 test('exchangeInfo filters Spot + TRADING + USDT and rejects invalid symbols',()=>{
