@@ -18,12 +18,23 @@ export const DEFAULT_PUBLIC_SPOT_REST_URLS = Object.freeze([
   'https://api3.binance.com',
   'https://api4.binance.com'
 ]);
+const APPROVED_PUBLIC_SPOT_REST_HOSTS = new Set([
+  'data-api.binance.vision','api-gcp.binance.com','api.binance.com',
+  'api1.binance.com','api2.binance.com','api3.binance.com','api4.binance.com'
+]);
 export function resolvePublicSpotRestUrls(env=process.env, additionalUrls=[]){
   const configured=String(env.BINANCE_REST_URLS??'').split(',').map(x=>x.trim()).filter(Boolean);
   const extra=Array.isArray(additionalUrls)?additionalUrls:[];
-  return [...new Set([...DEFAULT_PUBLIC_SPOT_REST_URLS,...configured,...extra]
-    .map(value=>String(value??'').trim().replace(/\/+$/,''))
-    .filter(value=>value.startsWith('https://')) )];
+  const accepted=[];
+  for(const raw of [...DEFAULT_PUBLIC_SPOT_REST_URLS,...configured,...extra]){
+    try{
+      const url=new URL(String(raw??'').trim());
+      if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||
+         !['','/'].includes(url.pathname)||!APPROVED_PUBLIC_SPOT_REST_HOSTS.has(url.hostname.toLowerCase()))continue;
+      if(!accepted.includes(url.origin))accepted.push(url.origin);
+    }catch{}
+  }
+  return accepted;
 }
 
 // Pre-Move and the 20-analyst discovery engine run under hard whole-scan deadlines.
@@ -66,9 +77,20 @@ export const DEFAULT_PUBLIC_SPOT_WS_URLS = Object.freeze([
   'wss://data-stream.binance.vision/stream',
   'wss://stream.binance.com:9443/stream'
 ]);
+const APPROVED_PUBLIC_SPOT_WS_URLS = new Set(DEFAULT_PUBLIC_SPOT_WS_URLS);
 export function resolvePublicSpotWsUrls(env=process.env){
   const configured=String(env.BINANCE_WS_URLS??'').split(',').map(x=>x.trim()).filter(Boolean);
-  return [...new Set([...configured,...DEFAULT_PUBLIC_SPOT_WS_URLS])];
+  const accepted=[];
+  for(const raw of [...DEFAULT_PUBLIC_SPOT_WS_URLS,...configured]){
+    try{
+      const url=new URL(String(raw??'').trim());
+      const canonical=url.origin+url.pathname.replace(/\/+$/,'');
+      if(url.protocol!=='wss:'||url.username||url.password||url.search||url.hash||
+         !APPROVED_PUBLIC_SPOT_WS_URLS.has(canonical))continue;
+      if(!accepted.includes(canonical))accepted.push(canonical);
+    }catch{}
+  }
+  return accepted;
 }
 
 export function resolveRadarEnvironment(env=process.env){
@@ -119,9 +141,7 @@ export const CONFIG = Object.freeze({
   rest: {
     // RadarX uses public Spot market-data REST paths only (/api/v3/*).
     // Prefer Binance's documented market-data-only REST endpoint.
-    urls: list(process.env.BINANCE_REST_URLS, [
-      'https://data-api.binance.vision'
-    ]),
+    urls: resolvePublicSpotRestUrls(process.env),
     timeoutMs: int(process.env.RADARX_REST_TIMEOUT_MS, 9000),
     minIntervalMs: int(process.env.RADARX_REST_MIN_INTERVAL_MS, 100),
     maxRequestsPerMinute: int(process.env.RADARX_REST_MAX_REQUESTS_PER_MINUTE, 240)
