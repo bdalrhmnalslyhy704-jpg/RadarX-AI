@@ -1,3 +1,23 @@
+import {getBinanceRegionRestriction} from '../market/binance-rest.mjs';
+
+/**
+ * A rejected Binance source must invalidate both REST and this service's separate
+ * in-memory snapshot cache. Never return a cached snapshot as live after HTTP 451.
+ */
+function assertBinanceMarketDataAvailable(){
+  const restriction=getBinanceRegionRestriction();
+  if(!restriction)return;
+  const error=new Error('BINANCE_REGION_RESTRICTED:HTTP_451 host='+
+    String(restriction.host||'UNKNOWN')+' path='+String(restriction.path||'UNKNOWN'));
+  error.name='RestRegionRestrictedError';
+  error.code='BINANCE_REGION_RESTRICTED';
+  error.status=451;
+  error.host=restriction.host??null;
+  error.path=restriction.path??null;
+  error.restricted_at=Number(restriction.at)||null;
+  throw error;
+}
+
 /**
  * Turn numeric scoring into a plain-language, auditable decision.
  * This is analysis-only: no recommendation from this helper can place an order.
@@ -865,6 +885,7 @@ export function summarizePublicSpotOrderBook(response, now = Date.now()) {
 export async function buildAdaptiveTraderMarketSnapshot({ rest, limit = POLICY.defaultUniverseLimit, now = Date.now(),
   offset = 0, retrySymbols = [], previousSnapshot = null, pendingSamples = [], minQuoteVolume24h = POLICY.minQuoteVolume24h } = {}) {
   if (!rest || typeof rest.request !== 'function') throw new Error('ADAPTIVE_TRADER_REST_UNAVAILABLE');
+  assertBinanceMarketDataAvailable();
   const safeLimit = clamp(Math.trunc(Number(limit) || POLICY.defaultUniverseLimit), 20, POLICY.maxUniverseLimit);
   // BTC is only a comparative benchmark. A failure to fetch it must not block
   // the entire Spot universe when valid per-symbol closed candles are available.
@@ -875,6 +896,9 @@ export async function buildAdaptiveTraderMarketSnapshot({ rest, limit = POLICY.d
       .then(value => ({value,error:null}))
       .catch(error => ({value:null,error:String(error?.message??error).slice(0,160)}))
   ]);
+  // BTC backfill is allowed to degrade independently, but a 451 from that
+  // request is not an ordinary benchmark failure: the shared source is blocked.
+  assertBinanceMarketDataAvailable();
   let btcKlines = btcResult.value;
   if(Array.isArray(btcKlines?.data)&&btcKlines.data.length){
     const earliestOpen=finite(btcKlines.data[0]?.[0]);
@@ -1145,6 +1169,10 @@ export async function buildAdaptiveTraderMarketSnapshot({ rest, limit = POLICY.d
       asset_5m_backfill_error:String(fastResult.value?.historical_backfill_error||fastResult.error||'')
     }};
   });
+  // mapLimit intentionally records per-symbol transport errors so a partial
+  // scan can still report valid candidates. A regional 451 is different: abort
+  // the whole snapshot and do not publish/cache that partial result as LIVE_DATA.
+  assertBinanceMarketDataAvailable();
   const historicalTrainingSamples=analyzed.flatMap(entry=>Array.isArray(entry?.historicalSamples)?entry.historicalSamples:[]);
   const closedCandleOutcomes=analyzed.flatMap(entry=>Array.isArray(entry?.closedCandleOutcomes)?entry.closedCandleOutcomes:[]);
   const candidates = analyzed.map((entry, index) => entry?.candidate && !entry.error
@@ -1305,6 +1333,7 @@ export async function buildAdaptiveTraderMarketSnapshot({ rest, limit = POLICY.d
       historical_learning_enabled:true
     }
   };
+  assertBinanceMarketDataAvailable();
   return attachClosedCandleOutcomes(attachHistoricalTrainingSamples(snapshot,historicalTrainingSamples),closedCandleOutcomes);
 }
 
@@ -1347,6 +1376,10 @@ export function createAdaptiveTraderSnapshotService({
   };
   const getSnapshot = async ({ limit = POLICY.defaultUniverseLimit, now = Date.now(), offset, pendingSamples = [] } = {}) => {
     const safeLimit = clamp(Math.trunc(Number(limit) || POLICY.defaultUniverseLimit), 20, POLICY.maxUniverseLimit);
+    if(getBinanceRegionRestriction()){
+      cache.clear();
+      assertBinanceMarketDataAvailable();
+    }
     const requestedOffset = offset === undefined || offset === null || !Number.isFinite(Number(offset))
       ? null : Math.max(0, Math.trunc(Number(offset)));
     const needsClosedCandleOutcomes = Array.isArray(pendingSamples) && pendingSamples.length > 0;
@@ -1398,6 +1431,10 @@ export function createAdaptiveTraderSnapshotService({
       rest, limit: safeLimit, now, offset: scanOffset, retrySymbols: queuedRetries,
       previousSnapshot:hit?.snapshot||null,pendingSamples,minQuoteVolume24h
     }).then(snapshot => {
+      // A concurrent REST or WebSocket client may have tripped the shared 451
+      // breaker while this snapshot was being assembled. Refuse it before
+      // updating cursors or persisting it in the separate server snapshot cache.
+      assertBinanceMarketDataAvailable();
       const eligibleCount = Number(snapshot.universe?.eligible_spot_symbols) || 0;
       const advance = Number(snapshot.universe?.scan_advance_count) || 0;
       if (eligibleCount > 0 && advance > 0) {
