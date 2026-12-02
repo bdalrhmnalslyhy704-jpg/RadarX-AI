@@ -127,19 +127,17 @@ export async function startServer({
   }));
   // Public Spot requests use Binance's documented market-data mirror first,
   // followed by every official REST base endpoint. Hosting regions may return
-  // HTTP 451 from one hostname while another official endpoint remains reachable.
-  const publicSpotRestUrls=resolvePublicSpotRestUrls(process.env,config.rest.baseUrls??config.rest.urls??[]);
+  // All Spot REST traffic uses allowlisted official public market-data origins.
+  // The first origin remains primary; transient failures may fail over, but HTTP 451
+  // activates the shared circuit breaker and forbids any further Binance host retry.
+  const publicSpotRestUrls=resolvePublicSpotRestUrls(process.env,config.rest.urls??[]);
   const radarRestUrls=resolveFastPublicSpotRestUrls(publicSpotRestUrls,0);
   const activeSpotRestUrls=radarRestUrls.length?radarRestUrls:publicSpotRestUrls;
-  logger.info?.('[BINANCE_SPOT_REST_FALLBACKS] '+JSON.stringify({
+  logger.info?.('[BINANCE_SPOT_REST_SOURCE_POLICY] '+JSON.stringify({
     configured_official_hosts:publicSpotRestUrls.length,
-    configured_hosts:publicSpotRestUrls.map(value=>{try{return new URL(value).host;}catch{return 'INVALID_URL';}})
-  }));
-  logger.info?.('[RADAR_FAST_SPOT_REST_FALLBACKS] '+JSON.stringify({
-    count:activeSpotRestUrls.length,
     hosts:activeSpotRestUrls.map(value=>{try{return new URL(value).host;}catch{return 'INVALID_URL';}}),
-    policy:'FIXED_PUBLIC_DATA_PRIMARY_THEN_GCP_BACKUP',
-    sequential_mirror_limit:2
+    policy:'PUBLIC_DATA_PRIMARY_TRANSIENT_FAILOVER',
+    http_451:'PROCESS_WIDE_FAIL_CLOSED'
   }));
   const createRadarRest=()=>new RestClient({...config.rest,baseUrls:activeSpotRestUrls});
   const rest=createRadarRest();
@@ -202,10 +200,9 @@ export async function startServer({
   const professorRadar=new ProfessorRadar({rest:professorRadarRest,store,pushManager:push,deepAnalyzer:symbolDeepAnalyzer,config:config.professorRadar||{},logger});
   const doomsdayRadarRest=createRadarRest();
   const doomsdayRadar=new DoomsdayRadar({rest:doomsdayRadarRest,store,pushManager:push,config:config.doomsdayRadar||{},logger});
-  // All public-Spot radar workers share the same deterministic two-host policy.
-  // Never rotate a stale api1..api4 success back to the front of a later scan:
-  // those mirrors can return regional HTTP 451 while the public-data mirrors work.
-  // All candle-integrity, closed-candle, liquidity and analyst decision gates remain unchanged.
+  // All public-Spot radar workers share the same allowlisted public market-data origins.
+  // HTTP 451 stops REST and WebSocket collection process-wide; unavailable data is
+  // surfaced as degraded/not-ready, never disguised as live data or old cache content.
   const multiAnalystRest=createRadarRest();
   logger.info?.('[MULTI_ANALYST_REST_FALLBACKS] '+JSON.stringify({
     count:multiAnalystRest.baseUrls.length,
