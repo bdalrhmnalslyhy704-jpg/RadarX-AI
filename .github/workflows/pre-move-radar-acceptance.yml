@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - build224-multi-analyst-20261007
+      - fix/build224-market-data-cohort-integration-20261202
   pull_request:
     branches:
       - build224-multi-analyst-20261007
