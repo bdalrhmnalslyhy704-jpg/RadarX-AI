@@ -462,6 +462,68 @@ async function fetchOneMinute(client, symbol, start, end) {
   return {candles: [...byOpen.values()].sort((a, b) => a.openTime - b.openTime), pages, complete: cursor > end};
 }
 
+/**
+ * An empty aggTrade REST response is not proof that a historical window is complete.
+ * Only a checksum-verified official archive may prove a genuinely empty interval, and
+ * then only when the matching closed Klines also report zero trades throughout it.
+ */
+export function validateEmptyHistoricalTradeCoverage(tradeFetch, {
+  candles = [], startTime, endTime
+} = {}) {
+  if (!tradeFetch || tradeFetch.complete !== true) return tradeFetch;
+  const trades = Array.isArray(tradeFetch.trades) ? tradeFetch.trades : [];
+  if (trades.length > 0) return tradeFetch;
+
+  const coverage = {...(tradeFetch.coverage || {})};
+  const rejectEmpty = (reason, extra = {}) => ({
+    ...tradeFetch,
+    complete: false,
+    coverage: {...coverage, complete: false, empty_window_verified: false, reason, ...extra}
+  });
+
+  if (coverage.source !== 'BINANCE_DATA_VISION_SPOT_AGGTRADES' ||
+      coverage.checksum_verified !== true || Number(coverage.archives_verified) < 1) {
+    return rejectEmpty('EMPTY_AGGTRADES_NOT_AUTHENTICATED_BY_CHECKSUM_VERIFIED_ARCHIVE');
+  }
+
+  const start = numericOrNull(startTime), end = numericOrNull(endTime);
+  if (start === null || end === null || end < start) {
+    return rejectEmpty('EMPTY_AGGTRADES_KLINE_CROSSCHECK_WINDOW_INVALID');
+  }
+  const windowCandles = (Array.isArray(candles) ? candles : []).filter(row => {
+    const open = numericOrNull(row?.openTime), close = numericOrNull(row?.closeTime);
+    return open !== null && close !== null && open <= end && close >= start;
+  });
+  if (!windowCandles.length) {
+    return rejectEmpty('EMPTY_AGGTRADES_KLINE_CROSSCHECK_MISSING');
+  }
+  const counts = windowCandles.map(row => numericOrNull(row?.tradeCount));
+  if (counts.some(value => value === null || value < 0)) {
+    return rejectEmpty('EMPTY_AGGTRADES_KLINE_TRADE_COUNTS_UNVERIFIED', {
+      kline_candles_checked: windowCandles.length
+    });
+  }
+  const positive = counts.filter(value => value > 0);
+  if (positive.length) {
+    return rejectEmpty('EMPTY_AGGTRADES_CONTRADICT_KLINE_TRADE_ACTIVITY', {
+      kline_candles_checked: windowCandles.length,
+      kline_candles_with_trades: positive.length,
+      kline_reported_trade_count: counts.reduce((sum, value) => sum + value, 0)
+    });
+  }
+  return {
+    ...tradeFetch,
+    coverage: {
+      ...coverage,
+      empty_window_verified: true,
+      empty_window_verification_source: 'CHECKSUM_VERIFIED_ARCHIVE_AND_ZERO_KLINE_TRADE_COUNTS',
+      kline_candles_checked: windowCandles.length,
+      kline_candles_with_trades: 0,
+      kline_reported_trade_count: 0
+    }
+  };
+}
+
 export async function fetchAggregateTrades(client, symbol, start, end, {maxPages, maxTrades}) {
   let cursor = start;
   let fromId = null;
@@ -469,6 +531,7 @@ export async function fetchAggregateTrades(client, symbol, start, end, {maxPages
   let pages = 0;
   let complete = false;
   let lastTimestamp = null;
+  let terminationReason = 'MAX_PAGES_REACHED';
   while (pages < maxPages && all.size < maxTrades) {
     const remaining = maxTrades - all.size;
     const query = fromId == null
@@ -482,25 +545,43 @@ export async function fetchAggregateTrades(client, symbol, start, end, {maxPages
     );
     const page = normalizedTrades(result.trades ?? result.data ?? []);
     pages++;
-    if (!page.length) { complete = true; break; }
+    if (!page.length) {
+      // An empty page can mean unavailable historical data or a REST boundary.
+      // Never promote it to complete without a verified full-history archive.
+      terminationReason = 'EMPTY_AGGTRADE_PAGE_BEFORE_VERIFIED_END';
+      break;
+    }
     for (const trade of page) all.set(trade.a, trade);
     const last = page[page.length - 1];
     lastTimestamp = last.T;
-    if (last.T >= end) { complete = true; break; }
+    if (last.T >= end) {
+      complete = true;
+      terminationReason = 'REQUESTED_END_REACHED';
+      break;
+    }
     if (page.length < Math.min(1000, remaining)) {
       // A short page before the requested end is not proof that the window was covered.
-      complete = false; break;
+      terminationReason = 'SHORT_PAGE_BEFORE_REQUESTED_END';
+      break;
     }
-    if (!Number.isFinite(last.a) || last.a < 0) break;
+    if (!Number.isFinite(last.a) || last.a < 0) {
+      terminationReason = 'AGGTRADE_ID_INVALID';
+      break;
+    }
     fromId = last.a + 1;
     cursor = last.T + 1;
-    if (all.size >= maxTrades) break;
+    if (all.size >= maxTrades) {
+      terminationReason = 'MAX_TRADES_REACHED';
+      break;
+    }
   }
   const trades = [...all.values()].sort((a, b) => a.T - b.T || a.a - b.a);
   const coverage = {
     complete, pages, rows: trades.length, requested_start_time: start,
     requested_end_time: end, last_trade_time: lastTimestamp,
     limit_reached: pages >= maxPages || trades.length >= maxTrades,
+    terminal_response_empty: terminationReason === 'EMPTY_AGGTRADE_PAGE_BEFORE_VERIFIED_END',
+    termination_reason: terminationReason,
     pagination: 'aggTrade id cursor; unique aggregate trade IDs'
   };
   return {trades, complete, coverage};
@@ -513,7 +594,7 @@ async function main() {
       'RadarX historical replay (public Binance Spot data; read-only)',
       'Usage: node phase2/tools/historical-replay.mjs [--symbols GTCUSDT,WUSDT] [--start ISO|ms] [--end ISO|ms]',
       '       [--detector-profile one of 12 canonical radars; use --list-profiles]',
-      '       [--lookback-hours 24] [--outcome-horizon-hours 24] [--max-trade-pages 500] [--max-trades 500000] [--output path] [--dry-run]',
+      '       [--lookback-hours 24] [--outcome-horizon-hours 24] [--max-trade-pages 500] [--max-trades 500000 (maximum 2000000)] [--output path] [--dry-run]',
       'Default window: last completed minute minus 24 hours. Maximum window: 7 days.',
       'Candle-only profiles are labeled candidate shadows; missing historical order-book/news data is never synthesized.',
       'Trade-history pagination that reaches a cap is flagged incomplete and fails closed. No orders or credentials are used.'
@@ -533,12 +614,15 @@ async function main() {
   if(args.includes('--dry-run')){
     const startRaw=timeArg(flag(args,'--start'),'start');
     const endRaw=timeArg(flag(args,'--end'),'end');
+    const dryRunMaxTradePages=integerArg(flag(args,'--max-trade-pages','500'),500,1,1000,'max-trade-pages');
+    const dryRunMaxTrades=integerArg(flag(args,'--max-trades','500000'),500000,1000,2000000,'max-trades');
     process.stdout.write(JSON.stringify({
       status:'DRY_RUN_NO_NETWORK',
       detector:detectorSpec,
       symbols:String(flag(args,'--symbols','GTCUSDT,WUSDT')).split(',').map(x=>x.trim().toUpperCase()).filter(Boolean),
       window:{start:startRaw,end:endRaw,lookback_hours:integerArg(flag(args,'--lookback-hours','24'),24,1,168,'lookback-hours'),
         outcome_horizon_hours:integerArg(flag(args,'--outcome-horizon-hours','24'),24,1,168,'outcome-horizon-hours')},
+      limits:{max_trade_pages:dryRunMaxTradePages,max_trades:dryRunMaxTrades},
       policy:{market:'BINANCE_SPOT_USDT',paper_trading:true,real_order_execution:false,credentials_used:false}
     },null,2)+'\n');
     return;
@@ -557,7 +641,7 @@ async function main() {
   const observationEnd = Math.min(latestClosedMinuteEnd, requestedOutcomeEnd);
   if (observationEnd < end) throw new Error('OUTCOME_OBSERVATION_WINDOW_INVALID');
   const maxPages = integerArg(flag(args, '--max-trade-pages', '500'), 500, 1, 1000, 'max-trade-pages');
-  const maxTrades = integerArg(flag(args, '--max-trades', '500000'), 500000, 1000, 1000000, 'max-trades');
+  const maxTrades = integerArg(flag(args, '--max-trades', '500000'), 500000, 1000, 2000000, 'max-trades');
   const output = resolve(flag(args, '--output', './.radarx-data/historical-replay-' + new Date(now).toISOString().replace(/[:.]/g, '-') + '.json'));
   const config = CONFIG;
   const client = new RestClient({...config.rest, baseUrls: config.rest.baseUrls ?? config.rest.urls});
@@ -651,6 +735,9 @@ async function main() {
       archiveAttempt = await fetchBinanceSpotAggTradesArchive(
         symbol, start - 65_000, end, {maxTrades}
       );
+      archiveAttempt = validateEmptyHistoricalTradeCoverage(archiveAttempt, {
+        candles: candleFetch.candles, startTime: start, endTime: end
+      });
       if (archiveAttempt.complete === true) tradeFetch = archiveAttempt;
     } catch (error) {
       archiveAttempt = {
@@ -666,12 +753,17 @@ async function main() {
         const restTradeFetch = await fetchAggregateTrades(
           client, symbol, start - 65_000, end, {maxPages, maxTrades}
         );
-        tradeFetch = restTradeFetch.complete === true
-          ? restTradeFetch
-          : {...restTradeFetch, coverage: {
-              ...(restTradeFetch.coverage || {}),
-              archive_attempt: archiveAttempt?.coverage || null
-            }};
+        const validatedRestTradeFetch = validateEmptyHistoricalTradeCoverage(restTradeFetch, {
+          candles: candleFetch.candles, startTime: start, endTime: end
+        });
+        tradeFetch = {
+          ...validatedRestTradeFetch,
+          coverage: {
+            ...(validatedRestTradeFetch.coverage || {}),
+            source: 'BINANCE_PUBLIC_REST',
+            archive_attempt: archiveAttempt?.coverage || null
+          }
+        };
       } catch (error) {
         // Neither verified archive nor complete REST coverage is evidence of full
         // trade history. Preserve both errors and continue in explicitly partial candle-only mode.
