@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
 import {RestClient,RestRateLimitError,retryAfterMs,estimateBinanceRequestWeight,sharedResponseCacheTtlMs,sharedResponseCacheExpiresAt,assertSharedBudgetWaitBound,calculateSharedBudgetWait} from '../market/binance-rest.mjs';
 import {CONFIG} from '../config.mjs';
 
@@ -665,4 +666,17 @@ test('TEST_FIXTURE: a long Retry-After never blocks a radar request for hours',a
   assert.ok(Date.now()-started<250,'long server cooldown must defer to the next scan instead of sleeping inside it');
   assert.equal(calls,1,'while the shared ban is active no extra request should be sent');
   assert.ok(client.health().rate_limited_until>Date.now()+80_000_000);
+});
+
+test('DHDTech PR market-source acceptance is read-only and rejects regional REST restriction',async()=>{
+  const workflow=await readFile(new URL(
+    '../../.github/workflows/pre-move-radar-acceptance.yml',import.meta.url
+  ),'utf8');
+  assert.match(workflow,/production_market_source_readonly:/);
+  assert.match(workflow,/if: github\.event_name == 'pull_request'/);
+  assert.match(workflow,/\$BASE\/healthz/);
+  assert.match(workflow,/\$BASE\/readyz/);
+  assert.match(workflow,/DHDTECH_REST_REGION_GUARD_NOT_CLEAR/);
+  assert.match(workflow,/DHDTECH_REST_NOT_LIVE/);
+  assert.doesNotMatch(workflow,/background=1|scan=1|real_order_execution:\\s*true/);
 });
