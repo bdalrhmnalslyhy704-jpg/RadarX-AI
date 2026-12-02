@@ -98,7 +98,9 @@ const phase2=[
   'phase2/tests/adaptive-trader-engine.test.mjs',
   'phase2/tests/adaptive-trader-api.test.mjs',
   'phase2/tests/adaptive-trader-worker.test.mjs',
-  'phase2/tests/adaptive-trader-execution.test.mjs'
+  'phase2/tests/adaptive-trader-execution.test.mjs',
+  'phase2/tests/neural-closure-data-builder.test.mjs',
+  'phase2/tests/neural-closure-secure-bundle.test.mjs'
 ];
 
 const scope=process.argv[2]||'all';

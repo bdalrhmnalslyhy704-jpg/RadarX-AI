@@ -645,13 +645,17 @@ export class RestClient {
           this.lastRequestDurationMs=Math.max(0,Date.now()-startedAt);
           attemptFailures.push(message);
           this.lastError=message;
-          if(error?.name==='RestRateLimitError'||error?.name==='ScanDeadlineError') break;
+          // HTTP 451 is an explicit regional restriction, not a transient host failure.
+          // Stop immediately; do not rotate across Binance hostnames after a restriction signal.
+          if(error?.name==='RestRateLimitError'||error?.name==='ScanDeadlineError'||
+             error?.name==='RestRegionRestrictedError') break;
         }finally{
           clearTimeout(tm);
           parentSignal?.removeEventListener('abort',abortFromParent);
         }
       }
-      if(error?.name==='RestRateLimitError'||error?.name==='ScanDeadlineError') throw error;
+      if(error?.name==='RestRateLimitError'||error?.name==='ScanDeadlineError'||
+         error?.name==='RestRegionRestrictedError') throw error;
       if(error&&attemptFailures.length){
         error.message=(String(error.message||'REST_REQUEST_FAILED')+
           ' attempts=['+attemptFailures.join(' | ')+']').slice(0,1500);
