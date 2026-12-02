@@ -313,47 +313,72 @@ test('TEST_FIXTURE: whole-scan abort interrupts a shared Binance cooldown wait',
 });
 
 
-test('TEST_FIXTURE: Binance HTTP 451 on one mirror falls back to the next official mirror',async()=>{
+test('TEST_FIXTURE: Binance HTTP 451 stops failover and blocks every later REST client',async()=>{
+  const {RestClient}=await import('../market/binance-rest.mjs?isolated-region-breaker-test');
   const calls=[];
-  const client=new RestClient({
+  const restricted=()=>({
+    status:451,ok:false,headers:new Map(),
+    clone(){return{text:async()=> 'Service unavailable from a restricted location according to Binance eligibility terms'}},
+    text:async()=> 'Service unavailable from a restricted location'
+  });
+  const first=new RestClient({
     baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com','https://api.binance.com'],
     timeoutMs:200,minIntervalMs:0,maxRequestsPerMinute:100,
-    fetchImpl:async url=>{
-      calls.push(new URL(url).host);
-      if(calls.length===1)return{
-        status:451,ok:false,headers:new Map(),
-        clone(){return{text:async()=> 'Service unavailable from a restricted location according to Binance eligibility terms'}},
-        text:async()=> 'Service unavailable from a restricted location'
-      };
-      return{status:200,ok:true,headers:new Map(),json:async()=>({source:'fallback'})};
-    }
+    fetchImpl:async url=>{calls.push(new URL(url).hostname);return restricted();}
   });
-  const result=await client.request('/api/v3/ticker/24hr',{symbol:'REGIONFALLBACKUSDT'});
-  assert.deepEqual(calls,['data-api.binance.vision','api-gcp.binance.com']);
-  assert.equal(result.data.source,'fallback');
-  assert.equal(result.source,'https://api-gcp.binance.com');
-  assert.equal(client.health().state,'LIVE');
+  await assert.rejects(first.request('/api/v3/ticker/24hr',{symbol:'REGIONBLOCKEDUSDT'}),error=>
+    error?.name==='RestRegionRestrictedError'&&error?.status===451&&
+    error?.host==='data-api.binance.vision'&&error?.code==='BINANCE_REGION_RESTRICTED');
+  assert.deepEqual(calls,['data-api.binance.vision'],'451 must stop before a second Binance host');
+  assert.equal(first.health().state,'REGION_RESTRICTED');
+  assert.equal(first.health().region_restricted,true);
+  assert.equal(first.health().last_attempts.length,1);
+  const second=new RestClient({
+    baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com'],
+    timeoutMs:200,minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:async url=>{calls.push(new URL(url).hostname);return{status:200,ok:true,headers:new Map(),json:async()=>({ok:true})};}
+  });
+  await assert.rejects(second.request('/api/v3/exchangeInfo'),error=>
+    error?.name==='RestRegionRestrictedError'&&error?.status===451);
+  assert.deepEqual(calls,['data-api.binance.vision'],'later clients must be blocked before cache/network');
+  assert.equal(second.health().state,'REGION_RESTRICTED');
 });
 
-test('TEST_FIXTURE: all Binance HTTP 451 mirrors are tried and reported as regional restriction',async()=>{
+test('TEST_FIXTURE: a transient primary failure may use the configured backup',async()=>{
+  const {RestClient}=await import('../market/binance-rest.mjs?transient-backup-isolation-test');
   const calls=[];
   const client=new RestClient({
-    baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com','https://api.binance.com'],
+    baseUrls:['https://primary-transient.test','https://backup-transient.test'],
     timeoutMs:200,minIntervalMs:0,maxRequestsPerMinute:100,
     fetchImpl:async url=>{
-      calls.push(new URL(url).host);
-      return{
-        status:451,ok:false,headers:new Map(),
-        clone(){return{text:async()=> 'Service unavailable from a restricted location according to Binance eligibility terms'}},
-        text:async()=> 'Service unavailable from a restricted location'
-      };
+      const host=new URL(url).hostname;calls.push(host);
+      if(host==='primary-transient.test')return{status:503,ok:false,headers:new Map(),json:async()=>({})};
+      return{status:200,ok:true,headers:new Map(),json:async()=>({source:'BACKUP_OK'})};
     }
   });
-  await assert.rejects(client.request('/api/v3/ticker/24hr',{symbol:'REGIONBLOCKEDUSDT'}),error=>
-    error?.name==='RestRegionRestrictedError'&&error?.status===451&&
-    String(error.message).includes('BINANCE_REGION_RESTRICTED')&&String(error.message).includes('attempts=['));
-  assert.deepEqual(calls,['data-api.binance.vision','api-gcp.binance.com','api.binance.com']);
-  assert.equal(client.health().state,'REGION_RESTRICTED');
+  const result=await client.request('/api/v3/ticker/24hr',{symbol:'TRANSIENTFAILUSDT'});
+  assert.deepEqual(calls,['primary-transient.test','backup-transient.test']);
+  assert.equal(result.data.source,'BACKUP_OK');
+  assert.equal(client.health().last_attempts.length,2);
+});
+
+test('TEST_FIXTURE: subsequent REST requests always start from the configured primary',async()=>{
+  const {RestClient}=await import('../market/binance-rest.mjs?primary-first-isolation-test');
+  const calls=[];
+  const client=new RestClient({
+    baseUrls:['https://primary-order.test','https://backup-order.test'],
+    timeoutMs:200,minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:async url=>{
+      const host=new URL(url).hostname;calls.push(host);
+      return host==='primary-order.test'
+        ?{status:503,ok:false,headers:new Map(),json:async()=>({})}
+        :{status:200,ok:true,headers:new Map(),json:async()=>({ok:true})};
+    }
+  });
+  await client.request('/api/v3/ticker/24hr',{symbol:'ORDERONEUSDT'});
+  assert.equal(client.currentBaseIndex,1);
+  await client.request('/api/v3/ticker/24hr',{symbol:'ORDERTWOUSDT'});
+  assert.deepEqual(calls,['primary-order.test','backup-order.test','primary-order.test','backup-order.test']);
 });
 
 test('TEST_FIXTURE: HTTP 429 records rate limit and retry-after without spamming fallback',async()=>{
