@@ -1,4 +1,5 @@
 # DHDTech Build 224 redeploy trigger: rebuild from the latest pinned Build 224 branch tip.
+# 2026-12-02 market-data HTTP 451 circuit-breaker and snapshot-cache fail-closed hardening.
 # This trigger follows the complete V5/TCN history-window, tensor-backfill and runtime-contract fixes.
 # Keep this Docker context aligned with the current branch; do not ship the earlier TCN image.
 # 2026-11-06 redeploy marker: deploy TCN selection-block calibration and split runtime/predictive acceptance gates.

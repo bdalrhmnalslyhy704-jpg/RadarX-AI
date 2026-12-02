@@ -66,6 +66,7 @@ export class RestRegionRestrictedError extends Error {
  * A process-wide budget + in-flight coalescing prevents the 11-radar fleet from
  * stampeding the public API at the same time.
  */
+// Shared across all REST and WebSocket consumers: an HTTP 451 is terminal for the process.
 const SHARED = {
   inflight: new Map(),
   cache: new Map(),
