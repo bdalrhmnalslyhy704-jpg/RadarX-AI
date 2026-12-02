@@ -60,7 +60,7 @@ const result = {
   fallback_policy: websocket === 'LIVE_MESSAGE' ? 'WEBSOCKET_LIVE' :
     websocket === 'HTTP_451' ? 'REGION_RESTRICTED_STOP' :
     rest === 'LIVE' ? 'USE_EXISTING_SHARED_REST_KLINE_OBSERVER_ONLY' : 'NO_TRANSPORT_AVAILABLE',
-  rest_requests_made_by_probe: websocket === 'LIVE_MESSAGE' ? 0 : 1,
+  rest_requests_made_by_probe: websocket === 'LIVE_MESSAGE' || websocket === 'HTTP_451' ? 0 : 1,
   per_symbol_rest_requests_added: 0,
   market_wide_cache_coverage_ready: false,
   note: 'Connectivity smoke test only; it does not warm all symbol klines or authorize Shadow.'
