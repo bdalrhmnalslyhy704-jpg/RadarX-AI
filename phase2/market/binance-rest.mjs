@@ -79,7 +79,8 @@ const SHARED = {
   // continue presenting cached payloads as a live source after restriction.
   regionRestrictedError: null,
   regionRestrictedAt: null,
-  activeControllers: new Set()
+  activeControllers: new Set(),
+  regionRestrictionListeners: new Set()
 };
 
 // Keep conservative count and request-weight ceilings. The request-budget
@@ -404,6 +405,27 @@ function cachedValue(key, now = Date.now()) {
   return item.value;
 }
 
+export function getBinanceRegionRestriction(){
+  const error=SHARED.regionRestrictedError;
+  return error?{
+    restricted:true,status:451,code:'BINANCE_REGION_RESTRICTED',
+    message:String(error.message||'BINANCE_REGION_RESTRICTED:HTTP_451'),
+    at:SHARED.regionRestrictedAt
+  }:null;
+}
+export function isBinanceRegionRestricted(){
+  return Boolean(SHARED.regionRestrictedError);
+}
+export function subscribeToBinanceRegionRestriction(listener){
+  if(typeof listener!=='function')throw new TypeError('BINANCE_REGION_RESTRICTION_LISTENER_REQUIRED');
+  SHARED.regionRestrictionListeners.add(listener);
+  const current=getBinanceRegionRestriction();
+  if(current){
+    try{listener(current);}catch{}
+  }
+  return ()=>SHARED.regionRestrictionListeners.delete(listener);
+}
+
 function assertGlobalRegionAccess(client,path){
   const error=SHARED.regionRestrictedError;
   if(!error)return;
@@ -419,6 +441,12 @@ function latchGlobalRegionRestriction(error,sourceController=null){
   if(!SHARED.regionRestrictedError){
     SHARED.regionRestrictedError=error;
     SHARED.regionRestrictedAt=Date.now();
+    const restriction=getBinanceRegionRestriction();
+    // Stop every market-data transport in this Node process. A REST 451 is
+    // a source-region restriction, not permission to keep consuming Binance WS.
+    for(const listener of [...SHARED.regionRestrictionListeners]){
+      try{listener(restriction);}catch{}
+    }
     // Cancel other in-flight REST work in this Node process immediately.
     // Their catch handlers observe the latched error and must not rotate hosts.
     for(const controller of SHARED.activeControllers){
