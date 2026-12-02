@@ -333,8 +333,8 @@ test('TEST_FIXTURE: Binance HTTP 451 is terminal and never rotates across offici
       assert.equal(error?.name,'RestRegionRestrictedError');
       assert.equal(error?.status,451);
       assert.match(error.message,/BINANCE_REGION_RESTRICTED/);
-      assert.match(error.message,/host=data-api\\.binance\\.vision/);
-      assert.doesNotMatch(error.message,/attempts=\\[/);
+      assert.ok(error.message.includes('host=data-api.binance.vision'));
+      assert.equal(error.message.includes('attempts=['),false);
       return true;
     }
   );
@@ -490,9 +490,9 @@ test('TEST_FIXTURE: regional HTTP 451 diagnostics preserve the first restricted 
     error=>{
       assert.equal(error.name,'RestRegionRestrictedError');
       assert.equal(error.status,451);
-      assert.match(error.message,/HTTP_451 path=\\/api\\/v3\\/exchangeInfo host=restricted-a\\.test/);
+      assert.ok(error.message.includes('HTTP_451 path=/api/v3/exchangeInfo host=restricted-a.test'));
       assert.match(error.message,/Service unavailable from a restricted location/);
-      assert.doesNotMatch(error.message,/attempts=\\[/);
+      assert.equal(error.message.includes('attempts=['),false);
       return true;
     }
   );
