@@ -73,7 +73,13 @@ const SHARED = {
   budgetQueue: Promise.resolve(),
   observedUsedWeight1m: null,
   observedUsedWeightAt: null,
-  klineObservers: new Set()
+  klineObservers: new Set(),
+  // One regional HTTP 451 applies to the source/IP for every radar client.
+  // Latch it process-wide so independent clients cannot rotate hosts or
+  // continue presenting cached payloads as a live source after restriction.
+  regionRestrictedError: null,
+  regionRestrictedAt: null,
+  activeControllers: new Set()
 };
 
 // Keep conservative count and request-weight ceilings. The request-budget
@@ -398,6 +404,32 @@ function cachedValue(key, now = Date.now()) {
   return item.value;
 }
 
+function assertGlobalRegionAccess(client,path){
+  const error=SHARED.regionRestrictedError;
+  if(!error)return;
+  client.state='REGION_RESTRICTED';
+  client.lastError=error.message;
+  client.lastRequestPath=path||client.lastRequestPath;
+  client.lastRequestPhase='REGION_RESTRICTED';
+  client.lastRequestHttpStatus=451;
+  throw error;
+}
+
+function latchGlobalRegionRestriction(error,sourceController=null){
+  if(!SHARED.regionRestrictedError){
+    SHARED.regionRestrictedError=error;
+    SHARED.regionRestrictedAt=Date.now();
+    // Cancel other in-flight REST work in this Node process immediately.
+    // Their catch handlers observe the latched error and must not rotate hosts.
+    for(const controller of SHARED.activeControllers){
+      if(controller!==sourceController&&!controller.signal.aborted){
+        try{controller.abort();}catch{}
+      }
+    }
+  }
+  return SHARED.regionRestrictedError;
+}
+
 function annotateClientSuccess(client, result, sourceIndex = null) {
   if (Number.isInteger(sourceIndex)) client.currentBaseIndex = sourceIndex;
   client.lastSuccessAt = Date.now();
@@ -432,7 +464,11 @@ export class RestClient {
     return ()=>SHARED.klineObservers.delete(observer);
   }
   health(){return {
-    state:this.state,request_class:this.requestClass,last_success_at:this.lastSuccessAt,last_error:this.lastError,
+    state:SHARED.regionRestrictedError?'REGION_RESTRICTED':this.state,
+    request_class:this.requestClass,last_success_at:this.lastSuccessAt,
+    last_error:SHARED.regionRestrictedError?.message||this.lastError,
+    region_restricted:Boolean(SHARED.regionRestrictedError),
+    region_restricted_at:SHARED.regionRestrictedAt,
     last_request_path:this.lastRequestPath,last_request_url:this.lastRequestUrl,
     last_request_phase:this.lastRequestPhase,last_request_http_status:this.lastRequestHttpStatus,
     last_request_started_at:this.lastRequestStartedAt,last_request_duration_ms:this.lastRequestDurationMs,
@@ -480,6 +516,9 @@ export class RestClient {
   }
   async request(path,query={}) {
     if(!String(path).startsWith('/api/v3/')) throw new Error('REST_PATH_NOT_ALLOWED');
+    // Check before cache lookup: a fresh-looking cached response must not hide
+    // a process-wide regional restriction observed by another radar client.
+    assertGlobalRegionAccess(this,path);
     const startedAt=Date.now();
     // RadarX consumes public Spot data only. Binance exchangeInfo defaults to
     // symbols with several permission classes; explicitly request active Spot
@@ -537,6 +576,7 @@ export class RestClient {
           this.state='ERROR';
           return error;
         },this.requestAbortSignal);
+        assertGlobalRegionAccess(this,path);
         return annotateClientSuccess(this,{data:shared.data,source:shared.source,receivedAt:Date.now()},null);
       }catch(error){
         this.lastError=String(error?.message??error);
@@ -562,11 +602,15 @@ export class RestClient {
         this.lastRequestPhase='WAIT_BUDGET';
         await this.waitBudget(path, requestQuery, {deadlineAtMs:this.requestDeadlineAtMs,signal:this.requestAbortSignal,onDeadline:assertRequestDeadline});
         assertRequestDeadline();
+        // Another radar may have observed HTTP 451 while this request waited
+        // for the shared budget. Do not issue its queued request after the latch.
+        assertGlobalRegionAccess(this,path);
         const idx=(this.currentBaseIndex+attempt)%this.baseUrls.length;
         const qs=new URLSearchParams(normalizedQuery(requestQuery));
         const url=this.baseUrls[idx]+path+(qs.toString()?'?'+qs:'');
         this.lastRequestUrl=url;this.lastRequestPhase='FETCH';
         const ac=new AbortController();
+        SHARED.activeControllers.add(ac);
         const parentSignal=this.requestAbortSignal;
         const abortFromParent=()=>{if(!ac.signal.aborted)ac.abort();};
         if(parentSignal?.aborted)abortFromParent();
@@ -611,6 +655,9 @@ export class RestClient {
             timeout.name='RestTimeoutError';
             return timeout;
           },ac.signal);
+          // A different in-flight request may have received HTTP 451 while this
+          // response body was being read. Never publish or cache a post-latch result.
+          assertGlobalRegionAccess(this,path);
           const result={data,source:this.baseUrls[idx],receivedAt:Date.now()};
           // Do not retain malformed/seconds-based Kline payloads in the short
           // shared cache: another consumer must be able to try REST fallback.
@@ -630,16 +677,21 @@ export class RestClient {
           this.lastRequestPhase='COMPLETE';this.lastRequestDurationMs=Math.max(0,Date.now()-startedAt);
           return result;
         }catch(e){
+          if(e?.name==='RestRegionRestrictedError')
+            latchGlobalRegionRestriction(e,ac);
+          const latchedRestriction=SHARED.regionRestrictedError;
           const timedOut=ac.signal.aborted||e?.name==='AbortError';
           const scanAborted=parentSignal?.aborted===true||
             (Number.isFinite(deadline)&&deadline>0&&Date.now()>=deadline);
-          error=scanAborted
-            ?new Error('MULTI_ANALYST_SCAN_DEADLINE_EXCEEDED')
-            :timedOut
-              ?new Error(`REST_REQUEST_TIMEOUT path=${path} timeout_ms=${requestTimeoutMs} base=${this.baseUrls[idx]}`)
-              :e;
-          if(scanAborted)error.name='ScanDeadlineError';
-          else if(timedOut)error.name='RestTimeoutError';
+          error=latchedRestriction
+            ?latchedRestriction
+            :scanAborted
+              ?new Error('MULTI_ANALYST_SCAN_DEADLINE_EXCEEDED')
+              :timedOut
+                ?new Error(`REST_REQUEST_TIMEOUT path=${path} timeout_ms=${requestTimeoutMs} base=${this.baseUrls[idx]}`)
+                :e;
+          if(!latchedRestriction&&scanAborted)error.name='ScanDeadlineError';
+          else if(!latchedRestriction&&timedOut)error.name='RestTimeoutError';
           const message=String(error?.message??error).slice(0,260);
           this.lastRequestPhase='ATTEMPT_FAILED';
           this.lastRequestDurationMs=Math.max(0,Date.now()-startedAt);
@@ -652,6 +704,7 @@ export class RestClient {
         }finally{
           clearTimeout(tm);
           parentSignal?.removeEventListener('abort',abortFromParent);
+          SHARED.activeControllers.delete(ac);
         }
       }
       if(error?.name==='RestRateLimitError'||error?.name==='ScanDeadlineError'||
@@ -668,9 +721,10 @@ export class RestClient {
       const result=await task;
       return annotateClientSuccess(this,{data:result.data,source:result.source,receivedAt:Date.now()},null);
     }catch(error){
-      this.state=error?.name==='RestRateLimitError'?'RATE_LIMITED':
-        error?.name==='RestRegionRestrictedError'?'REGION_RESTRICTED':'ERROR';
-      this.lastError=String(error?.message??error).slice(0,1500);
+      this.state=SHARED.regionRestrictedError?'REGION_RESTRICTED':
+        error?.name==='RestRateLimitError'?'RATE_LIMITED':'ERROR';
+      this.lastError=SHARED.regionRestrictedError?.message||
+        String(error?.message??error).slice(0,1500);
       this.lastRequestPhase='FAILED';this.lastRequestDurationMs=Math.max(0,Date.now()-startedAt);
       throw error;
     }finally{

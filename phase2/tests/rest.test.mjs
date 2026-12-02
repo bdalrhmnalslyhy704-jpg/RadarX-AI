@@ -314,8 +314,9 @@ test('TEST_FIXTURE: whole-scan abort interrupts a shared Binance cooldown wait',
 
 
 test('TEST_FIXTURE: Binance HTTP 451 is terminal and never rotates across official mirrors',async()=>{
+  const {RestClient:RestrictedRestClient}=await import('../market/binance-rest.mjs?terminal-451-host-test');
   const calls=[];
-  const client=new RestClient({
+  const client=new RestrictedRestClient({
     baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com','https://api.binance.com'],
     timeoutMs:200,minIntervalMs:0,maxRequestsPerMinute:100,
     fetchImpl:async url=>{
@@ -468,9 +469,10 @@ test('TEST_FIXTURE: full-market batch ticker snapshot is multiplexed across rada
 
 
 test('TEST_FIXTURE: regional HTTP 451 diagnostics preserve the first restricted host and stop',async()=>{
+  const {RestClient:RestrictedRestClient}=await import('../market/binance-rest.mjs?terminal-451-diagnostic-test');
   const hosts=['https://restricted-a.test','https://restricted-b.test'];
   const seen=[];
-  const client=new RestClient({
+  const client=new RestrictedRestClient({
     baseUrls:hosts,
     minIntervalMs:0,
     maxRequestsPerMinute:100,
@@ -498,6 +500,42 @@ test('TEST_FIXTURE: regional HTTP 451 diagnostics preserve the first restricted 
   );
   assert.deepEqual(seen,['restricted-a.test']);
   assert.equal(client.health().state,'REGION_RESTRICTED');
+});
+
+test('HTTP 451 latches a process-wide REST circuit across clients and blocks cached payloads',async()=>{
+  const {RestClient:RestrictedRestClient}=await import('../market/binance-rest.mjs?process-wide-451-circuit-test');
+  let cachedFetches=0,blockedFetches=0;
+  const cachedClient=new RestrictedRestClient({
+    baseUrls:['https://cache-before-restriction.test'],
+    minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:async()=>{cachedFetches++;return{
+      status:200,ok:true,headers:new Map(),json:async()=>({market:'cached-before-451'})
+    };}
+  });
+  const blockedClient=new RestrictedRestClient({
+    baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com'],
+    minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:async url=>{blockedFetches++;return{
+      status:451,ok:false,headers:new Map(),
+      clone:()=>({text:async()=>'Service unavailable from a restricted location'})
+    };}
+  });
+  await cachedClient.request('/api/v3/ticker/24hr',{symbol:'CACHEDUSDT'});
+  assert.equal(cachedFetches,1);
+  await assert.rejects(
+    blockedClient.request('/api/v3/ticker/24hr',{symbol:'BLOCKEDUSDT'}),
+    error=>error.name==='RestRegionRestrictedError'&&error.status===451
+  );
+  await assert.rejects(
+    cachedClient.request('/api/v3/ticker/24hr',{symbol:'CACHEDUSDT'}),
+    error=>error.name==='RestRegionRestrictedError'&&error.status===451
+  );
+  const health=cachedClient.health();
+  assert.equal(blockedFetches,1,'the first 451 must stop before a second Binance hostname');
+  assert.equal(cachedFetches,1,'a previously cached response must not be served after the regional block');
+  assert.equal(health.region_restricted,true);
+  assert.equal(health.state,'REGION_RESTRICTED');
+  assert.ok(Number.isFinite(health.region_restricted_at));
 });
 
 test('TEST_FIXTURE: REST timeout errors identify the timed-out endpoint and fallback host',async()=>{
