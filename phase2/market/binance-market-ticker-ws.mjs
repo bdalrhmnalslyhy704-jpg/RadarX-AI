@@ -1,5 +1,6 @@
 import WebSocket from 'ws';
 import {randomUUID} from 'node:crypto';
+import {isBinanceRegionRestricted,getBinanceRegionRestriction,subscribeToBinanceRegionRestriction,reportBinanceRegionRestriction} from './binance-rest.mjs';
 
 const normalizeTicker = x => {
   if (!x || typeof x !== 'object') return null;
@@ -75,11 +76,14 @@ export class BinanceAllMarketTickerClient {
     this.connectionOpenedAt = null;
     this.state = 'STOPPED';
     this.connectionId = null;
+    this.unsubscribeRegionRestriction = null;
   }
 
   health() {
     return {
-      state: this.state,
+      state: isBinanceRegionRestricted() ? 'REGION_RESTRICTED' : this.state,
+      region_restricted: isBinanceRegionRestricted(),
+      region_restriction: getBinanceRegionRestriction(),
       last_message_at: this.lastMessageAt,
       last_connected_at: this.lastConnectedAt,
       reconnect_attempts: this.reconnectCount,
@@ -96,6 +100,15 @@ export class BinanceAllMarketTickerClient {
   start() {
     if (this.running) return;
     this.running = true;
+    const unsubscribe = subscribeToBinanceRegionRestriction(
+      restriction => this.stopForRegionRestriction(restriction)
+    );
+    this.unsubscribeRegionRestriction = unsubscribe;
+    if (!this.running) {
+      this.unsubscribeRegionRestriction?.();
+      this.unsubscribeRegionRestriction = null;
+      return;
+    }
     this.attempt = 0;
     this.connect();
   }
@@ -104,10 +117,35 @@ export class BinanceAllMarketTickerClient {
     this.running = false;
     for (const t of [this.timer, this.heartbeatTimer, this.connectionTimer]) if (t) clearTimeout(t);
     this.timer = this.heartbeatTimer = this.connectionTimer = null;
-    try { this.socket?.close(); } catch {}
+    this.unsubscribeRegionRestriction?.();
+    this.unsubscribeRegionRestriction = null;
+    const socket = this.socket;
     this.socket = null;
-    this.state = 'STOPPED';
-    this.onState(this.state);
+    this.connectionId = null;
+    try { socket?.close(); } catch {}
+    this.state = isBinanceRegionRestricted() ? 'REGION_RESTRICTED' : 'STOPPED';
+    this.onState(this.state, isBinanceRegionRestricted() ? 'BINANCE_REGION_RESTRICTED:HTTP_451' : undefined);
+  }
+
+  stopForRegionRestriction(restriction = getBinanceRegionRestriction()) {
+    if (!this.running && this.state === 'REGION_RESTRICTED') return;
+    this.running = false;
+    for (const t of [this.timer, this.heartbeatTimer, this.connectionTimer]) if (t) clearTimeout(t);
+    this.timer = this.heartbeatTimer = this.connectionTimer = null;
+    this.unsubscribeRegionRestriction?.();
+    this.unsubscribeRegionRestriction = null;
+    const socket = this.socket;
+    this.socket = null;
+    this.connectionId = null;
+    try {
+      if (typeof socket?.terminate === 'function') socket.terminate();
+      else socket?.close();
+    } catch {}
+    const reason = String(restriction?.message || 'BINANCE_REGION_RESTRICTED:HTTP_451');
+    this.lastConnectionFailure = reason;
+    this.lastDisconnectReason = reason;
+    this.state = 'REGION_RESTRICTED';
+    this.onState(this.state, reason);
   }
 
   url() {
@@ -129,6 +167,7 @@ export class BinanceAllMarketTickerClient {
   }
 
   scheduleReconnect(reason) {
+    if (isBinanceRegionRestricted()) { this.stopForRegionRestriction(); return; }
     if (!this.running) return;
     this.state = 'BACKING_OFF';
     this.onState(this.state, reason);
@@ -144,6 +183,7 @@ export class BinanceAllMarketTickerClient {
   }
 
   connect() {
+    if (isBinanceRegionRestricted()) { this.stopForRegionRestriction(); return; }
     if (!this.running) return;
     this.state = 'CONNECTING';
     this.onState(this.state);
@@ -161,7 +201,11 @@ export class BinanceAllMarketTickerClient {
       return;
     }
     this.socket = socket;
-    const guard = fn => (...args) => { if (this.connectionId === id) fn(...args); };
+    const guard = fn => (...args) => {
+      if (this.connectionId !== id) return;
+      if (isBinanceRegionRestricted()) { this.stopForRegionRestriction(); return; }
+      fn(...args);
+    };
 
     socket.on('open', guard(() => {
       this.lastConnectedAt = Date.now();
@@ -206,10 +250,14 @@ export class BinanceAllMarketTickerClient {
     socket.on('ping', guard(() => { try { socket.pong?.(); } catch {} }));
     socket.on('unexpected-response', guard((request, response) => {
       const status = Number(response?.statusCode);
+      try { response?.resume?.(); } catch {}
+      if (status === 451) {
+        reportBinanceRegionRestriction('BINANCE_REGION_RESTRICTED:WS_HTTP_451');
+        return;
+      }
       const reason = Number.isFinite(status) && status > 0 ? 'WS_HTTP_' + status : 'WS_UNEXPECTED_RESPONSE';
       this.lastConnectionFailure = reason;
       this.onState(this.state, reason);
-      try { response?.resume?.(); } catch {}
       try { socket.terminate?.(); } catch { try { socket.close(); } catch {} }
     }));
     socket.on('error', guard(error => {
@@ -241,6 +289,7 @@ export class BinanceAllMarketTickerClient {
   }
 
   checkHeartbeat(socket) {
+    if (isBinanceRegionRestricted()) { this.stopForRegionRestriction(); return; }
     if (!this.running || this.socket !== socket) return;
     if (this.lastMessageAt && Date.now() - this.lastMessageAt > this.heartbeatTimeoutMs) {
       const ageMs = Date.now() - this.lastMessageAt;

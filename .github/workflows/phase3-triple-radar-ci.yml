@@ -15,6 +15,7 @@ on:
       - fix-radar-runtime-return-market-data
       - radar6-doomsday-20261005
       - build224-multi-analyst-20261007
+      - fix/build224-market-data-cohort-integration-20261202
       - build224-doomsday-muqawim-sniper-v1
       - build224-falcon-eye-ogn-v1
       - build224-persistent-archive-20261009
@@ -206,4 +207,7 @@ jobs:
         env:
           RADARX_EMULATOR_API_LEVEL: "29"
           RADARX_APK_PATH: android/app/build/outputs/apk/debug/app-debug.apk
+          # Explicitly permits the emulator's TCG software CPU mode on runners
+          # that do not expose /dev/kvm; the smoke script enables it only then.
+          ANDROID_I_WANT_MY_TCG: "yes"
         run: bash android/run-emulator-smoke.sh

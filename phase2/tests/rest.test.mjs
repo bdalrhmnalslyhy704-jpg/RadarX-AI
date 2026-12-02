@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
 import {RestClient,RestRateLimitError,retryAfterMs,estimateBinanceRequestWeight,sharedResponseCacheTtlMs,sharedResponseCacheExpiresAt,assertSharedBudgetWaitBound,calculateSharedBudgetWait} from '../market/binance-rest.mjs';
 import {CONFIG} from '../config.mjs';
 
@@ -313,31 +314,10 @@ test('TEST_FIXTURE: whole-scan abort interrupts a shared Binance cooldown wait',
 });
 
 
-test('TEST_FIXTURE: Binance HTTP 451 on one mirror falls back to the next official mirror',async()=>{
+test('TEST_FIXTURE: Binance HTTP 451 is terminal and never rotates across official mirrors',async()=>{
+  const {RestClient:RestrictedRestClient}=await import('../market/binance-rest.mjs?terminal-451-host-test');
   const calls=[];
-  const client=new RestClient({
-    baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com','https://api.binance.com'],
-    timeoutMs:200,minIntervalMs:0,maxRequestsPerMinute:100,
-    fetchImpl:async url=>{
-      calls.push(new URL(url).host);
-      if(calls.length===1)return{
-        status:451,ok:false,headers:new Map(),
-        clone(){return{text:async()=> 'Service unavailable from a restricted location according to Binance eligibility terms'}},
-        text:async()=> 'Service unavailable from a restricted location'
-      };
-      return{status:200,ok:true,headers:new Map(),json:async()=>({source:'fallback'})};
-    }
-  });
-  const result=await client.request('/api/v3/ticker/24hr',{symbol:'REGIONFALLBACKUSDT'});
-  assert.deepEqual(calls,['data-api.binance.vision','api-gcp.binance.com']);
-  assert.equal(result.data.source,'fallback');
-  assert.equal(result.source,'https://api-gcp.binance.com');
-  assert.equal(client.health().state,'LIVE');
-});
-
-test('TEST_FIXTURE: all Binance HTTP 451 mirrors are tried and reported as regional restriction',async()=>{
-  const calls=[];
-  const client=new RestClient({
+  const client=new RestrictedRestClient({
     baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com','https://api.binance.com'],
     timeoutMs:200,minIntervalMs:0,maxRequestsPerMinute:100,
     fetchImpl:async url=>{
@@ -349,10 +329,18 @@ test('TEST_FIXTURE: all Binance HTTP 451 mirrors are tried and reported as regio
       };
     }
   });
-  await assert.rejects(client.request('/api/v3/ticker/24hr',{symbol:'REGIONBLOCKEDUSDT'}),error=>
-    error?.name==='RestRegionRestrictedError'&&error?.status===451&&
-    String(error.message).includes('BINANCE_REGION_RESTRICTED')&&String(error.message).includes('attempts=['));
-  assert.deepEqual(calls,['data-api.binance.vision','api-gcp.binance.com','api.binance.com']);
+  await assert.rejects(
+    client.request('/api/v3/ticker/24hr',{symbol:'REGIONBLOCKEDUSDT'}),
+    error=>{
+      assert.equal(error?.name,'RestRegionRestrictedError');
+      assert.equal(error?.status,451);
+      assert.match(error.message,/BINANCE_REGION_RESTRICTED/);
+      assert.ok(error.message.includes('host=data-api.binance.vision'));
+      assert.equal(error.message.includes('attempts=['),false);
+      return true;
+    }
+  );
+  assert.deepEqual(calls,['data-api.binance.vision']);
   assert.equal(client.health().state,'REGION_RESTRICTED');
 });
 
@@ -481,10 +469,11 @@ test('TEST_FIXTURE: full-market batch ticker snapshot is multiplexed across rada
 });
 
 
-test('TEST_FIXTURE: HTTP 451 diagnostics try each configured mirror and retain regional restriction',async()=>{
+test('TEST_FIXTURE: regional HTTP 451 diagnostics preserve the first restricted host and stop',async()=>{
+  const {RestClient:RestrictedRestClient}=await import('../market/binance-rest.mjs?terminal-451-diagnostic-test');
   const hosts=['https://restricted-a.test','https://restricted-b.test'];
   const seen=[];
-  const client=new RestClient({
+  const client=new RestrictedRestClient({
     baseUrls:hosts,
     minIntervalMs:0,
     maxRequestsPerMinute:100,
@@ -504,15 +493,86 @@ test('TEST_FIXTURE: HTTP 451 diagnostics try each configured mirror and retain r
     error=>{
       assert.equal(error.name,'RestRegionRestrictedError');
       assert.equal(error.status,451);
-      assert.match(error.message,/HTTP_451 path=\/api\/v3\/exchangeInfo host=restricted-b\.test/);
-      assert.match(error.message,/attempts=.*restricted-a\.test/);
-      assert.match(error.message,/attempts=.*restricted-b\.test/);
+      assert.ok(error.message.includes('HTTP_451 path=/api/v3/exchangeInfo host=restricted-a.test'));
       assert.match(error.message,/Service unavailable from a restricted location/);
+      assert.equal(error.message.includes('attempts=['),false);
       return true;
     }
   );
-  assert.deepEqual(seen,['restricted-a.test','restricted-b.test']);
+  assert.deepEqual(seen,['restricted-a.test']);
   assert.equal(client.health().state,'REGION_RESTRICTED');
+});
+
+test('HTTP 451 aborts in-flight requests owned by other radar clients before they can rotate',async()=>{
+  const {RestClient:RestrictedRestClient}=await import('../market/binance-rest.mjs?process-wide-451-inflight-test');
+  let slowCalls=0,restrictedCalls=0,slowStartedResolve;
+  const slowStarted=new Promise(resolve=>{slowStartedResolve=resolve;});
+  const slowClient=new RestrictedRestClient({
+    baseUrls:['https://slow-first.test','https://slow-fallback.test'],
+    minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:(_url,{signal})=>{
+      slowCalls++;slowStartedResolve();
+      return new Promise((resolve,reject)=>{
+        signal.addEventListener('abort',()=>reject(new Error('This operation was aborted')),{once:true});
+      });
+    }
+  });
+  const restrictedClient=new RestrictedRestClient({
+    baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com'],
+    minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:async()=>{
+      restrictedCalls++;
+      return {status:451,ok:false,headers:new Map(),
+        clone:()=>({text:async()=>'Service unavailable from a restricted location'})};
+    }
+  });
+  const pending=slowClient.request('/api/v3/klines',{symbol:'SLOWUSDT',interval:'15m'});
+  await slowStarted;
+  await assert.rejects(
+    restrictedClient.request('/api/v3/exchangeInfo'),
+    error=>error.name==='RestRegionRestrictedError'&&error.status===451
+  );
+  await assert.rejects(pending,error=>error.name==='RestRegionRestrictedError'&&error.status===451);
+  assert.equal(slowCalls,1,'the in-flight request must be aborted instead of rotating to its fallback host');
+  assert.equal(restrictedCalls,1,'the restricted request must stop at its first host');
+  assert.equal(slowClient.health().region_restricted,true);
+  assert.equal(slowClient.health().state,'REGION_RESTRICTED');
+});
+
+test('HTTP 451 latches a process-wide REST circuit across clients and blocks cached payloads',async()=>{
+  const {RestClient:RestrictedRestClient}=await import('../market/binance-rest.mjs?process-wide-451-circuit-test');
+  let cachedFetches=0,blockedFetches=0;
+  const cachedClient=new RestrictedRestClient({
+    baseUrls:['https://cache-before-restriction.test'],
+    minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:async()=>{cachedFetches++;return{
+      status:200,ok:true,headers:new Map(),json:async()=>({market:'cached-before-451'})
+    };}
+  });
+  const blockedClient=new RestrictedRestClient({
+    baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com'],
+    minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:async url=>{blockedFetches++;return{
+      status:451,ok:false,headers:new Map(),
+      clone:()=>({text:async()=>'Service unavailable from a restricted location'})
+    };}
+  });
+  await cachedClient.request('/api/v3/ticker/24hr',{symbol:'CACHEDUSDT'});
+  assert.equal(cachedFetches,1);
+  await assert.rejects(
+    blockedClient.request('/api/v3/ticker/24hr',{symbol:'BLOCKEDUSDT'}),
+    error=>error.name==='RestRegionRestrictedError'&&error.status===451
+  );
+  await assert.rejects(
+    cachedClient.request('/api/v3/ticker/24hr',{symbol:'CACHEDUSDT'}),
+    error=>error.name==='RestRegionRestrictedError'&&error.status===451
+  );
+  const health=cachedClient.health();
+  assert.equal(blockedFetches,1,'the first 451 must stop before a second Binance hostname');
+  assert.equal(cachedFetches,1,'a previously cached response must not be served after the regional block');
+  assert.equal(health.region_restricted,true);
+  assert.equal(health.state,'REGION_RESTRICTED');
+  assert.ok(Number.isFinite(health.region_restricted_at));
 });
 
 test('TEST_FIXTURE: REST timeout errors identify the timed-out endpoint and fallback host',async()=>{
@@ -606,4 +666,25 @@ test('TEST_FIXTURE: a long Retry-After never blocks a radar request for hours',a
   assert.ok(Date.now()-started<250,'long server cooldown must defer to the next scan instead of sleeping inside it');
   assert.equal(calls,1,'while the shared ban is active no extra request should be sent');
   assert.ok(client.health().rate_limited_until>Date.now()+80_000_000);
+});
+
+test('DHDTech PR market-source acceptance is read-only and rejects regional REST restriction',async()=>{
+  const workflow=await readFile(new URL(
+    '../../.github/workflows/pre-move-radar-acceptance.yml',import.meta.url
+  ),'utf8');
+  assert.match(workflow,/production_market_source_readonly:/);
+  assert.match(workflow,/if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/build224-multi-analyst-20261007'/);
+  assert.match(workflow,/\$BASE\/healthz/);
+  assert.match(workflow,/\$BASE\/readyz/);
+  assert.match(workflow,/DHDTECH_REST_REGION_GUARD_NOT_CLEAR/);
+  assert.match(workflow,/DHDTECH_REST_NOT_LIVE/);
+  assert.doesNotMatch(workflow,/background=1|scan=1|real_order_execution:\\s*true/);
+});
+
+test('connectivity smoke reports zero REST requests when WebSocket returns terminal HTTP 451',async()=>{
+  const source=await readFile(new URL(
+    '../tests/market-data-connectivity-smoke.mjs',import.meta.url
+  ),'utf8');
+  assert.match(source,/websocket === 'LIVE_MESSAGE' \|\| websocket === 'HTTP_451' \? 0 : 1/);
+  assert.match(source,/websocket === 'HTTP_451' \? 'NOT_ATTEMPTED_REGION_RESTRICTED'/);
 });

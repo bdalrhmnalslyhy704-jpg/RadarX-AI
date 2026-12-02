@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - build224-multi-analyst-20261007
+      - fix/build224-market-data-cohort-integration-20261202
   pull_request:
     branches:
       - build224-multi-analyst-20261007
@@ -95,6 +96,53 @@ jobs:
               description: passed ? 'Pre-Move tests and Phase 2 regression passed' : 'Pre-Move tests or Phase 2 regression failed',
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
             });
+
+  production_market_source_readonly:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/build224-multi-analyst-20261007'
+    name: Post-deploy read-only DHDTech REST source acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      BASE: ${{ vars.RADARX_BACKEND_BASE_URL || 'https://radarx-backend.dhdtech.site' }}
+    steps:
+      - name: Read production health without triggering scans or changing deployment
+        run: |
+          set -euo pipefail
+          HEALTH_CODE="$(curl --location --silent --show-error --connect-timeout 10 --max-time 25 -o "$RUNNER_TEMP/dhd-health.json" -w "%{http_code}" "$BASE/healthz")"
+          if [[ "$HEALTH_CODE" != "200" ]]; then
+            echo "::error::DHDTech /healthz returned HTTP $HEALTH_CODE."
+            cat "$RUNNER_TEMP/dhd-health.json" 2>/dev/null || true
+            exit 1
+          fi
+          READY_CODE="$(curl --location --silent --show-error --connect-timeout 10 --max-time 25 -o "$RUNNER_TEMP/dhd-ready.json" -w "%{http_code}" "$BASE/readyz" || true)"
+          HEALTH_CODE="$HEALTH_CODE" READY_CODE="$READY_CODE" node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const health=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/dhd-health.json','utf8'));
+          const rest=health.rest||null;
+          if(!rest)throw new Error('DHDTECH_REST_HEALTH_MISSING');
+          if(rest.region_restricted!==false||rest.state==='REGION_RESTRICTED')
+            throw new Error('DHDTECH_REST_REGION_GUARD_NOT_CLEAR:'+JSON.stringify({
+              state:rest.state||null,region_restricted:rest.region_restricted??null,
+              last_error:rest.last_error||null,last_request_http_status:rest.last_request_http_status??null
+            }));
+          if(rest.state!=='LIVE')
+            throw new Error('DHDTECH_REST_NOT_LIVE:'+JSON.stringify({
+              state:rest.state||null,last_error:rest.last_error||null,
+              last_request_http_status:rest.last_request_http_status??null
+            }));
+          const report={
+            status:'DHDTECH_READ_ONLY_REST_SOURCE_LIVE',
+            health_http:Number(process.env.HEALTH_CODE),
+            ready_http:Number(process.env.READY_CODE)||null,
+            rest_state:rest.state,
+            region_restricted:rest.region_restricted,
+            current_base_host:rest.current_base_url?new URL(rest.current_base_url).host:null,
+            last_success_at:rest.last_success_at||null,
+            last_request_http_status:rest.last_request_http_status??null,
+            live_orders:false
+          };
+          console.log(JSON.stringify(report,null,2));
+          NODE
 
   live_backend:
     # Live DHDTech is a production check. Run after a Dockerfile redeploy-trigger

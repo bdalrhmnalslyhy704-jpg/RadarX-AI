@@ -645,12 +645,40 @@ test('market snapshot service obtains exchange universe, tickers and candles fro
   assert.equal(fastRequests[0].query.endTime,undefined,
     'the 5m lane keeps only the latest completed-candle window');
   assert.ok(requestEvents.indexOf('asset-15m-backfill-start')>=0);
-  assert.ok(requestEvents.indexOf('asset-15m-backfill-start')<requestEvents.indexOf('5m-resolved'),
-    'the primary 15m historical page must start before the optional 5m request is awaited');
+  assert.ok(requestEvents.indexOf('asset-15m-backfill-start')<requestEvents.indexOf('5m-start'),
+    'the older primary 15m history page must finish before the optional 5m request starts');
+  assert.ok(requestEvents.indexOf('5m-start')<requestEvents.indexOf('5m-resolved'),
+    'the optional 5m request must resolve only after it is scheduled');
 });
 
 
 
+
+test('snapshot reports 15m historical backfill errors separately from optional 5m errors',async()=>{
+  const f=marketFixture();
+  const rest={async request(path,query={}){
+    if(path==='/api/v3/exchangeInfo')return {data:{symbols:[
+      {symbol:'TESTUSDT',status:'TRADING',quoteAsset:'USDT',isSpotTradingAllowed:true,permissions:['SPOT']}
+    ]},source:'https://data-api.binance.vision',receivedAt:f.now};
+    if(path==='/api/v3/ticker/24hr')return {data:[{...f.ticker,quoteVolume:'5000000'}],
+      source:'https://data-api.binance.vision',receivedAt:f.now};
+    if(path==='/api/v3/klines'&&query.symbol==='TESTUSDT'&&query.interval==='15m'&&query.endTime)
+      throw new Error('TEST_15M_HISTORICAL_BACKFILL_FAILED');
+    if(path==='/api/v3/klines'&&query.symbol==='TESTUSDT'&&query.interval==='5m')
+      throw new Error('TEST_5M_MICRO_WINDOW_FAILED');
+    if(path==='/api/v3/klines')return {data:f.klines.data,
+      source:'https://data-api.binance.vision',receivedAt:f.now};
+    throw new Error('UNEXPECTED_REQUEST '+path);
+  }};
+  const snapshot=await createAdaptiveTraderSnapshotService({rest,ttlMs:0})({limit:20,now:f.now});
+  assert.equal(snapshot.status,'LIVE_DATA');
+  assert.equal(snapshot.universe.asset_15m_backfill_failures,1);
+  assert.deepEqual(snapshot.universe.asset_15m_backfill_error_samples.map(row=>row.symbol),['TESTUSDT']);
+  assert.equal(snapshot.universe.asset_5m_backfill_failures,1);
+  assert.deepEqual(snapshot.universe.asset_5m_backfill_error_samples.map(row=>row.symbol),['TESTUSDT']);
+  assert.match(snapshot.universe.asset_15m_backfill_error_samples[0].error,/TEST_15M_HISTORICAL_BACKFILL_FAILED/);
+  assert.match(snapshot.universe.asset_5m_backfill_error_samples[0].error,/TEST_5M_MICRO_WINDOW_FAILED/);
+});
 
 test('TEST_FIXTURE: a timed-out adaptive-trader snapshot flight is evicted so the next market scan can recover',async()=>{
   const f=marketFixture();

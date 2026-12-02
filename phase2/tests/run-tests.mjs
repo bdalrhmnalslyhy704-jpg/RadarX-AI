@@ -90,6 +90,7 @@ const phase2=[
   'phase2/tests/scan-scheduler.test.mjs',
   'phase2/tests/symbol-deep-scan.test.mjs',
   'phase2/tests/ws.test.mjs',
+  'phase2/tests/binance-region-restriction.test.mjs',
   'phase2/tests/market-wide-light-scan.test.mjs',
   'phase2/tests/market-wide-shadow-experiment.test.mjs',
   'phase2/tests/unified-feature-engine.test.mjs',
@@ -98,7 +99,9 @@ const phase2=[
   'phase2/tests/adaptive-trader-engine.test.mjs',
   'phase2/tests/adaptive-trader-api.test.mjs',
   'phase2/tests/adaptive-trader-worker.test.mjs',
-  'phase2/tests/adaptive-trader-execution.test.mjs'
+  'phase2/tests/adaptive-trader-execution.test.mjs',
+  'phase2/tests/neural-closure-data-builder.test.mjs',
+  'phase2/tests/neural-closure-secure-bundle.test.mjs'
 ];
 
 const scope=process.argv[2]||'all';

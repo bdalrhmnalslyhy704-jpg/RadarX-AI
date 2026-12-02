@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {BinanceStreamClient} from '../market/binance-ws.mjs';
 import {resolvePublicSpotWsUrls} from '../config.mjs';
+import {RestClient,isBinanceRegionRestricted} from '../market/binance-rest.mjs';
 
 class Socket{
   static instances=[];
@@ -135,12 +137,12 @@ test('TEST_FIXTURE: ticker websocket records HTTP rejection status before retry'
   client.start();
   let resumed=false;
   Socket.instances[0].emit('unexpected-response',{},{
-    statusCode:451,
+    statusCode:503,
     resume(){resumed=true;}
   });
   assert.equal(resumed,true);
-  assert.ok(states.some(x=>x.reason==='WS_HTTP_451'));
-  assert.equal(client.health().last_disconnect_reason,'WS_HTTP_451');
+  assert.ok(states.some(x=>x.reason==='WS_HTTP_503'));
+  assert.equal(client.health().last_disconnect_reason,'WS_HTTP_503');
   client.stop();
 });
 test('TEST_FIXTURE: normalizes Binance Spot mini tickers without pretending trade count is available',()=>{
@@ -161,4 +163,129 @@ test('TEST_FIXTURE: supported all-market mini ticker stream uses the raw Binance
   client.urlIndex=1;
   assert.equal(client.url(),'wss://stream.binance.com:9443/ws/!miniTicker@arr');
   client.stop();
+});
+
+
+test('HTTP 451 from Binance REST stops existing and future Binance WebSocket market feeds process-wide',async()=>{
+  Socket.instances.length=0;
+  const streamStates=[],tickerStates=[];
+  const stream=new BinanceStreamClient({
+    urls:['wss://data-stream.binance.vision/stream'],
+    streams:['btcusdt@kline_15m'],
+    WebSocketImpl:Socket,heartbeatTimeoutMs:1000,maxConnectionMs:1000,
+    onState:(state,reason)=>streamStates.push({state,reason})
+  });
+  const ticker=new BinanceAllMarketTickerClient({
+    urls:['wss://data-stream.binance.vision/stream'],
+    WebSocketImpl:Socket,heartbeatTimeoutMs:1000,maxConnectionMs:1000,
+    onState:(state,reason)=>tickerStates.push({state,reason})
+  });
+  stream.start();
+  ticker.start();
+  assert.equal(Socket.instances.length,2);
+  const streamSocket=Socket.instances[0],tickerSocket=Socket.instances[1];
+  streamSocket.emit('open');
+  tickerSocket.emit('open');
+  assert.equal(stream.health().state,'LIVE');
+  assert.equal(ticker.health().state,'LIVE');
+
+  const rest=new RestClient({
+    baseUrls:['https://data-api.binance.vision','https://api-gcp.binance.com'],
+    minIntervalMs:0,maxRequestsPerMinute:100,
+    fetchImpl:async()=>({
+      status:451,ok:false,headers:new Map(),
+      clone:()=>({text:async()=>'Service unavailable from a restricted location'})
+    })
+  });
+  await assert.rejects(
+    rest.request('/api/v3/time'),
+    error=>error.status===451&&error.name==='RestRegionRestrictedError'
+  );
+
+  assert.equal(isBinanceRegionRestricted(),true);
+  assert.equal(stream.running,false);
+  assert.equal(ticker.running,false);
+  assert.equal(stream.health().state,'REGION_RESTRICTED');
+  assert.equal(ticker.health().state,'REGION_RESTRICTED');
+  assert.equal(stream.health().region_restricted,true);
+  assert.equal(ticker.health().region_restricted,true);
+  assert.equal(streamSocket.terminated,true);
+  assert.equal(tickerSocket.terminated,true);
+  assert.ok(streamStates.some(item=>item.state==='REGION_RESTRICTED'));
+  assert.ok(tickerStates.some(item=>item.state==='REGION_RESTRICTED'));
+
+  const lateClient=new BinanceAllMarketTickerClient({
+    urls:['wss://data-stream.binance.vision/stream'],
+    WebSocketImpl:Socket
+  });
+  lateClient.start();
+  assert.equal(Socket.instances.length,2,'no new Binance WebSocket connection may start after HTTP 451');
+  assert.equal(lateClient.running,false);
+  assert.equal(lateClient.health().state,'REGION_RESTRICTED');
+});
+
+
+test('direct Binance WebSocket HTTP 451 latches the process-wide restriction and forbids every WS fallback',()=>{
+  const streamUrl=new URL('../market/binance-ws.mjs',import.meta.url).href;
+  const tickerUrl=new URL('../market/binance-market-ticker-ws.mjs',import.meta.url).href;
+  const restUrl=new URL('../market/binance-rest.mjs',import.meta.url).href;
+  const childScript=`
+    import assert from 'node:assert/strict';
+    const {BinanceStreamClient}=await import(${JSON.stringify(streamUrl)});
+    const {BinanceAllMarketTickerClient}=await import(${JSON.stringify(tickerUrl)});
+    const {isBinanceRegionRestricted}=await import(${JSON.stringify(restUrl)});
+    class MockSocket {
+      static instances=[];
+      constructor(url){this.url=url;this.handlers={};MockSocket.instances.push(this);}
+      on(name,fn){this.handlers[name]=fn;}
+      emit(name,...args){this.handlers[name]?.(...args);}
+      close(){this.closed=true;this.emit('close');}
+      terminate(){this.terminated=true;this.emit('close');}
+      pong(){}
+    }
+    const stream=new BinanceStreamClient({
+      urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+      streams:['btcusdt@kline_15m'],WebSocketImpl:MockSocket,
+      heartbeatTimeoutMs:1000,maxConnectionMs:1000,onState:()=>{}
+    });
+    const ticker=new BinanceAllMarketTickerClient({
+      urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+      WebSocketImpl:MockSocket,heartbeatTimeoutMs:1000,maxConnectionMs:1000,onState:()=>{}
+    });
+    stream.start();ticker.start();
+    assert.equal(MockSocket.instances.length,2);
+    const streamSocket=MockSocket.instances[0];
+    const tickerSocket=MockSocket.instances[1];
+    streamSocket.emit('open');tickerSocket.emit('open');
+    const source=process.argv[1];
+    const rejectedSocket=source==='kline'?streamSocket:tickerSocket;
+    rejectedSocket.emit('unexpected-response',{},{statusCode:451,resume(){}});
+    assert.equal(isBinanceRegionRestricted(),true);
+    assert.equal(stream.running,false);
+    assert.equal(ticker.running,false);
+    assert.equal(stream.health().state,'REGION_RESTRICTED');
+    assert.equal(ticker.health().state,'REGION_RESTRICTED');
+    assert.equal(streamSocket.terminated,true);
+    assert.equal(tickerSocket.terminated,true);
+    const lateStream=new BinanceStreamClient({
+      urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+      streams:['ethusdt@kline_15m'],WebSocketImpl:MockSocket,onState:()=>{}
+    });
+    const lateTicker=new BinanceAllMarketTickerClient({
+      urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+      WebSocketImpl:MockSocket,onState:()=>{}
+    });
+    lateStream.start();lateTicker.start();
+    assert.equal(MockSocket.instances.length,2,'HTTP 451 must forbid connection to all alternate WS hosts');
+    assert.equal(lateStream.health().state,'REGION_RESTRICTED');
+    assert.equal(lateTicker.health().state,'REGION_RESTRICTED');
+  `;
+  for(const source of ['kline','ticker']){
+    const result=spawnSync(process.execPath,['--input-type=module','-e',childScript,source],{
+      encoding:'utf8',timeout:7000,maxBuffer:1024*1024
+    });
+    assert.equal(result.error,undefined,String(result.error||''));
+    assert.equal(result.status,0,
+      'isolated '+source+' HTTP 451 test failed\\nstdout: '+result.stdout+'\\nstderr: '+result.stderr);
+  }
 });
