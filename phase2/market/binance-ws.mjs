@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import {randomUUID} from 'node:crypto';
 import {normalizeEpochMs} from '../core/data-quality.mjs';
+import {isBinanceRegionRestricted,registerBinanceRegionRestriction} from './binance-rest.mjs';
 
 const toCandle = payload => {
   const k=payload?.k;
@@ -37,13 +38,27 @@ export class BinanceStreamClient {
   }
   health(){return {state:this.state,last_message_at:this.lastMessageAt,last_connected_at:this.lastConnectedAt,
     reconnect_attempts:this.reconnectCount,consecutive_reconnect_attempts:this.consecutiveReconnectCount,
-    max_reconnect_attempts:this.maxReconnectAttempts,url:this.urls[this.urlIndex]??null};}
-  start(){if(this.running)return;this.running=true;this.attempt=0;this.consecutiveReconnectCount=0;this.lastConnectionFailure=null;this.connect();}
+    max_reconnect_attempts:this.maxReconnectAttempts,last_connection_failure:this.lastConnectionFailure,
+    region_restricted:this.state==='REGION_RESTRICTED',url:this.urls[this.urlIndex]??null};}
+  start(){
+    if(this.running)return;
+    if(isBinanceRegionRestricted()){
+      this.running=false;this.state='REGION_RESTRICTED';
+      this.lastConnectionFailure='BINANCE_REGION_RESTRICTED';
+      this.onState(this.state,this.lastConnectionFailure);return;
+    }
+    this.running=true;this.attempt=0;this.consecutiveReconnectCount=0;this.lastConnectionFailure=null;this.connect();
+  }
   stop(){this.running=false;for(const t of [this.timer,this.heartbeatTimer,this.connectionTimer])if(t)clearTimeout(t);
     this.timer=this.heartbeatTimer=this.connectionTimer=null;try{this.socket?.close();}catch{}this.socket=null;this.state='STOPPED';this.onState(this.state);}
   url(){const u=new URL(this.urls[this.urlIndex]);u.searchParams.set('streams',this.streams.join('/'));return u.toString();}
   scheduleReconnect(reason){
     if(!this.running)return;
+    if(isBinanceRegionRestricted()){
+      this.running=false;this.state='REGION_RESTRICTED';
+      this.lastConnectionFailure='BINANCE_REGION_RESTRICTED';
+      this.onState(this.state,this.lastConnectionFailure);return;
+    }
     const why=String(reason||'WS_CLOSED');
     if(this.reconnectCount>=this.maxReconnectAttempts){
       this.running=false;
@@ -60,7 +75,13 @@ export class BinanceStreamClient {
     this.timer=setTimeout(()=>{this.timer=null;this.urlIndex=(this.urlIndex+1)%this.urls.length;this.connect();},delay);
   }
   connect(){
-    if(!this.running)return;this.state='CONNECTING';this.onState(this.state);
+    if(!this.running)return;
+    if(isBinanceRegionRestricted()){
+      this.running=false;this.state='REGION_RESTRICTED';
+      this.lastConnectionFailure='BINANCE_REGION_RESTRICTED';
+      this.onState(this.state,this.lastConnectionFailure);return;
+    }
+    this.state='CONNECTING';this.onState(this.state);
     this.lastConnectionFailure=null;
     const id=randomUUID();this.connectionId=id;let socket;
     try{socket=new this.WebSocketImpl(this.url());}catch(e){this.scheduleReconnect(String(e?.message??e));return;}
@@ -72,6 +93,13 @@ export class BinanceStreamClient {
       this.heartbeatTimer=setTimeout(()=>this.checkHeartbeat(socket),this.heartbeatTimeoutMs);
     }));
     socket.on('message',guard(raw=>{
+      if(isBinanceRegionRestricted()){
+        this.running=false;this.state='REGION_RESTRICTED';
+        this.lastConnectionFailure='BINANCE_REGION_RESTRICTED';
+        this.onState(this.state,this.lastConnectionFailure);
+        try{socket.close();}catch{}
+        return;
+      }
       this.lastMessageAt=Date.now();this.state='LIVE';
       try{const x=JSON.parse(raw.toString());const payload=x?.data??x;this.onMessage(payload);const candle=toCandle(payload);if(candle)this.onCandle(candle);}
       catch(e){this.onState(this.state,'INVALID_WS_JSON:'+String(e?.message??e));}
@@ -79,14 +107,23 @@ export class BinanceStreamClient {
     socket.on('ping',guard(()=>{try{socket.pong?.();}catch{}}));
     socket.on('unexpected-response',guard((request,response)=>{
       const status=Number(response?.statusCode);
-      this.lastConnectionFailure=Number.isFinite(status)?'WS_HTTP_'+status:'WS_UNEXPECTED_RESPONSE';
+      if(status===451){
+        let host=null;try{host=new URL(this.url()).hostname;}catch{}
+        registerBinanceRegionRestriction({host,path:'SPOT_WEBSOCKET',reason:'HTTP_451'});
+        this.lastConnectionFailure='BINANCE_REGION_RESTRICTED:WS_HTTP_451';
+        this.running=false;this.state='REGION_RESTRICTED';
+        this.onState(this.state,this.lastConnectionFailure);
+      }else{
+        this.lastConnectionFailure=Number.isFinite(status)?'WS_HTTP_'+status:'WS_UNEXPECTED_RESPONSE';
+      }
       try{response?.resume?.();}catch{}
       try{socket.terminate?.();}catch{try{socket.close();}catch{}}
     }));
     socket.on('error',guard(e=>this.onState(this.state,'WS_ERROR:'+String(e?.message??e))));
     socket.on('close',guard(()=>{for(const t of [this.heartbeatTimer,this.connectionTimer])if(t)clearTimeout(t);
       this.heartbeatTimer=this.connectionTimer=null;this.socket=null;
-      const reason=this.lastConnectionFailure||'WS_CLOSED';this.lastConnectionFailure=null;
+      const reason=this.lastConnectionFailure||'WS_CLOSED';
+      if(this.state!=='REGION_RESTRICTED')this.lastConnectionFailure=null;
       if(this.running)this.scheduleReconnect(reason);}));
   }
   checkHeartbeat(socket){
