@@ -680,3 +680,11 @@ test('DHDTech PR market-source acceptance is read-only and rejects regional REST
   assert.match(workflow,/DHDTECH_REST_NOT_LIVE/);
   assert.doesNotMatch(workflow,/background=1|scan=1|real_order_execution:\\s*true/);
 });
+
+test('connectivity smoke reports zero REST requests when WebSocket returns terminal HTTP 451',async()=>{
+  const source=await readFile(new URL(
+    '../tests/market-data-connectivity-smoke.mjs',import.meta.url
+  ),'utf8');
+  assert.match(source,/websocket === 'LIVE_MESSAGE' \|\| websocket === 'HTTP_451' \? 0 : 1/);
+  assert.match(source,/websocket === 'HTTP_451' \? 'NOT_ATTEMPTED_REGION_RESTRICTED'/);
+});
