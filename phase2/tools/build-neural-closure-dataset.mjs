@@ -21,7 +21,7 @@ import {
 const BASE_URL='https://data-api.binance.vision';
 const KLINE_LIMIT=1000;
 const REQUEST_WEIGHT={
-  TIME:1,EXCHANGE_INFO:20,TICKER_24HR_ALL:80,KLINES:2
+  TIME:1,EXCHANGE_INFO:20,TICKER_24HR_ALL:80,KLINES:5
 };
 const sleep=ms=>new Promise(resolveSleep=>setTimeout(resolveSleep,ms));
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
