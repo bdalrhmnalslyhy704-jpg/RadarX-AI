@@ -100,10 +100,15 @@ export class BinanceAllMarketTickerClient {
   start() {
     if (this.running) return;
     this.running = true;
-    this.unsubscribeRegionRestriction = subscribeToBinanceRegionRestriction(
+    const unsubscribe = subscribeToBinanceRegionRestriction(
       restriction => this.stopForRegionRestriction(restriction)
     );
-    if (!this.running) return;
+    this.unsubscribeRegionRestriction = unsubscribe;
+    if (!this.running) {
+      this.unsubscribeRegionRestriction?.();
+      this.unsubscribeRegionRestriction = null;
+      return;
+    }
     this.attempt = 0;
     this.connect();
   }
