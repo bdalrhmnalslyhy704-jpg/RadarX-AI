@@ -481,7 +481,7 @@ test('TEST_FIXTURE: full-market batch ticker snapshot is multiplexed across rada
 });
 
 
-test('TEST_FIXTURE: HTTP 451 diagnostics try each configured mirror and retain regional restriction',async()=>{
+test('TEST_FIXTURE: HTTP 451 diagnostics fail closed on the first restricted endpoint',async()=>{
   const hosts=['https://restricted-a.test','https://restricted-b.test'];
   const seen=[];
   const client=new RestClient({
@@ -504,15 +504,14 @@ test('TEST_FIXTURE: HTTP 451 diagnostics try each configured mirror and retain r
     error=>{
       assert.equal(error.name,'RestRegionRestrictedError');
       assert.equal(error.status,451);
-      assert.match(error.message,/HTTP_451 path=\/api\/v3\/exchangeInfo host=restricted-b\.test/);
-      assert.match(error.message,/attempts=.*restricted-a\.test/);
-      assert.match(error.message,/attempts=.*restricted-b\.test/);
+      assert.match(error.message,/HTTP_451 path=\/api\/v3\/exchangeInfo host=restricted-a\.test/);
       assert.match(error.message,/Service unavailable from a restricted location/);
       return true;
     }
   );
-  assert.deepEqual(seen,['restricted-a.test','restricted-b.test']);
+  assert.deepEqual(seen,['restricted-a.test'],'HTTP 451 must not probe the next configured host');
   assert.equal(client.health().state,'REGION_RESTRICTED');
+  assert.equal(client.health().last_attempts.length,1);
 });
 
 test('TEST_FIXTURE: REST timeout errors identify the timed-out endpoint and fallback host',async()=>{
