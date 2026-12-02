@@ -127,6 +127,10 @@ EMU_ARGS=(-port "${PORT}" -avd "${AVD_NAME}" -no-window -gpu swiftshader_indirec
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
   EMU_ARGS+=(-accel on)
 else
+  # GitHub-hosted runners may not expose /dev/kvm. The Android emulator
+  # refuses -accel off unless TCG is explicitly enabled by this opt-in flag.
+  export ANDROID_I_WANT_MY_TCG="${ANDROID_I_WANT_MY_TCG:-yes}"
+  echo "RADARX_EMULATOR_ACCELERATION=TCG_SOFTWARE"
   EMU_ARGS+=(-accel off)
 fi
 

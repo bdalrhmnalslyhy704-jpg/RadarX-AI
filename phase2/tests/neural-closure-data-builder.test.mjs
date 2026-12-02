@@ -811,6 +811,22 @@ test('raw archive stream fails closed without leaving a partial gzip file',async
 });
 
 
+test('neural cohort collector uses the official market-data-only host and stops on HTTP 451',async()=>{
+  const source=await readFile(new URL('../tools/build-neural-closure-dataset.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes("const BASE_URL='https://data-api.binance.vision';"));
+  const restrictedStart=source.indexOf('if(response.status===451)');
+  const restrictedEnd=source.indexOf('if(response.status===418)',restrictedStart);
+  assert.ok(restrictedStart>=0&&restrictedEnd>restrictedStart,
+    'the explicit 451 policy must precede IP-ban and other response handlers');
+  const restrictedBlock=source.slice(restrictedStart,restrictedEnd);
+  assert.ok(restrictedBlock.includes("throw new BinanceHttpError('BINANCE_GEO_RESTRICTION_451'"));
+  assert.ok(restrictedBlock.includes('without proxy or endpoint rotation'));
+  assert.equal(source.includes('api-gcp.binance.com'),false,
+    'the research collector must not rotate to another Binance host after a regional block');
+  assert.equal(source.includes('api.binance.com'),false,
+    'the research collector must not retry the restricted request through a different Binance hostname');
+});
+
 test('Binance transient 5xx/408 retries are finite, exponential and never mask hard failures',()=>{
   assert.equal(binanceServerRetryDelayMs(500,1),750);
   assert.equal(binanceServerRetryDelayMs(502,2),1500);
