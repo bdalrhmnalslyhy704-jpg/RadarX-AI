@@ -126,8 +126,9 @@ export async function startServer({
     migrated_legacy_files:store.migratedFiles,records_sha256:archiveDigest
   }));
   // Public Spot requests use Binance's documented market-data mirror first,
-  // followed by every official REST base endpoint. Hosting regions may return
-  // HTTP 451 from one hostname while another official endpoint remains reachable.
+  // followed by bounded official-host fallback for retryable failures only.
+  // HTTP 451 is a terminal regional restriction: RestClient latches it process-wide
+  // and must not rotate to another Binance hostname after that response.
   const publicSpotRestUrls=resolvePublicSpotRestUrls(process.env,config.rest.baseUrls??config.rest.urls??[]);
   const radarRestUrls=resolveFastPublicSpotRestUrls(publicSpotRestUrls,0);
   const activeSpotRestUrls=radarRestUrls.length?radarRestUrls:publicSpotRestUrls;
@@ -138,7 +139,7 @@ export async function startServer({
   logger.info?.('[RADAR_FAST_SPOT_REST_FALLBACKS] '+JSON.stringify({
     count:activeSpotRestUrls.length,
     hosts:activeSpotRestUrls.map(value=>{try{return new URL(value).host;}catch{return 'INVALID_URL';}}),
-    policy:'FIXED_PUBLIC_DATA_PRIMARY_THEN_GCP_BACKUP',
+    policy:'OFFICIAL_HOST_FALLBACK_FOR_RETRYABLE_ERRORS_ONLY;HTTP_451_TERMINAL',
     sequential_mirror_limit:2
   }));
   const createRadarRest=()=>new RestClient({...config.rest,baseUrls:activeSpotRestUrls});
