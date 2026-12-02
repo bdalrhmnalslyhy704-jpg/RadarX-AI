@@ -673,7 +673,7 @@ test('DHDTech PR market-source acceptance is read-only and rejects regional REST
     '../../.github/workflows/pre-move-radar-acceptance.yml',import.meta.url
   ),'utf8');
   assert.match(workflow,/production_market_source_readonly:/);
-  assert.match(workflow,/if: github\.event_name == 'pull_request'/);
+  assert.match(workflow,/if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/build224-multi-analyst-20261007'/);
   assert.match(workflow,/\$BASE\/healthz/);
   assert.match(workflow,/\$BASE\/readyz/);
   assert.match(workflow,/DHDTECH_REST_REGION_GUARD_NOT_CLEAR/);
