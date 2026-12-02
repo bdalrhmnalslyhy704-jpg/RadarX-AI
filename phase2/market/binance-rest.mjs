@@ -93,6 +93,9 @@ function isBinanceHost(value){
 export function isBinanceRegionRestricted(){
   return Boolean(SHARED.regionRestriction);
 }
+export function getBinanceRegionRestriction(){
+  return SHARED.regionRestriction?{...SHARED.regionRestriction}:null;
+}
 export function registerBinanceRegionRestriction({host=null,path=null,reason=null}={}){
   const hostname=normalizeBinanceHostname(host);
   if(!isBinanceHost(hostname))return null;
