@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 import {randomUUID} from 'node:crypto';
-import {isBinanceRegionRestricted,getBinanceRegionRestriction,subscribeToBinanceRegionRestriction} from './binance-rest.mjs';
+import {isBinanceRegionRestricted,getBinanceRegionRestriction,subscribeToBinanceRegionRestriction,reportBinanceRegionRestriction} from './binance-rest.mjs';
 
 const normalizeTicker = x => {
   if (!x || typeof x !== 'object') return null;
@@ -250,10 +250,14 @@ export class BinanceAllMarketTickerClient {
     socket.on('ping', guard(() => { try { socket.pong?.(); } catch {} }));
     socket.on('unexpected-response', guard((request, response) => {
       const status = Number(response?.statusCode);
+      try { response?.resume?.(); } catch {}
+      if (status === 451) {
+        reportBinanceRegionRestriction('BINANCE_REGION_RESTRICTED:WS_HTTP_451');
+        return;
+      }
       const reason = Number.isFinite(status) && status > 0 ? 'WS_HTTP_' + status : 'WS_UNEXPECTED_RESPONSE';
       this.lastConnectionFailure = reason;
       this.onState(this.state, reason);
-      try { response?.resume?.(); } catch {}
       try { socket.terminate?.(); } catch { try { socket.close(); } catch {} }
     }));
     socket.on('error', guard(error => {
