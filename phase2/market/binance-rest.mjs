@@ -426,6 +426,13 @@ export function subscribeToBinanceRegionRestriction(listener){
   return ()=>SHARED.regionRestrictionListeners.delete(listener);
 }
 
+export function reportBinanceRegionRestriction(message='BINANCE_REGION_RESTRICTED:HTTP_451'){
+  const error=message instanceof RestRegionRestrictedError
+    ?message
+    :new RestRegionRestrictedError(String(message||'BINANCE_REGION_RESTRICTED:HTTP_451'));
+  return latchGlobalRegionRestriction(error);
+}
+
 function assertGlobalRegionAccess(client,path){
   const error=SHARED.regionRestrictedError;
   if(!error)return;
