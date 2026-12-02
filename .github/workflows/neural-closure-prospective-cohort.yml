@@ -197,7 +197,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: radarx-build224-prospective-locked-cohort-${{ github.sha }}
+          name: radarx-build224-prospective-locked-cohort-${{ inputs.research_source_sha }}
           path: artifacts/neural-closure-prospective/
           if-no-files-found: error
           retention-days: 90
