@@ -137,12 +137,12 @@ test('TEST_FIXTURE: ticker websocket records HTTP rejection status before retry'
   client.start();
   let resumed=false;
   Socket.instances[0].emit('unexpected-response',{},{
-    statusCode:403,
+    statusCode:503,
     resume(){resumed=true;}
   });
   assert.equal(resumed,true);
-  assert.ok(states.some(x=>x.reason==='WS_HTTP_403'));
-  assert.equal(client.health().last_disconnect_reason,'WS_HTTP_403');
+  assert.ok(states.some(x=>x.reason==='WS_HTTP_503'));
+  assert.equal(client.health().last_disconnect_reason,'WS_HTTP_503');
   client.stop();
 });
 test('TEST_FIXTURE: normalizes Binance Spot mini tickers without pretending trade count is available',()=>{
