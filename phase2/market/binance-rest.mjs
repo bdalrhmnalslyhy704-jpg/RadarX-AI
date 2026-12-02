@@ -48,11 +48,14 @@ export class RestRateLimitError extends Error {
 }
 
 export class RestRegionRestrictedError extends Error {
-  constructor(message='BINANCE_REGION_RESTRICTED:HTTP_451') {
+  constructor(message='BINANCE_REGION_RESTRICTED:HTTP_451', details={}) {
     super(message);
     this.name='RestRegionRestrictedError';
     this.code='BINANCE_REGION_RESTRICTED';
     this.status=451;
+    this.host=details.host??null;
+    this.path=details.path??null;
+    this.restricted_at=Number(details.at)||null;
   }
 }
 
@@ -73,8 +76,43 @@ const SHARED = {
   budgetQueue: Promise.resolve(),
   observedUsedWeight1m: null,
   observedUsedWeightAt: null,
+  regionRestriction: null,
   klineObservers: new Set()
 };
+
+function normalizeBinanceHostname(value){
+  const raw=String(value??'').trim().toLowerCase();
+  try{return new URL(raw).hostname.toLowerCase();}
+  catch{return raw.split('/')[0].split(':')[0];}
+}
+function isBinanceHost(value){
+  const host=normalizeBinanceHostname(value);
+  return host==='binance.com'||host.endsWith('.binance.com')||
+    host==='binance.vision'||host.endsWith('.binance.vision');
+}
+export function isBinanceRegionRestricted(){
+  return Boolean(SHARED.regionRestriction);
+}
+export function registerBinanceRegionRestriction({host=null,path=null,reason=null}={}){
+  const hostname=normalizeBinanceHostname(host);
+  if(!isBinanceHost(hostname))return null;
+  if(!SHARED.regionRestriction){
+    SHARED.regionRestriction={
+      host:hostname,path:String(path||'UNKNOWN').slice(0,120),
+      reason:String(reason||'HTTP_451').replace(/\s+/g,' ').slice(0,180),
+      at:Date.now()
+    };
+  }
+  return {...SHARED.regionRestriction};
+}
+function currentRegionRestrictionError(){
+  const restriction=SHARED.regionRestriction||{};
+  return new RestRegionRestrictedError(
+    'BINANCE_REGION_RESTRICTED:HTTP_451 host='+
+    String(restriction.host||'UNKNOWN')+' path='+String(restriction.path||'UNKNOWN'),
+    restriction
+  );
+}
 
 // Keep conservative count and request-weight ceilings. The request-budget
 // lock is held only while checking/reserving a slot, never during rate-limit sleep;
@@ -425,6 +463,7 @@ export class RestClient {
     this.requestDeadlineAtMs=null;
     // A bounded radar cycle may cancel all its own in-flight REST work together.
     this.requestAbortSignal=null;
+    this.lastAttempts=[];
   }
   subscribeKlines(observer){
     if(typeof observer!=='function')throw new Error('KLINE_OBSERVER_MUST_BE_FUNCTION');
@@ -438,6 +477,9 @@ export class RestClient {
     last_request_started_at:this.lastRequestStartedAt,last_request_duration_ms:this.lastRequestDurationMs,
     rate_limited_until:Math.max(this.rateLimitedUntil||0,SHARED.rateLimitedUntil||0)||null,
     current_base_url:this.baseUrls[this.currentBaseIndex]??null,
+    region_restricted:Boolean(SHARED.regionRestriction),
+    region_restriction:SHARED.regionRestriction?{...SHARED.regionRestriction}:null,
+    last_attempts:this.lastAttempts.map(row=>({...row})),
     shared_queue_depth:SHARED.inflight.size,
     shared_cache_entries:SHARED.cache.size,
     shared_requests_last_minute:SHARED.usedAt.length,
@@ -481,18 +523,27 @@ export class RestClient {
   async request(path,query={}) {
     if(!String(path).startsWith('/api/v3/')) throw new Error('REST_PATH_NOT_ALLOWED');
     const startedAt=Date.now();
-    // RadarX consumes public Spot data only. Binance exchangeInfo defaults to
-    // symbols with several permission classes; explicitly request active Spot
-    // symbols at the source so every scanner receives the smallest safe universe.
-    const requestQuery=path==='/api/v3/exchangeInfo'&&
-      query&&typeof query==='object'&&Object.keys(query).length===0
-      ?{permissions:'SPOT',symbolStatus:'TRADING'}:query;
+    this.lastAttempts=[];
     this.lastRequestPath=path;
     this.lastRequestUrl=null;
     this.lastRequestPhase='CACHE_LOOKUP';
     this.lastRequestHttpStatus=null;
     this.lastRequestStartedAt=startedAt;
     this.lastRequestDurationMs=null;
+    // A Binance 451 stops all REST clients before cache access: cached candles
+    // must never be presented as fresh live data while the source is restricted.
+    if(SHARED.regionRestriction&&this.baseUrls.some(isBinanceHost)){
+      const blocked=currentRegionRestrictionError();
+      this.lastError=blocked.message;
+      this.lastRequestPhase='REGION_RESTRICTED_BLOCKED';
+      this.lastRequestHttpStatus=451;
+      this.state='REGION_RESTRICTED';
+      throw blocked;
+    }
+    // Restrict unqualified discovery to active Spot symbols at the source.
+    const requestQuery=path==='/api/v3/exchangeInfo'&&
+      query&&typeof query==='object'&&Object.keys(query).length===0
+      ?{permissions:'SPOT',symbolStatus:'TRADING'}:query;
     const assertRequestDeadline=()=>{
       const deadline=Number(this.requestDeadlineAtMs);
       const externallyAborted=this.requestAbortSignal?.aborted===true;
@@ -559,10 +610,16 @@ export class RestClient {
       let error=null;
       const attemptFailures=[];
       for(let attempt=0;attempt<this.baseUrls.length;attempt++){
+        if(SHARED.regionRestriction&&this.baseUrls.some(isBinanceHost)){
+          error=currentRegionRestrictionError();
+          break;
+        }
         this.lastRequestPhase='WAIT_BUDGET';
         await this.waitBudget(path, requestQuery, {deadlineAtMs:this.requestDeadlineAtMs,signal:this.requestAbortSignal,onDeadline:assertRequestDeadline});
         assertRequestDeadline();
-        const idx=(this.currentBaseIndex+attempt)%this.baseUrls.length;
+        // Always check the configured primary first; a past backup success must
+        // not silently become the primary source for the next scan.
+        const idx=attempt;
         const qs=new URLSearchParams(normalizedQuery(requestQuery));
         const url=this.baseUrls[idx]+path+(qs.toString()?'?'+qs:'');
         this.lastRequestUrl=url;this.lastRequestPhase='FETCH';
@@ -598,7 +655,13 @@ export class RestClient {
             const host=new URL(url).host;
             const message='HTTP_'+r.status+' path='+path+' host='+host+
               (responseDetail?' response='+responseDetail:'');
-            if(r.status===451)throw new RestRegionRestrictedError('BINANCE_REGION_RESTRICTED:'+message);
+            if(r.status===451){
+              registerBinanceRegionRestriction({host,path,reason:responseDetail||message});
+              throw new RestRegionRestrictedError(
+                'BINANCE_REGION_RESTRICTED:'+message,
+                {host,path,at:SHARED.regionRestriction?.at||Date.now()}
+              );
+            }
             throw new Error(message);
           }
           recordObservedUsedWeight(r.headers);
@@ -625,6 +688,12 @@ export class RestClient {
             const expiresAt=sharedResponseCacheExpiresAt(path,requestQuery,result,cacheNow);
             if(expiresAt>cacheNow) cacheSharedValue(key,{expiresAt,value:result},cacheNow);
           }
+          if(SHARED.regionRestriction&&this.baseUrls.some(isBinanceHost))
+            throw currentRegionRestrictionError();
+          this.lastAttempts.push({
+            host:new URL(url).hostname,status:Number(r.status)||200,
+            duration_ms:Math.max(0,Date.now()-requestAt),error:null
+          });
           this.currentBaseIndex=idx; this.lastSuccessAt=Date.now();
           this.lastError=null; this.state='LIVE';
           this.lastRequestPhase='COMPLETE';this.lastRequestDurationMs=Math.max(0,Date.now()-startedAt);
@@ -641,17 +710,24 @@ export class RestClient {
           if(scanAborted)error.name='ScanDeadlineError';
           else if(timedOut)error.name='RestTimeoutError';
           const message=String(error?.message??error).slice(0,260);
+          let attemptHost=null;try{attemptHost=new URL(url).hostname;}catch{}
+          this.lastAttempts.push({
+            host:attemptHost,status:this.lastRequestHttpStatus,
+            duration_ms:Math.max(0,Date.now()-requestAt),error:message.slice(0,180)
+          });
           this.lastRequestPhase='ATTEMPT_FAILED';
           this.lastRequestDurationMs=Math.max(0,Date.now()-startedAt);
           attemptFailures.push(message);
           this.lastError=message;
-          if(error?.name==='RestRateLimitError'||error?.name==='ScanDeadlineError') break;
+          if(error?.name==='RestRateLimitError'||error?.name==='ScanDeadlineError'||
+             error?.name==='RestRegionRestrictedError') break;
         }finally{
           clearTimeout(tm);
           parentSignal?.removeEventListener('abort',abortFromParent);
         }
       }
-      if(error?.name==='RestRateLimitError'||error?.name==='ScanDeadlineError') throw error;
+      if(error?.name==='RestRateLimitError'||error?.name==='ScanDeadlineError'||
+         error?.name==='RestRegionRestrictedError') throw error;
       if(error&&attemptFailures.length){
         error.message=(String(error.message||'REST_REQUEST_FAILED')+
           ' attempts=['+attemptFailures.join(' | ')+']').slice(0,1500);
