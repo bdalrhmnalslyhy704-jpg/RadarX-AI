@@ -670,29 +670,27 @@ test('cache time regressions are rejected and never promoted as a new closed can
   assert.equal(regressed.coverageReady,false);
 });
 
-test('WebSocket reconnect retries stop after the configured bound on HTTP 451', async () => {
+test('WebSocket HTTP 451 is terminal and never retries another Binance hostname', async () => {
   FakeSocket.instances.length = 0;
   const states = [];
   const client = new BinanceStreamClient({
-    urls:['wss://data-stream.binance.vision/stream'],
+    urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
     streams:['aaausdt@kline_5m'],
     WebSocketImpl:FakeSocket,
     initialBackoffMs:1,maxBackoffMs:1,jitterRatio:0,maxReconnectAttempts:2,
     onState:(state,reason)=>states.push({state,reason})
   });
   client.start();
-  for (let attempt=0; attempt<3; attempt++) {
-    const socket = FakeSocket.instances.at(-1);
-    socket.emit('unexpected-response',{}, {statusCode:451,resume(){}});
-    await new Promise(resolve=>setTimeout(resolve,10));
-  }
+  assert.equal(FakeSocket.instances.length,1);
+  FakeSocket.instances[0].emit('unexpected-response',{}, {statusCode:451,resume(){}});
+  await new Promise(resolve=>setTimeout(resolve,10));
   const health = client.health();
-  assert.equal(health.state,'DEGRADED');
-  assert.equal(health.reconnect_attempts,2);
-  assert.equal(health.consecutive_reconnect_attempts,2);
-  assert.equal(FakeSocket.instances.length,3,'initial connection plus exactly two bounded retries');
-  assert.ok(states.some(item=>String(item.reason||'').includes('WS_HTTP_451')));
-  assert.ok(states.some(item=>String(item.reason||'').includes('WS_RECONNECT_LIMIT_REACHED')));
+  assert.equal(health.state,'REGION_RESTRICTED');
+  assert.equal(health.region_restricted,true);
+  assert.equal(health.reconnect_attempts,0);
+  assert.equal(FakeSocket.instances.length,1,'a geographic restriction must not rotate hosts');
+  assert.ok(states.some(item=>item.state==='REGION_RESTRICTED'&&
+    String(item.reason||'').includes('BINANCE_REGION_RESTRICTED')));
   client.stop();
 });
 
