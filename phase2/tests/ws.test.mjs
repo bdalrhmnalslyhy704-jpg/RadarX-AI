@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {BinanceStreamClient} from '../market/binance-ws.mjs';
 import {resolvePublicSpotWsUrls} from '../config.mjs';
 import {RestClient,isBinanceRegionRestricted} from '../market/binance-rest.mjs';
@@ -221,4 +222,70 @@ test('HTTP 451 from Binance REST stops existing and future Binance WebSocket mar
   assert.equal(Socket.instances.length,2,'no new Binance WebSocket connection may start after HTTP 451');
   assert.equal(lateClient.running,false);
   assert.equal(lateClient.health().state,'REGION_RESTRICTED');
+});
+
+
+test('direct Binance WebSocket HTTP 451 latches the process-wide restriction and forbids every WS fallback',()=>{
+  const streamUrl=new URL('../market/binance-ws.mjs',import.meta.url).href;
+  const tickerUrl=new URL('../market/binance-market-ticker-ws.mjs',import.meta.url).href;
+  const restUrl=new URL('../market/binance-rest.mjs',import.meta.url).href;
+  const childScript=`
+    import assert from 'node:assert/strict';
+    const {BinanceStreamClient}=await import(${JSON.stringify(streamUrl)});
+    const {BinanceAllMarketTickerClient}=await import(${JSON.stringify(tickerUrl)});
+    const {isBinanceRegionRestricted}=await import(${JSON.stringify(restUrl)});
+    class MockSocket {
+      static instances=[];
+      constructor(url){this.url=url;this.handlers={};MockSocket.instances.push(this);}
+      on(name,fn){this.handlers[name]=fn;}
+      emit(name,...args){this.handlers[name]?.(...args);}
+      close(){this.closed=true;this.emit('close');}
+      terminate(){this.terminated=true;this.emit('close');}
+      pong(){}
+    }
+    const stream=new BinanceStreamClient({
+      urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+      streams:['btcusdt@kline_15m'],WebSocketImpl:MockSocket,
+      heartbeatTimeoutMs:1000,maxConnectionMs:1000,onState:()=>{}
+    });
+    const ticker=new BinanceAllMarketTickerClient({
+      urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+      WebSocketImpl:MockSocket,heartbeatTimeoutMs:1000,maxConnectionMs:1000,onState:()=>{}
+    });
+    stream.start();ticker.start();
+    assert.equal(MockSocket.instances.length,2);
+    const streamSocket=MockSocket.instances[0];
+    const tickerSocket=MockSocket.instances[1];
+    streamSocket.emit('open');tickerSocket.emit('open');
+    const source=process.argv[1];
+    const rejectedSocket=source==='kline'?streamSocket:tickerSocket;
+    rejectedSocket.emit('unexpected-response',{},{statusCode:451,resume(){}});
+    assert.equal(isBinanceRegionRestricted(),true);
+    assert.equal(stream.running,false);
+    assert.equal(ticker.running,false);
+    assert.equal(stream.health().state,'REGION_RESTRICTED');
+    assert.equal(ticker.health().state,'REGION_RESTRICTED');
+    assert.equal(streamSocket.terminated,true);
+    assert.equal(tickerSocket.terminated,true);
+    const lateStream=new BinanceStreamClient({
+      urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+      streams:['ethusdt@kline_15m'],WebSocketImpl:MockSocket,onState:()=>{}
+    });
+    const lateTicker=new BinanceAllMarketTickerClient({
+      urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+      WebSocketImpl:MockSocket,onState:()=>{}
+    });
+    lateStream.start();lateTicker.start();
+    assert.equal(MockSocket.instances.length,2,'HTTP 451 must forbid connection to all alternate WS hosts');
+    assert.equal(lateStream.health().state,'REGION_RESTRICTED');
+    assert.equal(lateTicker.health().state,'REGION_RESTRICTED');
+  `;
+  for(const source of ['kline','ticker']){
+    const result=spawnSync(process.execPath,['--input-type=module','-e',childScript,source],{
+      encoding:'utf8',timeout:7000,maxBuffer:1024*1024
+    });
+    assert.equal(result.error,undefined,String(result.error||''));
+    assert.equal(result.status,0,
+      'isolated '+source+' HTTP 451 test failed\\nstdout: '+result.stdout+'\\nstderr: '+result.stderr);
+  }
 });
