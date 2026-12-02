@@ -248,6 +248,15 @@ test('prospective cohort row coverage requires every row to match the declared 4
     /PROSPECTIVE_COHORT_ROW_OFF_SCHEDULE/);
 });
 
+test('prospective collector reserves the correct Binance weight for 1000-candle Kline pages',async()=>{
+  const source=await readFile(new URL(
+    '../tools/build-neural-closure-dataset.mjs',import.meta.url
+  ),'utf8');
+  assert.match(source,/const KLINE_LIMIT=1000/);
+  assert.match(source,/KLINES:5/);
+  assert.doesNotMatch(source,/KLINES:2/);
+});
+
 test('locked out-of-time cohort metadata explicitly identifies retrospective backfill, not live-forward observation',async()=>{
   const source=await readFile(new URL(
     '../tools/build-neural-closure-dataset.mjs',import.meta.url
