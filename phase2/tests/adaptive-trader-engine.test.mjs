@@ -1296,3 +1296,40 @@ test('fresh Binance closed-candle replay builds 24x29 TCN tensors with one 15m f
   assert.equal(new Set(samples.map(row=>row.id)).size,samples.length,
     'rebuild output must not duplicate a symbol/baseline candle');
 });
+
+test('TEST_FIXTURE: adaptive trader never serves its separate snapshot cache after a Binance HTTP 451',async()=>{
+  const f=marketFixture();
+  let requestCount=0;
+  const rest={async request(path,query={}){
+    requestCount++;
+    if(path==='/api/v3/exchangeInfo')return {data:{symbols:[
+      {symbol:'TESTUSDT',status:'TRADING',quoteAsset:'USDT',isSpotTradingAllowed:true,permissions:['SPOT']}
+    ]},source:'https://data-api.binance.vision',receivedAt:f.now};
+    if(path==='/api/v3/ticker/24hr')return {data:[{...f.ticker,quoteVolume:'5000000'}],
+      source:'https://data-api.binance.vision',receivedAt:f.now};
+    if(path==='/api/v3/klines')return {data:f.klines.data,
+      source:'https://data-api.binance.vision',receivedAt:f.now};
+    throw new Error('UNEXPECTED_REQUEST '+path);
+  }};
+  const service=createAdaptiveTraderSnapshotService({rest,ttlMs:90_000});
+  const live=await service({limit:20,now:f.now});
+  assert.equal(live.status,'LIVE_DATA');
+  const cached=await service({limit:20,now:f.now+1000});
+  assert.equal(cached.meta.cache_mode,'FRESH_SERVER_CACHE');
+  const callsBeforeRestriction=requestCount;
+
+  // This is the same shared module singleton used by the snapshot service.
+  const {registerBinanceRegionRestriction}=await import('../market/binance-rest.mjs');
+  registerBinanceRegionRestriction({
+    host:'data-api.binance.vision',path:'/api/v3/ticker/24hr',reason:'HTTP_451 test fixture'
+  });
+
+  await assert.rejects(
+    service({limit:20,now:f.now+2000}),
+    error=>error?.name==='RestRegionRestrictedError'&&
+      error?.code==='BINANCE_REGION_RESTRICTED'&&error?.status===451&&
+      error?.host==='data-api.binance.vision'
+  );
+  assert.equal(requestCount,callsBeforeRestriction,
+    'a restricted source must be rejected before the stale snapshot cache or REST client can be used');
+});
