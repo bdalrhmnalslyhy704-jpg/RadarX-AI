@@ -125,9 +125,7 @@ export async function startServer({
     incomplete_count:archiveRecords.filter(row=>row?.outcome_status==='INCOMPLETE').length,
     migrated_legacy_files:store.migratedFiles,records_sha256:archiveDigest
   }));
-  // Public Spot requests use Binance's documented market-data mirror first,
-  // followed by every official REST base endpoint. Hosting regions may return
-  // All Spot REST traffic uses allowlisted official public market-data origins.
+  // Public Spot requests use only allowlisted official Binance market-data origins.
   // The first origin remains primary; transient failures may fail over, but HTTP 451
   // activates the shared circuit breaker and forbids any further Binance host retry.
   const publicSpotRestUrls=resolvePublicSpotRestUrls(process.env,config.rest.urls??[]);
