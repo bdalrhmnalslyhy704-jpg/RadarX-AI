@@ -15,6 +15,7 @@ on:
       - fix-radar-runtime-return-market-data
       - radar6-doomsday-20261005
       - build224-multi-analyst-20261007
+      - fix/build224-market-data-cohort-integration-20261202
       - build224-doomsday-muqawim-sniper-v1
       - build224-falcon-eye-ogn-v1
       - build224-persistent-archive-20261009
