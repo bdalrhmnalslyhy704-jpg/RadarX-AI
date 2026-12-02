@@ -44,8 +44,9 @@ export class BinanceStreamClient {
   start(){
     if(this.running)return;
     this.running=true;
-    this.unsubscribeRegionRestriction=subscribeToBinanceRegionRestriction(restriction=>this.stopForRegionRestriction(restriction));
-    if(!this.running)return;
+    const unsubscribe=subscribeToBinanceRegionRestriction(restriction=>this.stopForRegionRestriction(restriction));
+    this.unsubscribeRegionRestriction=unsubscribe;
+    if(!this.running){this.unsubscribeRegionRestriction?.();this.unsubscribeRegionRestriction=null;return;}
     this.attempt=0;this.consecutiveReconnectCount=0;this.lastConnectionFailure=null;this.connect();
   }
   stop(){
