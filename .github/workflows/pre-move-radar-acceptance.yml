@@ -214,6 +214,7 @@ jobs:
             };
             const failures=[];
             if(b.build_version!=='Build 224')failures.push('BUILD_VERSION_NOT_224');
+            if(!exactCommitFieldMatch)failures.push('DHDTECH_BUILD_COMMIT_MISSING_OR_MISMATCHED');
             if(!sourceFingerprintMatches)failures.push('DHDTECH_SOURCE_FINGERPRINT_MISSING_OR_MISMATCHED');
             if(conflictingCommit)failures.push('DHDTECH_BUILD_COMMIT_CONFLICTS_WITH_GITHUB_SHA');
             if(b.deployment_contract!=='BUILD224_DHDTECH_V1')failures.push('DEPLOYMENT_CONTRACT_MISMATCH');

@@ -245,7 +245,7 @@ jobs:
                   deployedBuildIdentity.source_fingerprint_schema==='RADARX_DHDTECH_SOURCE_FINGERPRINT_V1'&&
                   String(deployedBuildIdentity.source_fingerprint||'')===expectedSourceFingerprint;
                 const conflictingBuildCommit=Boolean(reportedBuildCommit)&&reportedBuildCommit!==context.sha;
-                const exactBuildSource=sourceFingerprintMatches&&!conflictingBuildCommit;
+                const exactBuildSource=exactBuildCommit&&sourceFingerprintMatches&&!conflictingBuildCommit;
                 const systemHealthy=deploymentResponse.ok&&exactBuildSource&&deployment.build_version==='Build 224'&&
                   deployment.expected_radars===12&&deployment.registered_radars===12&&
                   deployment.pre_move_scanner_ready===true&&

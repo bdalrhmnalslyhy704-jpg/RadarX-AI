@@ -17,6 +17,7 @@ ARG COMMIT_SHA
 ARG CI_COMMIT_SHA
 ARG SOURCE_VERSION
 ARG GITHUB_SHA
+ARG RENDER_GIT_COMMIT
 ARG VERCEL_GIT_COMMIT_SHA
 ARG RAILWAY_GIT_COMMIT_SHA
 ARG RADARX_BUILD_BRANCH
@@ -27,6 +28,7 @@ ARG GIT_BRANCH
 ARG BRANCH_NAME
 ARG CI_COMMIT_BRANCH
 ARG GITHUB_REF_NAME
+ARG RENDER_GIT_BRANCH
 ARG VERCEL_GIT_COMMIT_REF
 ARG RAILWAY_GIT_BRANCH
 # trigger DHDTech redeploy: exact Build 224 source guards, readiness and Pre-Move contract checks
@@ -41,7 +43,7 @@ RUN npm ci --omit=dev
 COPY phase1/ ./phase1/
 COPY phase2/ ./phase2/
 # Preserve builder-provided source identity inside the image when supplied.
-RUN node --input-type=module -e "import{writeFileSync}from'node:fs';const pick=(...keys)=>keys.map(key=>String(process.env[key]??'').trim()).find(Boolean)||null;const identity={commit:pick('RADARX_BUILD_COMMIT','DHDTECH_BUILD_COMMIT','DHDTECH_GIT_COMMIT_SHA','SOURCE_COMMIT','GIT_COMMIT','COMMIT_SHA','CI_COMMIT_SHA','SOURCE_VERSION','GITHUB_SHA','VERCEL_GIT_COMMIT_SHA','RAILWAY_GIT_COMMIT_SHA'),branch:pick('RADARX_BUILD_BRANCH','DHDTECH_BUILD_BRANCH','DHDTECH_GIT_BRANCH','SOURCE_BRANCH','GIT_BRANCH','BRANCH_NAME','CI_COMMIT_BRANCH','GITHUB_REF_NAME','VERCEL_GIT_COMMIT_REF','RAILWAY_GIT_BRANCH')};writeFileSync('/app/.build-identity.json',JSON.stringify(identity));"
+RUN node --input-type=module -e "import{writeFileSync}from'node:fs';const pick=(...keys)=>keys.map(key=>String(process.env[key]??'').trim()).find(Boolean)||null;const identity={commit:pick('RENDER_GIT_COMMIT','RADARX_BUILD_COMMIT','DHDTECH_BUILD_COMMIT','DHDTECH_GIT_COMMIT_SHA','SOURCE_COMMIT','GIT_COMMIT','COMMIT_SHA','CI_COMMIT_SHA','SOURCE_VERSION','GITHUB_SHA','VERCEL_GIT_COMMIT_SHA','RAILWAY_GIT_COMMIT_SHA'),branch:pick('RENDER_GIT_BRANCH','RADARX_BUILD_BRANCH','DHDTECH_BUILD_BRANCH','DHDTECH_GIT_BRANCH','SOURCE_BRANCH','GIT_BRANCH','BRANCH_NAME','CI_COMMIT_BRANCH','GITHUB_REF_NAME','VERCEL_GIT_COMMIT_REF','RAILWAY_GIT_BRANCH')};writeFileSync('/app/.build-identity.json',JSON.stringify(identity));"
 
 ENV NODE_ENV=production
 ENV RADARX_RADARS_AUTOSTART=true

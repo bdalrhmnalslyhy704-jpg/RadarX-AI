@@ -119,13 +119,13 @@ export async function startServer({
   }));
   const embeddedBuildIdentity=await readEmbeddedBuildIdentity();
   const runtimeBuildCommit=firstNonEmptyBuildValue(
-    embeddedBuildIdentity.commit,process.env.RADARX_BUILD_COMMIT,process.env.DHDTECH_BUILD_COMMIT,
+    embeddedBuildIdentity.commit,process.env.RENDER_GIT_COMMIT,process.env.RADARX_BUILD_COMMIT,process.env.DHDTECH_BUILD_COMMIT,
     process.env.DHDTECH_GIT_COMMIT_SHA,process.env.SOURCE_COMMIT,process.env.GIT_COMMIT,
     process.env.COMMIT_SHA,process.env.CI_COMMIT_SHA,process.env.SOURCE_VERSION,
     process.env.RAILWAY_GIT_COMMIT_SHA,process.env.GITHUB_SHA,process.env.VERCEL_GIT_COMMIT_SHA
   );
   const runtimeBuildBranch=firstNonEmptyBuildValue(
-    embeddedBuildIdentity.branch,process.env.RADARX_BUILD_BRANCH,process.env.DHDTECH_BUILD_BRANCH,
+    embeddedBuildIdentity.branch,process.env.RENDER_GIT_BRANCH,process.env.RADARX_BUILD_BRANCH,process.env.DHDTECH_BUILD_BRANCH,
     process.env.DHDTECH_GIT_BRANCH,process.env.SOURCE_BRANCH,process.env.GIT_BRANCH,
     process.env.BRANCH_NAME,process.env.CI_COMMIT_BRANCH,process.env.RAILWAY_GIT_BRANCH,
     process.env.GITHUB_REF_NAME,process.env.VERCEL_GIT_COMMIT_REF
