@@ -1238,13 +1238,20 @@ export function createApiServer({config,store,monitor,pushProvider,pushManager=n
       const regionRestriction=getBinanceRegionRestriction();
       const marketDataEndpoints=new Set([
         '/api/market-radar','/api/pre-move-radar','/api/pre-move-radar-status',
-        '/api/multi-analyst','/api/adaptive-trader/status',
-        '/api/adaptive-trader/market-snapshot','/api/adaptive-trader/scan'
+        '/api/multi-analyst','/api/analyst-review-queue',
+        '/api/adaptive-trader/status','/api/adaptive-trader/market-snapshot','/api/adaptive-trader/scan',
+        '/api/move-radar','/api/strong-move-radar','/api/rotation-radar','/api/rotation-lag-radar',
+        '/api/liquidity-absorption-radar','/api/bottom-radar','/api/kahir-radar',
+        '/api/doomsday-radar','/api/almuqawim-radar','/api/professor-radar',
+        '/api/coin-hunter-radar','/api/whale-accumulation-radar','/api/falcon-eye-radar',
+        '/api/early-expansion-radar','/api/early-mover-case-study','/api/symbol-deep-scan',
+        '/api/king','/api/king-market','/api/signal','/api/radar-alerts',
+        '/api/radar-readiness-audit','/api/radar-telemetry'
       ]);
       if(regionRestriction&&marketDataEndpoints.has(u.pathname)&&['GET','POST'].includes(req.method)){
-        // Never label a cached Binance snapshot as live after the process has
-        // received a terminal regional HTTP 451. Drop both public scan caches
-        // and make every market-facing endpoint fail closed with explicit status.
+        // HTTP 451 is terminal for this Binance source, not a retryable mirror error.
+        // Block every live market/analysis feed so a radar-local or persisted cache
+        // cannot be presented as current. Keep health and historical outcome audits separate.
         marketRadarResponseCache.clear();
         preMoveRadarResponseCache.clear();
         return send(res,503,{
