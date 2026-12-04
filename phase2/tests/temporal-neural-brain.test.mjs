@@ -872,9 +872,9 @@ test('DHDTech production acceptance requires both V5 and TCN scientific live gat
   ]){
     assert.ok(workflow.includes(gate),'DHDTech model acceptance must verify '+gate);
   }
-  const adaptiveTriggers=workflow.slice(0,workflow.indexOf('\\nconcurrency:'));
-  assert.ok(adaptiveTriggers.includes('\\n  workflow_dispatch:'),'Adaptive Trader live acceptance must remain manually dispatchable after deploy');
-  assert.ok(!adaptiveTriggers.includes('\\n  push:'),'live Adaptive Trader acceptance must not block the deploy that it verifies');
+  const adaptiveTriggers=workflow.slice(0,workflow.indexOf('\nconcurrency:'));
+  assert.ok(adaptiveTriggers.includes('\n  workflow_dispatch:'),'Adaptive Trader live acceptance must remain manually dispatchable after deploy');
+  assert.ok(!adaptiveTriggers.includes('\n  push:'),'live Adaptive Trader acceptance must not block the deploy that it verifies');
   assert.ok(preMoveWorkflow.includes("if: github.event_name == 'workflow_dispatch'"),
     'Pre-Move live DHDTech acceptance must run only after deployment');
   assert.ok(!preMoveWorkflow.includes("contains(github.event.head_commit.message, 'trigger DHDTech redeploy')"),

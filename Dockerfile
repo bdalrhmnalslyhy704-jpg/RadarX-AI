@@ -37,6 +37,7 @@ ARG RAILWAY_GIT_BRANCH
 # trigger DHDTech redeploy: pin Render Git SHA into image metadata and live API.
 # trigger DHDTech redeploy: align the acceptance source gate with the exact Render commit SHA.
 # Render rebuild: stage the latest Build 224 image-identity attestation before manual live acceptance.
+# Render deployment ordering fix: CI validates this image before post-deploy live acceptance.
 # trigger DHDTech redeploy: synchronize the container image with the exact-SHA acceptance test.
 
 WORKDIR /app
