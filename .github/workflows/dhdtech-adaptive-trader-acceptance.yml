@@ -577,14 +577,6 @@ jobs:
             });
             core.setFailed('DHDTech Adaptive Trader live acceptance failed: '+lastError+
               (lastObserved?' | '+JSON.stringify(lastObserved):''));
-; then
-            echo "::error::Invalid expected DHDTech source fingerprint: $FINGERPRINT"
-            exit 1
-          fi
-          echo "EXPECTED_DHDTECH_SOURCE_FINGERPRINT=$FINGERPRINT" >> "$GITHUB_ENV"
-          echo "DHDTECH_EXPECTED_COMMIT=$GITHUB_SHA"
-          echo "DHDTECH_EXPECTED_SOURCE_FINGERPRINT=$FINGERPRINT"
-
       - name: Wait for the deployed DHDTech worker to complete a verified live scan
         uses: actions/github-script@v7
         env:

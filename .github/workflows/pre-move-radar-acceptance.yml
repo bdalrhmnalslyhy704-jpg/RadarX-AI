@@ -958,14 +958,6 @@ jobs:
               description: passed ? 'DHDTech returned fresh Pre-Move data with all core evidence' : 'DHDTech live Pre-Move API or data gate failed',
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
             });
-; then
-            echo "::error::Invalid expected DHDTech source fingerprint: $FINGERPRINT"
-            exit 1
-          fi
-          echo "EXPECTED_DHDTECH_SOURCE_FINGERPRINT=$FINGERPRINT" >> "$GITHUB_ENV"
-          echo "DHDTECH_EXPECTED_COMMIT=$GITHUB_SHA"
-          echo "DHDTECH_EXPECTED_SOURCE_FINGERPRINT=$FINGERPRINT"
-
       - name: Allow production deployment rollout
         run: sleep 60
 
