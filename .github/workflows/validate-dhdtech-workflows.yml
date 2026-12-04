@@ -1,0 +1,33 @@
+name: Validate DHDTech GitHub Actions workflows
+
+on:
+  push:
+    branches:
+      - build224-multi-analyst-20261007
+    paths:
+      - '.github/workflows/pre-move-radar-acceptance.yml'
+      - '.github/workflows/dhdtech-adaptive-trader-acceptance.yml'
+      - '.github/workflows/validate-dhdtech-workflows.yml'
+      - 'Dockerfile'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the exact commit
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Parse and lint all DHDTech workflow definitions
+        run: |
+          set -euo pipefail
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color -oneline \
+            .github/workflows/pre-move-radar-acceptance.yml \
+            .github/workflows/dhdtech-adaptive-trader-acceptance.yml \
+            .github/workflows/validate-dhdtech-workflows.yml
