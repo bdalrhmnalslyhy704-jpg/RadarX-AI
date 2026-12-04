@@ -1625,7 +1625,17 @@ export function createApiServer({config,store,monitor,pushProvider,pushManager=n
         return send(res,200,{alerts:alerts.slice(0,limit),radars:radarStatus(),meta:{paper_trading:true,real_order_execution:false,confidence_score:'UNKNOWN',detected_timezone:'Asia/Aden',time_format:'12h'}});
       }
       if(u.pathname==='/readyz'&&req.method==='GET'){
-        const h=monitor.health(),ok=h.database.state==='LIVE'&&(h.websocket.state==='LIVE'||h.rest.state==='LIVE');return send(res,ok?200:503,{ready:ok,health:h});
+        const h=monitor.health();
+        const restriction=getBinanceRegionRestriction();
+        const ok=!restriction&&h.database.state==='LIVE'&&(h.websocket.state==='LIVE'||h.rest.state==='LIVE');
+        return send(res,ok?200:503,{
+          ready:ok,health:h,
+          market_data_source:restriction?{
+            provider:'BINANCE_SPOT_PUBLIC',status:'REGION_RESTRICTED',live:false,
+            restricted_host:restriction.host,restricted_path:restriction.path,
+            detected_at:Number(restriction.at)>0?new Date(restriction.at).toISOString():null
+          }:{provider:'BINANCE_SPOT_PUBLIC',status:ok?'AVAILABLE':'NOT_READY',live:ok}
+        });
       }
       if(u.pathname==='/api/move-radar'&&req.method==='GET'){
         if(!moveSentinel)return send(res,503,{error:'MOVE_RADAR_UNAVAILABLE'});
