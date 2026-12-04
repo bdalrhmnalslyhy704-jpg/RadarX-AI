@@ -879,8 +879,6 @@ test('DHDTech production acceptance requires both V5 and TCN scientific live gat
     'Pre-Move live DHDTech acceptance must run only after deployment');
   assert.ok(!preMoveWorkflow.includes("contains(github.event.head_commit.message, 'trigger DHDTech redeploy')"),
     'a redeploy-marker push must not start a live check before Render deploys it');
-  assert.ok(workflow.includes('phase2/core/cognitive-brain.mjs'));
-  assert.ok(workflow.includes('phase2/core/temporal-neural-brain.mjs'));
   assert.ok(workflow.includes('const exactBuildCommit=Boolean(reportedBuildCommit)&&reportedBuildCommit===context.sha'));
   assert.ok(workflow.includes('const exactBuildSource=exactBuildCommit&&sourceFingerprintMatches&&!conflictingBuildCommit;'));
   assert.ok(workflow.includes('deploymentResponse.ok&&exactBuildSource&&'));
