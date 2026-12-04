@@ -876,7 +876,6 @@ test('DHDTech production acceptance requires both V5 and TCN scientific live gat
   assert.ok(workflow.includes('const exactBuildCommit=Boolean(reportedBuildCommit)&&reportedBuildCommit===context.sha'));
   assert.ok(workflow.includes('const exactBuildSource=exactBuildCommit&&sourceFingerprintMatches&&!conflictingBuildCommit;'));
   assert.ok(workflow.includes('deploymentResponse.ok&&exactBuildSource&&'));
-  assert.ok(workflow.includes('deploymentResponse.ok&&exactBuildCommit&&'));
   assert.ok(containerWorkflow.includes('FIRST_PASSAGE_3PCT_BEFORE_MINUS_2PCT_4H_15M_V2'));
   assert.ok(workflow.includes('sharedComparison.sample_fingerprint===temporalNetwork.outer_sample_fingerprint'));
   assert.ok(workflow.includes('sharedComparison.shared_outer_split_applied===true'));
