@@ -21,7 +21,6 @@ jobs:
       - name: Checkout the exact commit
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
           fetch-depth: 1
 
       - name: Parse and lint all DHDTech workflow definitions
