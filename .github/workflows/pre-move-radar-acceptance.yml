@@ -123,7 +123,17 @@ jobs:
         run: |
           set -euo pipefail
           FINGERPRINT="$(node phase2/deploy/source-fingerprint.mjs --fingerprint)"
-          if ! printf '%s' "$FINGERPRINT" | grep -Eq '^[a-f0-9]{64}
+          if ! printf '%s' "$FINGERPRINT" | grep -Eq '^[a-f0-9]{64}$'; then
+            echo "::error::Invalid expected DHDTech source fingerprint: $FINGERPRINT"
+            exit 1
+          fi
+          echo "EXPECTED_DHDTECH_SOURCE_FINGERPRINT=$FINGERPRINT" >> "$GITHUB_ENV"
+          echo "DHDTECH_EXPECTED_COMMIT=$GITHUB_SHA"
+          echo "DHDTECH_EXPECTED_SOURCE_FINGERPRINT=$FINGERPRINT"
+
+      - name: Allow production deployment rollout
+        run: sleep 60
+
       - name: Check DHDTech deployment contract
         timeout-minutes: 14
         run: |
