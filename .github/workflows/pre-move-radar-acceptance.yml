@@ -59,13 +59,14 @@ jobs:
           node --check phase2/http/api.mjs
           node --check phase2/market/universe-scanner.mjs
           node --check phase2/tests/api.test.mjs
+          node --check phase2/tests/market-data-restriction-api.test.mjs
           node --check phase2/tests/market-radar.test.mjs
           node --check android/app/src/main/assets/radarx-backend-client.mjs
           node --check android/app/src/main/assets/radarx-pre-move.mjs
           node --check android/app/src/main/assets/tests/market-radar-integration.test.mjs
 
       - name: Run focused scanner and API regression tests
-        run: node --test phase2/tests/market-radar.test.mjs phase2/tests/api.test.mjs
+        run: node --test phase2/tests/market-radar.test.mjs phase2/tests/api.test.mjs phase2/tests/market-data-restriction-api.test.mjs
 
       - name: Run Android Pre-Move UI and FCM watch-notification policy regressions
         run: |
