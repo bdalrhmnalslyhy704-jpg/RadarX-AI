@@ -35,6 +35,7 @@ ARG RAILWAY_GIT_BRANCH
 # 2026-12-04: source identity attestation image redeploy marker.
 # 2026-12-04: accept this commit only after live source fingerprint matches.
 # trigger DHDTech redeploy: pin Render Git SHA into image metadata and live API.
+# trigger DHDTech redeploy: align the acceptance source gate with the exact Render commit SHA.
 
 WORKDIR /app
 
