@@ -71,6 +71,12 @@ test('market APIs fail closed and never serve cached Binance snapshots after HTT
     const scanBody=await scanResponse.json();
     assert.equal(scanBody.error,'BINANCE_REGION_RESTRICTED');
     assert.deepEqual(scanBody.candidates,[]);
+    const readiness=await fetch(base+'/readyz');
+    assert.equal(readiness.status,503,'readiness must not pass while Binance is region restricted');
+    const readinessBody=await readiness.json();
+    assert.equal(readinessBody.ready,false);
+    assert.equal(readinessBody.market_data_source.status,'REGION_RESTRICTED');
+    assert.equal(readinessBody.market_data_source.live,false);
   }finally{
     server.stopPreMoveWatchWorker?.();
     await new Promise(resolve=>server.close(resolve));
