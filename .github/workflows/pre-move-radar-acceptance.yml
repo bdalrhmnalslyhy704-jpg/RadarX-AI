@@ -139,11 +139,51 @@ jobs:
               Number(w.min_independent_flow_checks)===2&&
               Number(w.max_activity_age_ms)===240000&&
               Number(w.max_baseline_age_ms)===300000&&w.entry_eligible===false;
-            const ok=b.build_version==='Build 224'&&b.paper_trading===true&&b.real_order_execution===false&&
-              b.storage?.persistent===true&&Number(c.configured_cycle_scan_limit)>=6&&
-              Number(c.hosted_cycle_scan_cap)>=8&&Number(c.max_concurrent_deep_scans)===2&&
-              Number(c.scan_timeout_ms)>0&&Number(c.scan_timeout_ms)<=45000&&watchContractReady;
-            process.exit(ok?0:1);
+            const scannerDiagnostics={
+              ready:b.pre_move_scanner_ready===true,
+              configured_cycle_scan_limit:c.configured_cycle_scan_limit??null,
+              hosted_cycle_scan_cap:c.hosted_cycle_scan_cap??null,
+              public_deep_scan_hard_cap:c.public_deep_scan_hard_cap??null,
+              max_concurrent_deep_scans:c.max_concurrent_deep_scans??null,
+              scan_timeout_ms:c.scan_timeout_ms??null,
+              ticker_activity_watch_contract:{
+                version:w.version??null,
+                scanner_activity_score_floor:w.scanner_activity_score_floor??null,
+                watch_activity_score_floor:w.watch_activity_score_floor??null,
+                volume_acceleration_floor:w.volume_acceleration_floor??null,
+                trade_acceleration_floor:w.trade_acceleration_floor??null,
+                min_score:w.min_score??null,
+                min_structure_score:w.min_structure_score??null,
+                min_independent_flow_checks:w.min_independent_flow_checks??null,
+                max_activity_age_ms:w.max_activity_age_ms??null,
+                max_baseline_age_ms:w.max_baseline_age_ms??null,
+                entry_eligible:w.entry_eligible??null
+              }
+            };
+            const diagnostics={
+              build_version:b.build_version??null,
+              deployment_contract:b.deployment_contract??null,
+              build_identity:b.build_identity??null,
+              paper_trading:b.paper_trading??null,
+              real_order_execution:b.real_order_execution??null,
+              storage:{persistent:b.storage?.persistent??null,source:b.storage?.source??null,
+                mount_path:b.storage?.mount_path??null,directory:b.storage?.directory??null},
+              pre_move_scanner:scannerDiagnostics
+            };
+            const failures=[];
+            if(b.build_version!=='Build 224')failures.push('BUILD_VERSION_NOT_224');
+            if(b.deployment_contract!=='BUILD224_DHDTECH_V1')failures.push('DEPLOYMENT_CONTRACT_MISMATCH');
+            if(b.paper_trading!==true||b.real_order_execution!==false)failures.push('READ_ONLY_POLICY_INVALID');
+            if(b.storage?.persistent!==true)failures.push('PERSISTENT_STORAGE_NOT_MOUNTED');
+            if(b.pre_move_scanner_ready!==true)failures.push('PRE_MOVE_SCANNER_NOT_READY');
+            if(Number(c.configured_cycle_scan_limit)<6)failures.push('CONFIGURED_CYCLE_SCAN_LIMIT_LOW');
+            if(Number(c.hosted_cycle_scan_cap)<8)failures.push('HOSTED_CYCLE_SCAN_CAP_LOW');
+            if(Number(c.max_concurrent_deep_scans)!==2)failures.push('PRE_MOVE_CONCURRENCY_MISMATCH');
+            if(!(Number(c.scan_timeout_ms)>0&&Number(c.scan_timeout_ms)<=45000))failures.push('PRE_MOVE_TIMEOUT_INVALID');
+            if(!watchContractReady)failures.push('TICKER_ACTIVITY_MONITOR_V2_MISSING_OR_MISMATCHED');
+            console.log('DHDTECH_DEPLOYMENT_CONTRACT_DIAGNOSTICS '+JSON.stringify(diagnostics));
+            console.log('DHDTECH_DEPLOYMENT_CONTRACT_FAILURES '+JSON.stringify(failures));
+            process.exit(failures.length===0?0:1);
           } catch { process.exit(1); }
           NODE
               then
