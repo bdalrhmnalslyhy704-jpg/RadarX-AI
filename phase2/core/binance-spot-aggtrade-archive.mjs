@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {createReadStream, createWriteStream} from 'node:fs';
+import {getBinanceRegionRestriction,registerBinanceRegionRestriction} from '../market/binance-rest.mjs';
 import {mkdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
@@ -66,8 +67,20 @@ async function sha256File(path) {
   return hash.digest('hex');
 }
 
+function registerArchiveRegionRestriction(url) {
+  let target;
+  try { target=new URL(url); } catch { return null; }
+  return registerBinanceRegionRestriction({
+    host:target.hostname,path:target.pathname,reason:'HTTP_451_FROM_BINANCE_SPOT_ARCHIVE'
+  });
+}
+
 async function responseText(fetchImpl, url) {
   const response = await fetchImpl(url, {signal: AbortSignal.timeout(30_000)});
+  if(Number(response?.status)===451) {
+    registerArchiveRegionRestriction(url);
+    throw new Error('BINANCE_REGION_RESTRICTED:HTTP_451');
+  }
   if (!response.ok) return null;
   return await response.text();
 }
@@ -91,7 +104,10 @@ async function ensureVerifiedArchive(url, cachePath, fetchImpl) {
   try {
     checksumText = await responseText(fetchImpl, url + '.CHECKSUM');
   } catch (error) {
-    return {unavailable: true, reason: 'CHECKSUM_FETCH_FAILED:' + String(error?.message || error).slice(0, 120)};
+    const message=String(error?.message||error).slice(0,160);
+    return {unavailable:true,terminal:error?.code==='BINANCE_REGION_RESTRICTED'||
+      message.includes('BINANCE_REGION_RESTRICTED'),
+      reason:message.includes('BINANCE_REGION_RESTRICTED')?message:'CHECKSUM_FETCH_FAILED:'+message};
   }
   const expected = checksumText?.match(/[a-f0-9]{64}/i)?.[0]?.toLowerCase();
   if (!expected) return {unavailable: true, reason: 'OFFICIAL_CHECKSUM_UNAVAILABLE'};
@@ -100,7 +116,13 @@ async function ensureVerifiedArchive(url, cachePath, fetchImpl) {
   try {
     response = await fetchImpl(url, {signal: AbortSignal.timeout(120_000)});
   } catch (error) {
-    return {unavailable: true, reason: 'ARCHIVE_FETCH_FAILED:' + String(error?.message || error).slice(0, 120)};
+    const message=String(error?.message||error).slice(0,160);
+    return {unavailable:true,terminal:message.includes('BINANCE_REGION_RESTRICTED'),
+      reason:message.includes('BINANCE_REGION_RESTRICTED')?message:'ARCHIVE_FETCH_FAILED:'+message};
+  }
+  if(Number(response?.status)===451) {
+    registerArchiveRegionRestriction(url);
+    return {unavailable:true,terminal:true,reason:'BINANCE_REGION_RESTRICTED:HTTP_451'};
   }
   if (!response.ok || !response.body) {
     return {unavailable: true, reason: 'ARCHIVE_HTTP_' + response.status};
@@ -149,6 +171,8 @@ async function findArchive(symbol, dayStart, cacheDir, fetchImpl) {
   const dayFile = join(cacheDir, symbol + '-aggTrades-' + day + '.zip');
   const daily = await ensureVerifiedArchive(dayUrl, dayFile, fetchImpl);
   if (!daily.unavailable) return {...daily, granularity: 'daily', day};
+  if(daily.terminal||getBinanceRegionRestriction())
+    return {unavailable:true,terminal:true,reason:daily.reason||'BINANCE_REGION_RESTRICTED',day};
 
   // Monthly archive fallback is allowed only for completed prior months. The current
   // month's archive may not yet contain the full month and therefore cannot prove coverage.
@@ -241,6 +265,11 @@ export async function fetchBinanceSpotAggTradesArchive(symbol, startTime, endTim
   fetchImpl = globalThis.fetch
 } = {}) {
   const normalizedSymbol = String(symbol || '').trim().toUpperCase();
+  const regionRestriction=getBinanceRegionRestriction();
+  if(regionRestriction) return {trades:[],complete:false,coverage:{
+    source:'BINANCE_DATA_VISION_SPOT_AGGTRADES',reason:'BINANCE_REGION_RESTRICTED',
+    restricted_host:regionRestriction.host,restricted_path:regionRestriction.path
+  }};
   const start = Number(startTime);
   const end = Number(endTime);
   const cap = Math.max(1, Math.trunc(Number(maxTrades) || 500_000));
@@ -271,6 +300,7 @@ export async function fetchBinanceSpotAggTradesArchive(symbol, startTime, endTim
     const archive = await findArchive(normalizedSymbol, dayStart, cacheRoot, fetchImpl);
     if (archive.unavailable) {
       unavailableDays.push({day: archive.day || new Date(dayStart).toISOString().slice(0, 10), reason: archive.reason});
+      if(archive.terminal||getBinanceRegionRestriction()) break;
       continue;
     }
     archiveFiles.push({
