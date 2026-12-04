@@ -35,13 +35,22 @@ test('market APIs fail closed and never serve cached Binance snapshots after HTT
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
   try{
-    for(const path of [
+    const marketPaths=[
       '/api/market-radar?quote=USDT&limit=20',
       '/api/pre-move-radar?quote=USDT&limit=10',
       '/api/pre-move-radar-status',
       '/api/adaptive-trader/status',
-      '/api/adaptive-trader/market-snapshot'
-    ]){
+      '/api/adaptive-trader/market-snapshot',
+      '/api/multi-analyst','/api/analyst-review-queue',
+      '/api/move-radar','/api/strong-move-radar','/api/rotation-radar',
+      '/api/rotation-lag-radar','/api/liquidity-absorption-radar','/api/bottom-radar',
+      '/api/kahir-radar','/api/doomsday-radar','/api/almuqawim-radar',
+      '/api/professor-radar','/api/coin-hunter-radar','/api/whale-accumulation-radar',
+      '/api/falcon-eye-radar','/api/early-expansion-radar','/api/early-mover-case-study',
+      '/api/symbol-deep-scan','/api/king','/api/king-market','/api/signal',
+      '/api/radar-alerts','/api/radar-readiness-audit','/api/radar-telemetry'
+    ];
+    for(const path of marketPaths){
       const response=await fetch(base+path);
       assert.equal(response.status,503,path+' must fail closed after HTTP 451');
       const body=await response.json();
@@ -50,10 +59,18 @@ test('market APIs fail closed and never serve cached Binance snapshots after HTT
       assert.equal(body.market_data_source.status,'REGION_RESTRICTED',path);
       assert.equal(body.market_data_source.live,false,path);
       assert.deepEqual(body.candidates,[],path+' must not expose cached candidates');
+      assert.deepEqual(body.latest_prices,[],path+' must not expose cached latest prices');
       assert.equal(body.meta.live,false,path);
       assert.equal(body.meta.paper_trading,true,path);
       assert.equal(body.meta.real_order_execution,false,path);
     }
+    const scanResponse=await fetch(base+'/api/adaptive-trader/scan',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({limit:40})
+    });
+    assert.equal(scanResponse.status,503,'a manual scan cannot bypass the terminal 451 breaker');
+    const scanBody=await scanResponse.json();
+    assert.equal(scanBody.error,'BINANCE_REGION_RESTRICTED');
+    assert.deepEqual(scanBody.candidates,[]);
   }finally{
     server.stopPreMoveWatchWorker?.();
     await new Promise(resolve=>server.close(resolve));
