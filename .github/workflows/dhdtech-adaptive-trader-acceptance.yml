@@ -16,6 +16,8 @@ on:
       - 'phase2/http/api.mjs'
       - 'phase2/tests/market-radar.test.mjs'
       - 'phase2/tests/market-data-restriction-api.test.mjs'
+      - 'phase2/core/binance-spot-aggtrade-archive.mjs'
+      - 'phase2/tests/binance-spot-aggtrade-archive.test.mjs'
       - 'phase2/core/strong-move-radar.mjs'
       - 'phase2/core/dynamic-early-warning-gate.mjs'
       - 'phase2/core/historical-replay.mjs'
