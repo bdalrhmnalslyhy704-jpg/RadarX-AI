@@ -34,6 +34,7 @@ ARG RAILWAY_GIT_BRANCH
 # trigger DHDTech redeploy: exact Build 224 source guards, readiness and Pre-Move contract checks
 # 2026-12-04: source identity attestation image redeploy marker.
 # 2026-12-04: accept this commit only after live source fingerprint matches.
+# trigger DHDTech redeploy: pin Render Git SHA into image metadata and live API.
 
 WORKDIR /app
 
