@@ -4,7 +4,7 @@ import {verifySessionToken} from '../core/auth.mjs';
 import {defaultSettings} from '../core/signal-service.mjs';
 import {DurableStore} from '../core/store.mjs';
 import {MarketUniverseScanner,PRE_MOVE_HOSTED_MAX_DEEP_SCAN_PER_CYCLE,PRE_MOVE_MAX_DEEP_SCAN_PER_CYCLE,PRE_MOVE_MAX_CONCURRENT_DEEP_SCANS,PRE_MOVE_TICKER_ACTIVITY_WATCH_CONTRACT} from '../market/universe-scanner.mjs';
-import {RestClient} from '../market/binance-rest.mjs';
+import {RestClient,getBinanceRegionRestriction} from '../market/binance-rest.mjs';
 import {RADAR_NAMES,RADAR_PROFILES,formatRadarTime12h,decorateRadarAlert} from '../core/radar-alert-meta.mjs';
 import {SymbolDeepAnalyzer,normalizeDeepScanSymbol} from '../core/symbol-deep-analyzer.mjs';
 import {buildKingVerdict,rankKingMarket} from '../core/king-intelligence.mjs';
@@ -1235,6 +1235,29 @@ export function createApiServer({config,store,monitor,pushProvider,pushManager=n
     const clientKey=(req.socket.remoteAddress||'unknown')+'|'+(req.headers.authorization||'');
     try{
       const u=new URL(req.url,'http://localhost');
+      const regionRestriction=getBinanceRegionRestriction();
+      const marketDataEndpoints=new Set([
+        '/api/market-radar','/api/pre-move-radar','/api/pre-move-radar-status',
+        '/api/multi-analyst','/api/adaptive-trader/status',
+        '/api/adaptive-trader/market-snapshot','/api/adaptive-trader/scan'
+      ]);
+      if(regionRestriction&&marketDataEndpoints.has(u.pathname)&&['GET','POST'].includes(req.method)){
+        // Never label a cached Binance snapshot as live after the process has
+        // received a terminal regional HTTP 451. Drop both public scan caches
+        // and make every market-facing endpoint fail closed with explicit status.
+        marketRadarResponseCache.clear();
+        preMoveRadarResponseCache.clear();
+        return send(res,503,{
+          status:'DATA_UNAVAILABLE',error:'BINANCE_REGION_RESTRICTED',
+          source:'Binance Public REST',
+          market_data_source:{provider:'BINANCE_SPOT_PUBLIC',status:'REGION_RESTRICTED',live:false,
+            restricted_host:regionRestriction.host,restricted_path:regionRestriction.path,
+            detected_at:Number(regionRestriction.at)>0?new Date(regionRestriction.at).toISOString():null,
+            reason:regionRestriction.reason},
+          candidates:[],watch_candidates:[],latest_prices:[],
+          meta:{live:false,paper_trading:true,real_order_execution:false,confidence_score:'UNKNOWN'}
+        });
+      }
       // Low-cost liveness/configuration checks must not be starved by the mobile
       // radar feed, which polls frequently and may share an ingress IP with clients.
       const diagnosticEndpoint=req.method==='GET'&&[
