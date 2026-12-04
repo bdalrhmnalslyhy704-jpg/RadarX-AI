@@ -32,6 +32,7 @@ import {createAdaptiveTraderSnapshotService} from './core/adaptive-trader-engine
 import {AdaptiveTraderWorker} from './core/adaptive-trader-worker.mjs';
 import {AdaptiveTraderExecutionController} from './core/adaptive-trader-execution.mjs';
 import {assertDeploymentEnvironment,assertReadOnlyStagingConfig} from './deploy/preflight.mjs';
+import {computeDhdtechSourceFingerprint} from './deploy/source-fingerprint.mjs';
 import {sanitizeLogMessage} from './runtime.mjs';
 import {MultiAnalystEngine} from './core/multi-analyst-engine.mjs';
 import {RadarSwarmCoordinator} from './core/radar-swarm-coordinator.mjs';
@@ -40,6 +41,21 @@ import {RadarSignalOutcomeWorker} from './core/radar-signal-outcomes.mjs';
 
 import {instrumentRadarCycle} from './core/radar-telemetry.mjs';
 import {connectRadarAlertsToAnalysts} from './core/radar-analyst-bridge.mjs';
+
+function firstNonEmptyBuildValue(...values){
+  for(const value of values){
+    const normalized=String(value??'').trim();
+    if(normalized)return normalized;
+  }
+  return null;
+}
+
+async function readEmbeddedBuildIdentity(){
+  try{
+    const value=JSON.parse(await readFile(resolve(process.cwd(),'.build-identity.json'),'utf8'));
+    return value&&typeof value==='object'&&!Array.isArray(value)?value:{};
+  }catch{return {};}
+}
 
 export async function startServer({
   config=CONFIG,
@@ -101,16 +117,26 @@ export async function startServer({
     return [h,{complete,incomplete,pending:Math.max(0,archiveRecords.length-complete-incomplete),
       provisional,records:archiveRecords.length}];
   }));
-  const runtimeBuildCommit=String(
-    process.env.RADARX_BUILD_COMMIT??process.env.SOURCE_COMMIT??process.env.GIT_COMMIT??
-    process.env.COMMIT_SHA??process.env.CI_COMMIT_SHA??process.env.SOURCE_VERSION??
-    process.env.RAILWAY_GIT_COMMIT_SHA??process.env.GITHUB_SHA??process.env.VERCEL_GIT_COMMIT_SHA??''
-  ).trim()||null;
-  const runtimeBuildBranch=String(
-    process.env.RADARX_BUILD_BRANCH??process.env.SOURCE_BRANCH??process.env.GIT_BRANCH??
-    process.env.BRANCH_NAME??process.env.CI_COMMIT_BRANCH??process.env.RAILWAY_GIT_BRANCH??
-    process.env.GITHUB_REF_NAME??process.env.VERCEL_GIT_COMMIT_REF??''
-  ).trim()||null;
+  const embeddedBuildIdentity=await readEmbeddedBuildIdentity();
+  const runtimeBuildCommit=firstNonEmptyBuildValue(
+    embeddedBuildIdentity.commit,process.env.RADARX_BUILD_COMMIT,process.env.DHDTECH_BUILD_COMMIT,
+    process.env.DHDTECH_GIT_COMMIT_SHA,process.env.SOURCE_COMMIT,process.env.GIT_COMMIT,
+    process.env.COMMIT_SHA,process.env.CI_COMMIT_SHA,process.env.SOURCE_VERSION,
+    process.env.RAILWAY_GIT_COMMIT_SHA,process.env.GITHUB_SHA,process.env.VERCEL_GIT_COMMIT_SHA
+  );
+  const runtimeBuildBranch=firstNonEmptyBuildValue(
+    embeddedBuildIdentity.branch,process.env.RADARX_BUILD_BRANCH,process.env.DHDTECH_BUILD_BRANCH,
+    process.env.DHDTECH_GIT_BRANCH,process.env.SOURCE_BRANCH,process.env.GIT_BRANCH,
+    process.env.BRANCH_NAME,process.env.CI_COMMIT_BRANCH,process.env.RAILWAY_GIT_BRANCH,
+    process.env.GITHUB_REF_NAME,process.env.VERCEL_GIT_COMMIT_REF
+  );
+  const runtimeSourceFingerprint=await computeDhdtechSourceFingerprint({rootDir:process.cwd()});
+  logger.info?.('[RADARX_BUILD_IDENTITY] '+JSON.stringify({
+    commit:runtimeBuildCommit,branch:runtimeBuildBranch,source_fingerprint:runtimeSourceFingerprint.fingerprint,
+    source_fingerprint_schema:runtimeSourceFingerprint.schema,source_fingerprint_file_count:runtimeSourceFingerprint.file_count,
+    source_fingerprint_byte_count:runtimeSourceFingerprint.byte_count,
+    identity_source:runtimeBuildCommit?'IMAGE_BUILD_METADATA_OR_RUNTIME_ENV':'SOURCE_FINGERPRINT_ONLY'
+  }));
   logger.info?.('[RADARX_ARCHIVE_READY] '+JSON.stringify({
     build_version:'Build 224',build_commit:runtimeBuildCommit,
     build_branch:runtimeBuildBranch,service_id:process.env.RAILWAY_SERVICE_ID||null,
@@ -267,7 +293,7 @@ export async function startServer({
     mode:'NON_BLOCKING_REVIEW_ONLY',paper_trading:true,real_order_execution:false
   }));
   const api=createApiServer({config,store,monitor,pushProvider:provider,pushManager:push,moveSentinel,strongMoveRadar,rotationLagRadar,liquidityAbsorptionRadar,kahirRadar,professorRadar,doomsdayRadar,alMuqawimRadar,symbolDeepAnalyzer,multiAnalystRadar,earlyExpansionRadar,coinHunterRadar,whaleAccumulationRadar,falconEyeRadar,marketRadarRest,radarSwarm,radarSignalOutcomeWorker,adaptiveTraderSnapshotProvider,adaptiveTraderWorker,storageInfo:archiveStorageInfo,
-    buildInfo:{commit:runtimeBuildCommit,branch:runtimeBuildBranch}});
+    buildInfo:{commit:runtimeBuildCommit,branch:runtimeBuildBranch,sourceFingerprint:runtimeSourceFingerprint}});
   await new Promise((resolveStart,reject)=>api.listen(config.port,config.host,resolveStart).on('error',reject));
   logger.info('RadarX Phase 2 API listening on http://'+config.host+':'+config.port);
   const safeStart=(name,instance)=>{

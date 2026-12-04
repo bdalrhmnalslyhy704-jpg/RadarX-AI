@@ -1287,7 +1287,11 @@ export function createApiServer({config,store,monitor,pushProvider,pushManager=n
           service:'RADARX_BACKEND',build_version:'Build 224',deployment_contract:'BUILD224_DHDTECH_V1',
           build_identity:{
             commit:String(buildInfo?.commit||'').trim()||null,
-            branch:String(buildInfo?.branch||'').trim()||null
+            branch:String(buildInfo?.branch||'').trim()||null,
+            source_fingerprint:String(buildInfo?.sourceFingerprint?.fingerprint||'').trim()||null,
+            source_fingerprint_schema:String(buildInfo?.sourceFingerprint?.schema||'').trim()||null,
+            source_fingerprint_file_count:Math.max(0,Math.trunc(Number(buildInfo?.sourceFingerprint?.file_count)||0)),
+            source_fingerprint_byte_count:Math.max(0,Math.trunc(Number(buildInfo?.sourceFingerprint?.byte_count)||0))
           },
           runtime_environment:String(config.environment||'unknown'),
           radar_autostart_enabled:config.radarControl?.autostart===true||

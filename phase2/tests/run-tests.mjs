@@ -14,6 +14,7 @@ const phase2=[
   'phase2/tests/market-data-endpoint-defaults.test.mjs',
   'phase2/tests/radar-autostart.test.mjs',
   'phase2/tests/api.test.mjs',
+  'phase2/tests/deployment-source-fingerprint.test.mjs',
   'phase2/tests/market-data-restriction-api.test.mjs',
   'phase2/tests/radar-swarm-coordinator.test.mjs',
   'phase2/tests/move-outcome-analysis.test.mjs',
