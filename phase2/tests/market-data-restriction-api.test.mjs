@@ -51,8 +51,8 @@ test('market APIs fail closed and never serve cached Binance snapshots after HTT
       assert.equal(body.market_data_source.live,false,path);
       assert.deepEqual(body.candidates,[],path+' must not expose cached candidates');
       assert.equal(body.meta.live,false,path);
-      assert.equal(body.paper_trading,true,path);
-      assert.equal(body.real_order_execution,false,path);
+      assert.equal(body.meta.paper_trading,true,path);
+      assert.equal(body.meta.real_order_execution,false,path);
     }
   }finally{
     server.stopPreMoveWatchWorker?.();
