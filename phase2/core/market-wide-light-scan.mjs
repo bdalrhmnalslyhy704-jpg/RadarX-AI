@@ -68,7 +68,7 @@ export const MARKET_WIDE_LIGHT_SCAN_DEFAULTS = Object.freeze({
   minMiddleParticipationRatio: 0.98,
   minStepParticipationRatio: 1.01,
   candidateLimit: 48,
-  rotationReserve: 12,
+  rotationReserve: 18,
   minimumReadyCandidates: 24,
   minimumCoverageRatio: 0.10,
   maxEligibleSymbols: 1200
@@ -496,7 +496,8 @@ export class MarketWideLightScan {
   scan({
     eligible = [], getSeries = () => null, getBookTicker = () => null, getDepth = () => null,
     benchmarkTicker = null, now = this.clock(), cycle = 0,
-    isExceptional = () => false, lastMicroScannedAt = () => null
+    isExceptional = () => false, lastMicroScannedAt = () => null,
+    lastDeepScannedAt = () => null
   } = {}) {
     const at = Number(now), cycleNumber = Math.max(0, Math.trunc(Number(cycle) || 0));
     const uniqueRows = [], duplicateSymbols = [];
@@ -630,6 +631,9 @@ export class MarketWideLightScan {
         }
       }
       const microAtRaw = lastMicroScannedAt(symbol);
+      const deepAtRaw = lastDeepScannedAt(symbol);
+      const deepAt = KNOWN(deepAtRaw) && Number.isFinite(Number(deepAtRaw)) && Number(deepAtRaw) > 0
+        ? Number(deepAtRaw) : null;
       const hasEventBreakout = eventShock?.detected === true && eventShock?.stage === 'EVENT_DRIVEN_BREAKOUT';
       const eventCloseTime = Number(eventShock?.detected_candle_close_time);
       const needsEventMicroConfirmation = isDirectionalCandidateSymbol(symbol) && hasEventBreakout &&
@@ -645,6 +649,7 @@ export class MarketWideLightScan {
       const exceptionalFlag = Boolean(isExceptional(row)) || needsEventMicroConfirmation;
       result.exceptional_priority = exceptionalFlag;
       result.last_micro_scanned_at = KNOWN(microAtRaw) ? Number(microAtRaw) : null;
+      result.last_deep_scanned_at = deepAt;
       result.last_light_candidate_cycle = this.lastCandidateCycleBySymbol.get(symbol) ?? null;
       result.candidate_selected = false;
       result.candidate_selection_reason = null;
@@ -674,9 +679,12 @@ export class MarketWideLightScan {
       return true;
     };
     const lastMicro = item => item.result.last_micro_scanned_at;
+    const lastDeep = item => item.result.last_deep_scanned_at;
     const lastCandidate = item => this.lastCandidateCycleBySymbol.get(item.symbol) ?? -Infinity;
     const fairOrder = (a, b) =>
       Number(b.result.exceptional_priority) - Number(a.result.exceptional_priority) ||
+      Number(lastDeep(a) !== null) - Number(lastDeep(b) !== null) ||
+      (lastDeep(a) ?? -Infinity) - (lastDeep(b) ?? -Infinity) ||
       Number(lastMicro(a) !== null) - Number(lastMicro(b) !== null) ||
       (lastMicro(a) ?? -Infinity) - (lastMicro(b) ?? -Infinity) ||
       lastCandidate(a) - lastCandidate(b) ||
@@ -698,6 +706,9 @@ export class MarketWideLightScan {
     const rotationCount = Math.min(rotationReserve, Math.max(0, limit - selected.length));
     const scoreLimit = Math.max(0, limit - rotationReserve);
     const ranked = [...evaluated].filter(item => isDirectionalCandidateSymbol(item.symbol)).sort((a, b) =>
+      Number(b.result.exceptional_priority) - Number(a.result.exceptional_priority) ||
+      Number(lastDeep(a) !== null) - Number(lastDeep(b) !== null) ||
+      (lastDeep(a) ?? -Infinity) - (lastDeep(b) ?? -Infinity) ||
       Number(b.result.expansion_score ?? -1) - Number(a.result.expansion_score ?? -1) ||
       Number(b.result.metrics?.optional_participation_available) - Number(a.result.metrics?.optional_participation_available) ||
       Number(b.result.candidate) - Number(a.result.candidate) ||
