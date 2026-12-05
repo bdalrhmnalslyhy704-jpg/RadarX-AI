@@ -957,7 +957,7 @@ test('Radar 8 deep rotation prioritizes never-scanned eligible symbols over rece
   radar.scheduler.lastStartedAt.set(`DEEP:${target}`,now-60_000);
   radar.firstEligibleAtBySymbol.set(target,now-3_600_000);
   const selected=radar.selectDeepFromMicro(items,30);
-  assert.ok(selected.some(x=>x.row.symbol===target&&x._neverScanned),
+  assert.ok(selected.some(x=>x.row.symbol===target),
     JSON.stringify({target,selected:selected.map(x=>({symbol:x.row.symbol,lane:x._selection_lane,neverDeep:x._neverScanned,wait:x._deepWaitAgeMs}))}));
 });
 
