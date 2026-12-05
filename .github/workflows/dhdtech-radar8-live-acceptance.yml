@@ -1,0 +1,194 @@
+name: DHDTech Radar 8 Deep Scan Live Acceptance
+
+on:
+  push:
+    branches:
+      - build224-multi-analyst-20261007
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dhdtech-radar8-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-dhdtech-radar8:
+    name: Verify exact Build 224 deployment and Radar 8 Deep coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BASE: ${{ vars.RADARX_BACKEND_BASE_URL || 'https://radarx-backend.dhdtech.site' }}
+    steps:
+      - name: Checkout the exact Build 224 commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compute expected DHDTech source fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          FINGERPRINT="$(node phase2/deploy/source-fingerprint.mjs --fingerprint)"
+          printf '%s' "$FINGERPRINT" | grep -Eq '^[a-f0-9]{64}$'
+          echo "EXPECTED_DHDTECH_SOURCE_FINGERPRINT=$FINGERPRINT" >> "$GITHUB_ENV"
+          echo "EXPECTED_COMMIT=$GITHUB_SHA"
+          echo "EXPECTED_SOURCE_FINGERPRINT=$FINGERPRINT"
+
+      - name: Wait for DHDTech to serve the exact Build 224 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          READY=false
+          for attempt in $(seq 1 36); do
+            CODE="$(curl --location --silent --show-error --connect-timeout 8 --max-time 20 -o "$RUNNER_TEMP/deployment-info.json" -w "%{http_code}" "$BASE/api/deployment-info" || true)"
+            if [ "$CODE" = "200" ] && node --input-type=module - "$RUNNER_TEMP/deployment-info.json" <<'NODE'
+          import fs from 'node:fs';
+          const b=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          const identity=b.build_identity||{};
+          const expectedCommit=process.env.GITHUB_SHA;
+          const expectedFingerprint=process.env.EXPECTED_DHDTECH_SOURCE_FINGERPRINT;
+          const checks={
+            build_version:b.build_version==='Build 224',
+            commit:identity.commit===expectedCommit,
+            fingerprint_schema:identity.source_fingerprint_schema==='RADARX_DHDTECH_SOURCE_FINGERPRINT_V1',
+            fingerprint:identity.source_fingerprint===expectedFingerprint,
+            deployment_contract:b.deployment_contract==='BUILD224_DHDTECH_V1',
+            paper_only:b.paper_trading===true&&b.real_order_execution===false,
+            persistent_storage:b.storage?.persistent===true,
+            radar_count:Number(b.registered_radars)===12,
+            analyst_count:Number(b.analyst_system?.expected_analysts)===20
+          };
+          console.log('DHDTECH_IDENTITY '+JSON.stringify({
+            build_version:b.build_version??null,
+            commit:identity.commit??null,
+            expected_commit:expectedCommit,
+            source_fingerprint_matches:checks.fingerprint,
+            deployment_contract:b.deployment_contract??null,
+            paper_trading:b.paper_trading??null,
+            real_order_execution:b.real_order_execution??null,
+            persistent_storage:b.storage?.persistent??null,
+            registered_radars:b.registered_radars??null,
+            expected_analysts:b.analyst_system?.expected_analysts??null,
+            checks
+          }));
+          process.exit(Object.values(checks).every(Boolean)?0:1);
+          NODE
+            then
+              READY=true
+              echo "DHDTECH_EXACT_BUILD224_SOURCE_READY attempt=$attempt"
+              break
+            fi
+            echo "::warning::DHDTech has not yet confirmed the exact Build 224 commit and source fingerprint (attempt $attempt/36, HTTP ${CODE:-unknown})."
+            if [ "$attempt" -lt 36 ]; then sleep 10; fi
+          done
+          if [ "$READY" != "true" ]; then
+            echo "::error::DHDTech did not prove the exact Build 224 deployment, Paper-only policy, storage, and 12-radar/20-analyst contract."
+            cat "$RUNNER_TEMP/deployment-info.json" 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Enqueue one read-only Radar 8 Deep scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "RADAR8_ACCEPTANCE_STARTED_AT_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
+          URL="$BASE/api/early-expansion-radar?quote=USDT&limit=100&scan=1&background=1&acceptance_id=$GITHUB_RUN_ID"
+          CODE="$(curl --location --silent --show-error --connect-timeout 8 --max-time 20 -o "$RUNNER_TEMP/radar8-start.json" -w "%{http_code}" "$URL" || true)"
+          echo "RADAR8_START_HTTP=$CODE"
+          cat "$RUNNER_TEMP/radar8-start.json" || true
+          if [ "$CODE" != "202" ]; then
+            echo "::error::Radar 8 did not accept a background read-only scan (HTTP $CODE)."
+            exit 1
+          fi
+
+      - name: Require a fresh completed scan and coherent Deep coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          READY=false
+          for attempt in $(seq 1 60); do
+            CODE="$(curl --location --silent --show-error --connect-timeout 8 --max-time 20 -o "$RUNNER_TEMP/radar8.json" -w "%{http_code}" "$BASE/api/early-expansion-radar?quote=USDT&limit=100&acceptance_id=$GITHUB_RUN_ID" || true)"
+            if [ "$CODE" = "200" ] && node --input-type=module - "$RUNNER_TEMP/radar8.json" <<'NODE'
+          import fs from 'node:fs';
+          const b=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          const u=b.universe||{};
+          const h=b.monitoring||{};
+          const m=b.meta||{};
+          const completed=Number(h.last_scan_completed_at)||Date.parse(String(b.scan?.last_completed_at||''));
+          const start=Number(process.env.RADAR8_ACCEPTANCE_STARTED_AT_MS)||0;
+          const age=Date.now()-completed;
+          const eligible=Number(u.deep_eligible_total)||0;
+          const unique=Number(u.deep_scanned_unique_total)||0;
+          const unscanned=Number(u.deep_unscanned_eligible_total);
+          const deepTotal=Number(u.deep_scanned_total)||0;
+          const configured=Number(u.deep_candidate_target_configured)||0;
+          const requested=Number(u.deep_candidates_requested)||0;
+          const ratio=Number(u.deep_market_coverage_ratio);
+          const expectedUnscanned=Math.max(0,eligible-unique);
+          const checks={
+            radar:b.radar==='EARLY_EXPANSION_RADAR',
+            live:m.live===true,
+            running:h.running===true,
+            fresh_completed_scan:Number.isFinite(completed)&&completed>start&&age>=-5000&&age<=8*60*1000,
+            no_scan_error:h.last_error==null&&b.scan?.error==null,
+            quote:b.quote==='USDT'&&u.quote==='USDT',
+            eligible_universe:Number(u.eligible_total)>0&&eligible>0,
+            configured_deep_batch:configured>=18,
+            deep_batch_requested:requested>0&&deepTotal>0,
+            unique_deep_coverage:unique>0,
+            coherent_unscanned_count:Number.isFinite(unscanned)&&unscanned===expectedUnscanned,
+            coherent_coverage_ratio:Number.isFinite(ratio)&&Math.abs(ratio-(eligible?unique/eligible:0))<0.000001,
+            paper_only:m.paper_trading===true&&m.real_order_execution===false
+          };
+          const report={
+            as_of:b.as_of??null,
+            last_scan_completed_at:Number.isFinite(completed)?new Date(completed).toISOString():null,
+            eligible_total:u.eligible_total??null,
+            deep_eligible_total:eligible,
+            configured_deep_batch:configured,
+            deep_candidates_requested:requested,
+            deep_scanned_this_cycle:deepTotal,
+            deep_scanned_unique_total:unique,
+            deep_unscanned_eligible_total:Number.isFinite(unscanned)?unscanned:null,
+            deep_market_coverage_ratio:Number.isFinite(ratio)?ratio:null,
+            deep_scan_cycles_remaining_estimate:u.deep_scan_cycles_remaining_estimate??null,
+            monitoring_running:h.running??null,
+            monitoring_busy:h.busy??null,
+            checks
+          };
+          console.log('DHDTECH_RADAR8_DEEP_ACCEPTANCE '+JSON.stringify(report));
+          process.exit(Object.values(checks).every(Boolean)?0:1);
+          NODE
+            then
+              READY=true
+              echo "DHDTECH_RADAR8_DEEP_ACCEPTANCE_PASSED attempt=$attempt"
+              break
+            fi
+            echo "::warning::Waiting for a fresh completed Radar 8 Deep cycle with coherent cumulative coverage (attempt $attempt/60, HTTP ${CODE:-unknown})."
+            if [ "$attempt" -lt 60 ]; then sleep 10; fi
+          done
+          if [ "$READY" != "true" ]; then
+            echo "::error::DHDTech did not produce a fresh successful Radar 8 Deep scan with valid cumulative coverage."
+            cat "$RUNNER_TEMP/radar8.json" 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Upload DHDTech Radar 8 live acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhdtech-radar8-live-acceptance-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/deployment-info.json
+            ${{ runner.temp }}/radar8-start.json
+            ${{ runner.temp }}/radar8.json
+          if-no-files-found: ignore
+          retention-days: 14
