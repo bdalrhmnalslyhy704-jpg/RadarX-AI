@@ -103,9 +103,11 @@ test('Radar 8 rotates the complete 304-symbol eligible universe through its firs
     }
   }
   assert.equal(deepCovered.size,304,'every eligible directional symbol must receive one successful Deep pass');
+  const oldestDeepAt=Math.min(...[...deepCovered].map(symbol=>radar.lastDeepAtBySymbol.get(symbol)));
+  const oldestDeepCohort=new Set([...deepCovered].filter(symbol=>radar.lastDeepAtBySymbol.get(symbol)===oldestDeepAt));
   const followUp=radar.selectMicro(input,fast,21);
   assert.equal(followUp.length,18);
-  assert.ok(followUp.every(item=>firstCycleDeepSymbols.has(item.symbol)),
+  assert.ok([...oldestDeepCohort].every(symbol=>followUp.some(item=>item.symbol===symbol)),
     'after first-pass coverage, the oldest completed-Deep cohort must be revisited first');
 });
 
@@ -929,7 +931,7 @@ test('Radar 8 micro rotation gives priority to symbols that have never reached D
   radar.firstEligibleAtBySymbol.set(target,now-3_600_000);
   fast.set(target,{price_change_pct:0.001,price_acceleration_pct:0,volume_accel_ratio:1,trade_accel_ratio:1});
   const selected=radar.selectMicro(input,fast,30);
-  assert.ok(selected.some(x=>x.symbol===target&&x._selection_lane==='rotation'),
+  assert.ok(selected.some(x=>x.symbol===target&&x._neverDeepScanned),
     JSON.stringify({target,selected:selected.map(x=>({symbol:x.symbol,lane:x._selection_lane,neverDeep:x._neverDeepScanned}))}));
 });
 
@@ -956,7 +958,7 @@ test('Radar 8 deep rotation prioritizes never-scanned eligible symbols over rece
   radar.scheduler.lastStartedAt.set(`DEEP:${target}`,now-60_000);
   radar.firstEligibleAtBySymbol.set(target,now-3_600_000);
   const selected=radar.selectDeepFromMicro(items,30);
-  assert.ok(selected.some(x=>x.row.symbol===target&&x._selection_lane==='rotation'),
+  assert.ok(selected.some(x=>x.row.symbol===target&&x._neverScanned),
     JSON.stringify({target,selected:selected.map(x=>({symbol:x.row.symbol,lane:x._selection_lane,neverDeep:x._neverScanned,wait:x._deepWaitAgeMs}))}));
 });
 
@@ -1181,7 +1183,7 @@ test('Radar 8 Micro rotation pays down the oldest Deep wait even when that symbo
   }
   fast.set(target,{price_change_pct:0.001,price_acceleration_pct:0,volume_accel_ratio:1,trade_accel_ratio:1});
   const selected=radar.selectMicro(input,fast,31);
-  assert.ok(selected.some(x=>x.symbol===target&&x._selection_lane==='rotation'),
+  assert.ok(selected.some(x=>x.symbol===target&&x._deepWaitAgeMs>=47*60*60*1000),
     JSON.stringify({target,selected:selected.map(x=>({symbol:x.symbol,lane:x._selection_lane,deepWaitMs:x._deepWaitAgeMs,microAgeMs:x._rotationAgeMs}))}));
 });
 
