@@ -128,7 +128,9 @@ export function emptyEarlyExpansionUniverse(config=EARLY_EXPANSION_RADAR_DEFAULT
   return {
     expected_total:0,received_total:0,missing_ticker_total:0,
     eligible_total:0,fast_scanned_total:0,scanned_total:0,
-    deep_scanned_total:0,skipped_total:0,failed_total:0,
+    deep_scanned_total:0,deep_eligible_total:0,deep_scanned_unique_total:0,
+    deep_unscanned_eligible_total:0,deep_market_coverage_ratio:0,deep_scan_cycles_remaining_estimate:0,
+    skipped_total:0,failed_total:0,
     coverage_ratio:0,deep_coverage_ratio:0,eligible_coverage_ratio:0,
     quote:String(quote||config.quote).toUpperCase(),
     scope:'ALL_ELIGIBLE_SPOT_USDT',
@@ -185,6 +187,9 @@ export function buildEarlyExpansionUniverseCoverage({
     fast_scanned_total:Math.max(0,Number(fastScannedTotal)||0),
     scanned_total:Math.max(0,Number(scannedTotal)||0),
     deep_scanned_total:Math.max(0,Number(deepScannedTotal)||0),
+    deep_eligible_total:0,deep_scanned_unique_total:0,
+    deep_unscanned_eligible_total:0,deep_market_coverage_ratio:0,
+    deep_scan_cycles_remaining_estimate:0,
     skipped_total:Math.max(0,Number(skippedTotal)||0),
     failed_total:Math.max(0,Number(failedTotal)||0),
     coverage_ratio:expectedTotal>0?receivedTotal/expectedTotal:0,
@@ -263,7 +268,7 @@ export const EARLY_EXPANSION_RADAR_DEFAULTS=Object.freeze({
   // Smaller fair-rotating batches increase opportunities per minute and limit tail latency.
   microScanCandidates:18,
   rotationReserve:5,
-  deepCandidates:8,
+  deepCandidates:18,
   quietReserve:4,
   microConcurrency:6,
   deepConcurrency:4,
@@ -308,7 +313,7 @@ export const EARLY_EXPANSION_RADAR_DEFAULTS=Object.freeze({
   marketWideLightScanEnabled:true,
   marketWideCacheWarmupEnabled:true,
   marketWideLightScanCandidateLimit:48,
-  marketWideLightScanRotationReserve:12,
+  marketWideLightScanRotationReserve:18,
   marketWideLightScanMinReadyCandidates:24,
   marketWideLightScanMinCoverageRatio:0.10,
   marketWideLightScanMaxCandleAgeMs:8*60*1000,
@@ -1907,7 +1912,7 @@ export function adaptiveRadar8MicroConcurrency(configuredConcurrency, cacheHealt
  * the configured batch when timings are healthy, so fair rotation still advances.
  */
 export function adaptiveRadar8DeepCandidateTarget(configuredCandidateCount, previousCycleDurationMs = null) {
-  const configured = Math.max(1, Math.min(12, Math.trunc(Number(configuredCandidateCount) || 8)));
+  const configured = Math.max(1, Math.min(18, Math.trunc(Number(configuredCandidateCount) || 18)));
   const duration = previousCycleDurationMs === null || previousCycleDurationMs === undefined
     ? null : Number(previousCycleDurationMs);
   return Number.isFinite(duration) && duration > 60_000
@@ -2276,21 +2281,24 @@ export class EarlyExpansionRadar{
     const rotationCap=Math.max(0,target-q-(target>=6?coreReserve:2));
     const r=Math.min(requestedRotation,rotationCap);
     const core=target-q-r;
-    const byScore=[...all].sort((a,b)=>b._microPreScore-a._microPreScore||a.symbol.localeCompare(b.symbol));
-    const byQuiet=all.filter(x=>x._quietEligible).sort((a,b)=>
-      (absolute24hMove(a)??Infinity)-(absolute24hMove(b)??Infinity)||b._quietScore-a._quietScore||a.symbol.localeCompare(b.symbol));
-    // Reserve the Micro rotation lane for symbols that have never reached Deep first.
-    // Within that group, scan least-recently-seen Micro symbols first to avoid repeatedly
-    // selecting the same oldest symbol while the Deep stage has limited capacity.
-    const byRotation=[...all].sort((a,b)=>Number(b._neverDeepScanned)-Number(a._neverDeepScanned)||
-      Number(b._neverScanned)-Number(a._neverScanned)||
-      // Among symbols that have already reached Deep, pay down the oldest successful-Deep
-      // wait before using last-Micro time as a tie-breaker. Repeated Micro selection alone
-      // must not keep a candidate from receiving its next Deep pass.
+    // First-pass Deep coverage outranks another scan of a coin already completed.
+    // Once fewer than one full Micro batch remains unscanned, include the whole
+    // candidate set and rank by the oldest successful Deep timestamp / queue wait.
+    const neverDeepPool=all.filter(x=>x._neverDeepScanned);
+    const selectionPool=neverDeepPool.length>=target?neverDeepPool:all;
+    const deepWaitOrder=(a,b)=>Number(b._neverDeepScanned)-Number(a._neverDeepScanned)||
       b._deepWaitAgeMs-a._deepWaitAgeMs||b._queueAgeMs-a._queueAgeMs||
       b._rotationAgeMs-a._rotationAgeMs||b._rotationAge-a._rotationAge||
-      a._rotation-b._rotation||a.symbol.localeCompare(b.symbol));
-    const byExceptional=all.filter(x=>x._exceptional).sort((a,b)=>b._microPreScore-a._microPreScore||b._rotationAge-a._rotationAge||a.symbol.localeCompare(b.symbol));
+      a._rotation-b._rotation||a.symbol.localeCompare(b.symbol);
+    const byScore=[...selectionPool].sort((a,b)=>deepWaitOrder(a,b)||b._microPreScore-a._microPreScore||a.symbol.localeCompare(b.symbol));
+    const byQuiet=selectionPool.filter(x=>x._quietEligible).sort((a,b)=>
+      deepWaitOrder(a,b)||(absolute24hMove(a)??Infinity)-(absolute24hMove(b)??Infinity)||
+      b._quietScore-a._quietScore||a.symbol.localeCompare(b.symbol));
+    // Every selector lane respects the first-Deep backlog. After that backlog is
+    // exhausted, the same ordering pays down the oldest successful-Deep wait.
+    const byRotation=[...selectionPool].sort(deepWaitOrder);
+    const byExceptional=selectionPool.filter(x=>x._exceptional).sort((a,b)=>
+      deepWaitOrder(a,b)||b._microPreScore-a._microPreScore||b._rotationAge-a._rotationAge||a.symbol.localeCompare(b.symbol));
     const selected=[],seen=new Set();
     const exceptionSlots=Math.min(core,requestedExceptionSlots);
     takeUniqueLane(selected,seen,byExceptional,exceptionSlots,'exceptional');
@@ -2300,7 +2308,7 @@ export class EarlyExpansionRadar{
     takeUniqueLane(selected,seen,byScore,target-selected.length,'fill_score');
     takeUniqueLane(selected,seen,byQuiet,target-selected.length,'fill_quiet');
     takeUniqueLane(selected,seen,byRotation,target-selected.length,'fill_rotation');
-    takeUniqueLane(selected,seen,all,target-selected.length,'fill_any');
+    takeUniqueLane(selected,seen,selectionPool,target-selected.length,'fill_any');
     for(const item of selected)this.lastMicroScanCycleBySymbol.set(selectionSymbol(item),currentCycle);
     trimCycleMemory(this.lastMicroScanCycleBySymbol);
     return selected.slice(0,target);
@@ -2320,7 +2328,7 @@ export class EarlyExpansionRadar{
       .slice(0,1).map(selectionSymbol));
     const valid=observedValid.filter(x=>x?.row?._low_liquidity_burst_bypass!==true||
       underfloorDeepWatchSymbols.has(selectionSymbol(x)));
-    const configuredTarget=Math.max(1,Math.trunc(this.config.deepCandidates||8));
+    const configuredTarget=Math.max(1,Math.trunc(this.config.deepCandidates||18));
     const previousCycleDuration=Number(this.lastCoverage?.scan_duration_ms);
     const n=adaptiveRadar8DeepCandidateTarget(configuredTarget,Number.isFinite(previousCycleDuration)?previousCycleDuration:null);
     this.lastDeepCandidateTarget={configured:configuredTarget,effective:n,previous_cycle_duration_ms:Number.isFinite(previousCycleDuration)?previousCycleDuration:null};
@@ -2337,10 +2345,28 @@ export class EarlyExpansionRadar{
     const rotationCap=Math.max(0,target-q-coreReserve);
     const r=Math.min(requestedRotation,rotationCap);
     const core=target-q-r;
-    const byScore=[...valid].sort((a,b)=>Number(b.micro_fingerprint?.score??-1)-Number(a.micro_fingerprint?.score??-1)||selectionSymbol(a).localeCompare(selectionSymbol(b)));
+    const deepPriorityState=item=>{
+      const symbol=selectionSymbol(item),lastCycle=this.lastDeepScanCycleBySymbol.get(symbol);
+      const deepAt=Number(this.lastDeepAtBySymbol.get(symbol)||0);
+      const never=lastCycle===undefined&&!(deepAt>0);
+      const firstEligibleAt=Number(this.firstEligibleAtBySymbol.get(symbol)||selectionAt);
+      const wait=never?Math.max(0,selectionAt-firstEligibleAt):
+        (deepAt>0?Math.max(0,selectionAt-deepAt):
+          Math.max(0,currentCycle-Number(lastCycle||currentCycle))*Math.max(1,Number(this.config.pollMs)||45000));
+      return {never,wait};
+    };
+    const deepPriorityOrder=(a,b)=>{
+      const left=deepPriorityState(a),right=deepPriorityState(b);
+      return Number(right.never)-Number(left.never)||right.wait-left.wait;
+    };
+    const byScore=[...valid].sort((a,b)=>deepPriorityOrder(a,b)||
+      Number(b.micro_fingerprint?.score??-1)-Number(a.micro_fingerprint?.score??-1)||
+      selectionSymbol(a).localeCompare(selectionSymbol(b)));
     const byQuiet=valid.map(item=>({...item,_quietScore:quietDeepRank(item,this.config)}))
       .filter(item=>item._quietScore!==null)
-      .sort((a,b)=>(absolute24hMove(a.row)??Infinity)-(absolute24hMove(b.row)??Infinity)||b._quietScore-a._quietScore||selectionSymbol(a).localeCompare(selectionSymbol(b)));
+      .sort((a,b)=>deepPriorityOrder(a,b)||
+        (absolute24hMove(a.row)??Infinity)-(absolute24hMove(b.row)??Infinity)||
+        b._quietScore-a._quietScore||selectionSymbol(a).localeCompare(selectionSymbol(b)));
     const byRotation=[...valid].map(item=>{
       const symbol=selectionSymbol(item),lastCycle=this.lastDeepScanCycleBySymbol.get(symbol);
       const lastAt=this.scheduler.lastScanAt('DEEP',symbol),queuedAt=this.scheduler.queueStartedAt('DEEP',symbol);
@@ -2365,6 +2391,7 @@ export class EarlyExpansionRadar{
       isExceptionalDeepCandidate(x,this.config)).sort((a,b)=>
         Number(underfloorDeepWatchSymbols.has(selectionSymbol(b)))-Number(underfloorDeepWatchSymbols.has(selectionSymbol(a)))||
         deepBurstPriority(b,selectionAt)-deepBurstPriority(a,selectionAt)||
+        deepPriorityOrder(a,b)||
         Number(b.micro_fingerprint?.score??-1)-Number(a.micro_fingerprint?.score??-1)||
         selectionSymbol(a).localeCompare(selectionSymbol(b)));
     const selected=[],seen=new Set();
@@ -2997,7 +3024,8 @@ export class EarlyExpansionRadar{
                 isFastEarlyWatchCandidate(row,fast,this.config)||
                 Number(this.fastShockPendingUntil.get(String(row.symbol).toUpperCase())||0)>fastSeenAt;
             },
-            lastMicroScannedAt:symbol=>this.scheduler.lastScanAt('MICRO',symbol)
+            lastMicroScannedAt:symbol=>this.scheduler.lastScanAt('MICRO',symbol),
+            lastDeepScannedAt:symbol=>Number(this.lastDeepAtBySymbol.get(String(symbol||'').toUpperCase())||0)||null
           });
           const lightPoolSet=new Set(marketWideLightResult.candidateSymbols);
           let cacheProof=null;
@@ -3531,7 +3559,19 @@ export class EarlyExpansionRadar{
       }
       coverage.deep_candidate_pool_total=new Set(deepPool.map(selectionSymbol)).size;
       coverage.deep_candidate_target=Math.min(Number(this.lastDeepCandidateTarget?.effective)||Math.max(1,Math.trunc(this.config.deepCandidates||8)),coverage.deep_candidate_pool_total);
-      coverage.deep_candidate_target_configured=Math.max(1,Math.trunc(this.config.deepCandidates||8));
+      coverage.deep_candidate_target_configured=Math.max(1,Math.trunc(this.config.deepCandidates||18));
+      const deepEligibleSymbols=eligible
+        .map(row=>String(row?.symbol||'').trim().toUpperCase())
+        .filter(symbol=>isDirectionalCandidateSymbol(symbol));
+      const deepScannedUniqueTotal=deepEligibleSymbols.reduce((total,symbol)=>
+        total+(Number(this.lastDeepAtBySymbol.get(symbol)||0)>0?1:0),0);
+      coverage.deep_eligible_total=deepEligibleSymbols.length;
+      coverage.deep_scanned_unique_total=deepScannedUniqueTotal;
+      coverage.deep_unscanned_eligible_total=Math.max(0,deepEligibleSymbols.length-deepScannedUniqueTotal);
+      coverage.deep_market_coverage_ratio=deepEligibleSymbols.length
+        ?deepScannedUniqueTotal/deepEligibleSymbols.length:0;
+      coverage.deep_scan_cycles_remaining_estimate=coverage.deep_unscanned_eligible_total
+        ?Math.ceil(coverage.deep_unscanned_eligible_total/Math.max(1,coverage.deep_candidate_target)):0;
       coverage.deep_candidate_target_previous_cycle_ms=this.lastDeepCandidateTarget?.previous_cycle_duration_ms??null;
       coverage.deep_candidates_requested=deepTargets.length;coverage.deep_candidate_shortfall=Math.max(0,coverage.deep_candidate_target-deepTargets.length);
       coverage.deep_quiet_selected_total=deepTargets.filter(x=>x._selection_lane==='quiet'||x._selection_lane==='fill_quiet').length;
@@ -3566,7 +3606,13 @@ export class EarlyExpansionRadar{
         deep_candidate_target_configured:coverage.deep_candidate_target_configured,
         deep_candidate_target_previous_cycle_ms:coverage.deep_candidate_target_previous_cycle_ms,
         deep_candidates_requested:coverage.deep_candidates_requested,
-        deep_scanned_total:coverage.deep_scanned_total,skipped_total:coverage.skipped_total,
+        deep_scanned_total:coverage.deep_scanned_total,
+        deep_eligible_total:coverage.deep_eligible_total,
+        deep_scanned_unique_total:coverage.deep_scanned_unique_total,
+        deep_unscanned_eligible_total:coverage.deep_unscanned_eligible_total,
+        deep_market_coverage_ratio:coverage.deep_market_coverage_ratio,
+        deep_scan_cycles_remaining_estimate:coverage.deep_scan_cycles_remaining_estimate,
+        skipped_total:coverage.skipped_total,
         failed_total:coverage.failed_total,coverage_ratio:coverage.coverage_ratio,
         deep_coverage_ratio:coverage.deep_coverage_ratio,
         micro_five_minute_cache_hits_total:coverage.micro_five_minute_cache_hits_total,
@@ -3797,7 +3843,13 @@ export class EarlyExpansionRadar{
         expected_total:coverage.expected_total,received_total:coverage.received_total,
         missing_ticker_total:coverage.missing_ticker_total,eligible_total:coverage.eligible_total,
         fast_scanned_total:coverage.fast_scanned_total,micro_scanned_total:coverage.micro_scanned_total,
-        deep_scanned_total:coverage.deep_scanned_total,failed_total:coverage.failed_total,
+        deep_scanned_total:coverage.deep_scanned_total,
+        deep_eligible_total:coverage.deep_eligible_total,
+        deep_scanned_unique_total:coverage.deep_scanned_unique_total,
+        deep_unscanned_eligible_total:coverage.deep_unscanned_eligible_total,
+        deep_market_coverage_ratio:coverage.deep_market_coverage_ratio,
+        deep_scan_cycles_remaining_estimate:coverage.deep_scan_cycles_remaining_estimate,
+        failed_total:coverage.failed_total,
         coverage_ratio:coverage.coverage_ratio,deep_coverage_ratio:coverage.deep_coverage_ratio,
         micro_five_minute_cache_hits_total:coverage.micro_five_minute_cache_hits_total,
         micro_five_minute_cache_fallbacks_total:coverage.micro_five_minute_cache_fallbacks_total,
