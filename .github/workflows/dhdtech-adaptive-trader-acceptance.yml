@@ -1,7 +1,10 @@
 name: Build 224 DHDTech Adaptive Trader Live Acceptance
 
-# Run after Render has made this exact commit live; never gate the deploy that enables the check.
+# Run after DHDTech receives this exact Build 224 commit; this workflow only performs Paper/read-only acceptance.
 on:
+  push:
+    branches:
+      - build224-multi-analyst-20261007
   workflow_dispatch:
 
 concurrency:
