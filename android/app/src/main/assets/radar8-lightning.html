@@ -28,7 +28,7 @@ header{position:sticky;top:0;z-index:5;margin:-18px -14px 14px;padding:calc(12px
 <div class="card metric"><small>سوق Spot USDT</small><b id="universe">—</b><span class="muted">زوجًا مراقبًا</span></div>
 <div class="card metric"><small>المؤهل الآن</small><b id="eligible">—</b><span class="muted">مرشحًا</span></div>
 <div class="card metric"><small>Micro Scan</small><b id="micro">—</b><span class="muted">من الدورة الأخيرة</span></div>
-<div class="card metric"><small>Deep Scan</small><b id="deep">—</b><span class="muted">تأكيدًا عميقًا</span></div>
+<div class="card metric"><small>Deep Scan</small><b id="deep">—</b><span class="muted" id="deep-detail">تغطية فريدة من العملات الاتجاهية المؤهلة</span></div>
 <div class="card wide">
   <div class="actions">
     <button id="start" class="btn primary">تشغيل البرق</button>
@@ -83,8 +83,20 @@ function render(data){
   const u=data && data.universe||{}, m=data && data.monitoring||{};
   $('universe').textContent=u.expected_total||m.universe_total||'—';
   $('eligible').textContent=u.eligible_total||'—';
-  $('micro').textContent=m.micro_scanned_total||u.micro_scanned_total||'—';
-  $('deep').textContent=u.deep_scanned_total||'—';
+  $('micro').textContent=m.micro_scanned_total??u.micro_scanned_total??'—';
+  const deepUnique=u.deep_scanned_unique_total;
+  const deepEligible=Number(u.deep_eligible_total??0);
+  const deepPending=Number(u.deep_unscanned_eligible_total??0);
+  if(deepUnique!==undefined&&deepEligible>0){
+    $('deep').textContent=Number(deepUnique)+' / '+deepEligible;
+    const cycleCount=Number(u.deep_scanned_total??0);
+    const cyclesLeft=Number(u.deep_scan_cycles_remaining_estimate??0);
+    $('deep-detail').textContent='هذه الدورة: '+cycleCount+' • غير المفحوص: '+deepPending+
+      (cyclesLeft>0?' • دورات تقديرية: '+cyclesLeft:'');
+  }else{
+    $('deep').textContent=u.deep_scanned_total??'—';
+    $('deep-detail').textContent='عدد الفحوص المكتملة في الدورة الأخيرة؛ التغطية الفريدة تتطلب إصدار Build 224 المحدّث';
+  }
   const live=m.running===true;
   $('state').textContent=live?'LIVE • البرق يعمل':'متوقف';
   $('state').className='state '+(live?'ok':'warn');
