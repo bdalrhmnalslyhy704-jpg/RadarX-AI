@@ -386,8 +386,9 @@ export const CONFIG = Object.freeze({
     microScanCandidates: int(process.env.RADARX_EARLY_EXPANSION_MICRO_SCAN_CANDIDATES, 18),
     exceptionalRotationBypassSlots: 5,
     rotationReserve: int(process.env.RADARX_EARLY_EXPANSION_ROTATION_RESERVE, 5),
-    // Bound the deep-stage workload to protect the 512 MB service while fair rotation continues.
-    deepCandidates: int(process.env.RADARX_EARLY_EXPANSION_DEEP_CANDIDATES, 8),
+    // Match the 18-symbol Micro batch for a complete first Deep pass; the runtime
+    // adaptive controller reduces the next batch after an over-budget cycle.
+    deepCandidates: Math.max(18, int(process.env.RADARX_EARLY_EXPANSION_DEEP_CANDIDATES, 18)),
     quietReserve: int(process.env.RADARX_EARLY_EXPANSION_QUIET_RESERVE, 4),
     microConcurrency: int(process.env.RADARX_EARLY_EXPANSION_MICRO_CONCURRENCY, 6),
     deepConcurrency: int(process.env.RADARX_EARLY_EXPANSION_DEEP_CONCURRENCY, 4),
