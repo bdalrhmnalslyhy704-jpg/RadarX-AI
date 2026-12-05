@@ -102,9 +102,9 @@ jobs:
             });
 
   live_backend:
-    # Run live DHDTech verification for a manual dispatch or a push to this Build 224 branch.
-    # The bounded rollout check below fails closed unless DHDTech reports the exact commit.
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    # Run live verification only after Render has deployed the candidate commit.
+    # Keeping this out of push CI prevents an After-CI deployment deadlock.
+    if: github.event_name == 'workflow_dispatch'
     name: Live DHDTech Pre-Move market-data acceptance
     runs-on: ubuntu-latest
     # The independent Adaptive Trader acceptance can use a 55-minute scan window,
