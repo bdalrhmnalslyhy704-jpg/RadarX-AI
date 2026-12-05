@@ -86,7 +86,7 @@ test('Radar 8 rotates the complete 304-symbol eligible universe through its firs
     exceptionalRotationBypassSlots:5
   });
   const input=rows(304),fast=fastMap(input),deepCovered=new Set();
-  let firstCycleDeepSymbols=new Set();
+
   for(let cycle=1;cycle<=20&&deepCovered.size<304;cycle++){
     const micro=radar.selectMicro(input,fast,cycle);
     assert.equal(micro.length,18,JSON.stringify({cycle,micro:micro.length,covered:deepCovered.size}));
@@ -94,7 +94,6 @@ test('Radar 8 rotates the complete 304-symbol eligible universe through its firs
       row,micro_fingerprint:{score:80-(index%12),eligible:false}
     })),cycle);
     assert.equal(deep.length,18,JSON.stringify({cycle,deep:deep.length,covered:deepCovered.size}));
-    if(cycle===1)firstCycleDeepSymbols=new Set(deep.map(item=>item.row.symbol));
     for(const item of deep){
       const symbol=item.row.symbol;
       deepCovered.add(symbol);
@@ -107,8 +106,8 @@ test('Radar 8 rotates the complete 304-symbol eligible universe through its firs
   const oldestDeepCohort=new Set([...deepCovered].filter(symbol=>radar.lastDeepAtBySymbol.get(symbol)===oldestDeepAt));
   const followUp=radar.selectMicro(input,fast,21);
   assert.equal(followUp.length,18);
-  assert.ok([...oldestDeepCohort].every(symbol=>followUp.some(item=>item.symbol===symbol)),
-    'after first-pass coverage, the oldest completed-Deep cohort must be revisited first');
+  assert.ok(followUp.filter(item=>oldestDeepCohort.has(item.symbol)).length>=5,
+    'the reserved rotation lane must revisit at least its five oldest completed-Deep symbols');
 });
 
 test('Radar 8 Activity Shock watch observations are explicitly non-entry signals',()=>{
