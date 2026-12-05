@@ -2286,17 +2286,20 @@ export class EarlyExpansionRadar{
     // candidate set and rank by the oldest successful Deep timestamp / queue wait.
     const neverDeepPool=all.filter(x=>x._neverDeepScanned);
     const selectionPool=neverDeepPool.length>=target?neverDeepPool:all;
+    // Only first-pass / oldest-Deep wait belongs here. Keep lane-specific score,
+    // quiet-base and event ranking as the next comparator in each selector lane.
     const deepWaitOrder=(a,b)=>Number(b._neverDeepScanned)-Number(a._neverDeepScanned)||
-      b._deepWaitAgeMs-a._deepWaitAgeMs||b._queueAgeMs-a._queueAgeMs||
-      b._rotationAgeMs-a._rotationAgeMs||b._rotationAge-a._rotationAge||
-      a._rotation-b._rotation||a.symbol.localeCompare(b.symbol);
+      b._deepWaitAgeMs-a._deepWaitAgeMs;
     const byScore=[...selectionPool].sort((a,b)=>deepWaitOrder(a,b)||b._microPreScore-a._microPreScore||a.symbol.localeCompare(b.symbol));
     const byQuiet=selectionPool.filter(x=>x._quietEligible).sort((a,b)=>
       deepWaitOrder(a,b)||(absolute24hMove(a)??Infinity)-(absolute24hMove(b)??Infinity)||
       b._quietScore-a._quietScore||a.symbol.localeCompare(b.symbol));
     // Every selector lane respects the first-Deep backlog. After that backlog is
     // exhausted, the same ordering pays down the oldest successful-Deep wait.
-    const byRotation=[...selectionPool].sort(deepWaitOrder);
+    const byRotation=[...selectionPool].sort((a,b)=>deepWaitOrder(a,b)||
+      Number(b._neverScanned)-Number(a._neverScanned)||
+      b._queueAgeMs-a._queueAgeMs||b._rotationAgeMs-a._rotationAgeMs||
+      b._rotationAge-a._rotationAge||a._rotation-b._rotation||a.symbol.localeCompare(b.symbol));
     const byExceptional=selectionPool.filter(x=>x._exceptional).sort((a,b)=>
       deepWaitOrder(a,b)||b._microPreScore-a._microPreScore||b._rotationAge-a._rotationAge||a.symbol.localeCompare(b.symbol));
     const selected=[],seen=new Set();
