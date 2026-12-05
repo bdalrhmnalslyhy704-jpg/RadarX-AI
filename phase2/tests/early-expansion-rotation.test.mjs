@@ -63,20 +63,50 @@ function makeClosedCandles(symbol, intervalMs, count, at=now, source='BINANCE_PU
 test('Radar 8 uses a 20-second target with bounded fair-rotating work batches',()=>{
   assert.equal(EARLY_EXPANSION_RADAR_DEFAULTS.pollMs,20000);
   assert.equal(EARLY_EXPANSION_RADAR_DEFAULTS.microScanCandidates,18);
-  assert.equal(EARLY_EXPANSION_RADAR_DEFAULTS.deepCandidates,8);
+  assert.equal(EARLY_EXPANSION_RADAR_DEFAULTS.deepCandidates,18);
   assert.equal(EARLY_EXPANSION_RADAR_DEFAULTS.rotationReserve,5);
   assert.equal(EARLY_EXPANSION_RADAR_DEFAULTS.quietReserve,4);
   assert.ok(EARLY_EXPANSION_RADAR_DEFAULTS.microConcurrency>=6);
   assert.ok(EARLY_EXPANSION_RADAR_DEFAULTS.deepConcurrency>=4);
 });
 
-test('Radar 8 shrinks only the next deep batch after a slow completed scan',()=>{
-  assert.equal(adaptiveRadar8DeepCandidateTarget(8,null),8);
-  assert.equal(adaptiveRadar8DeepCandidateTarget(8,60000),8);
-  assert.equal(adaptiveRadar8DeepCandidateTarget(8,60001),6);
+test('Radar 8 keeps an 18-symbol Deep batch on-time and adaptively trims only slow cycles',()=>{
+  assert.equal(adaptiveRadar8DeepCandidateTarget(18,null),18);
+  assert.equal(adaptiveRadar8DeepCandidateTarget(18,60000),18);
+  assert.equal(adaptiveRadar8DeepCandidateTarget(18,60001),13);
   assert.equal(adaptiveRadar8DeepCandidateTarget(10,80000),7);
   assert.equal(adaptiveRadar8DeepCandidateTarget(6,90000),4);
+  assert.equal(adaptiveRadar8DeepCandidateTarget(24,90000),13,'the adaptive cap remains at 18 before slowdown');
   assert.equal(adaptiveRadar8DeepCandidateTarget(1,120000),1);
+});
+
+test('Radar 8 rotates the complete 304-symbol eligible universe through its first successful Deep pass',()=>{
+  const radar=makeRadar({
+    microScanCandidates:18,deepCandidates:18,quietReserve:4,rotationReserve:5,
+    exceptionalRotationBypassSlots:5
+  });
+  const input=rows(304),fast=fastMap(input),deepCovered=new Set();
+  let firstCycleDeepSymbols=new Set();
+  for(let cycle=1;cycle<=20&&deepCovered.size<304;cycle++){
+    const micro=radar.selectMicro(input,fast,cycle);
+    assert.equal(micro.length,18,JSON.stringify({cycle,micro:micro.length,covered:deepCovered.size}));
+    const deep=radar.selectDeepFromMicro(micro.map((row,index)=>({
+      row,micro_fingerprint:{score:80-(index%12),eligible:false}
+    })),cycle);
+    assert.equal(deep.length,18,JSON.stringify({cycle,deep:deep.length,covered:deepCovered.size}));
+    if(cycle===1)firstCycleDeepSymbols=new Set(deep.map(item=>item.row.symbol));
+    for(const item of deep){
+      const symbol=item.row.symbol;
+      deepCovered.add(symbol);
+      // Model a successful completed Deep result, not merely a STARTED attempt.
+      radar.lastDeepAtBySymbol.set(symbol,now-(20-cycle)*1000);
+    }
+  }
+  assert.equal(deepCovered.size,304,'every eligible directional symbol must receive one successful Deep pass');
+  const followUp=radar.selectMicro(input,fast,21);
+  assert.equal(followUp.length,18);
+  assert.ok(followUp.every(item=>firstCycleDeepSymbols.has(item.symbol)),
+    'after first-pass coverage, the oldest completed-Deep cohort must be revisited first');
 });
 
 test('Radar 8 Activity Shock watch observations are explicitly non-entry signals',()=>{
@@ -755,11 +785,14 @@ test('Radar 8 prioritizes symbols not covered in the prior rotation cycle',()=>{
   const radar=makeRadar({microScanCandidates:10,quietReserve:0,rotationReserve:5});
   const input=rows(50),fast=fastMap(input);
   const first=radar.selectMicro(input,fast,1);
-  const second=radar.selectMicro(input,fast,2);
   const firstSymbols=new Set(first.map(x=>x.symbol));
+  // Treat the first Micro batch as successfully Deep-scanned before testing cycle two.
+  for(const item of first)radar.lastDeepAtBySymbol.set(item.symbol,now-1000);
+  const second=radar.selectMicro(input,fast,2);
   assert.equal(first.length,10);
   assert.equal(second.length,10);
-  assert.equal(second.filter(x=>!firstSymbols.has(x.symbol)).length,5,JSON.stringify({first:first.map(x=>({s:x.symbol,l:x._selection_lane,age:x._rotationAge})),second:second.map(x=>({s:x.symbol,l:x._selection_lane,age:x._rotationAge})),overlap:second.filter(x=>firstSymbols.has(x.symbol)).map(x=>x.symbol)}));
+  assert.equal(second.filter(x=>!firstSymbols.has(x.symbol)).length,10,
+    'all available first-Deep backlog must be preferred before already-confirmed coins');
   assert.equal(second.filter(x=>x._selection_lane==='rotation').length,5);
 });
 
