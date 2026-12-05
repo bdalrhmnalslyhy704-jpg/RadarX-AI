@@ -100,6 +100,28 @@ test('market-wide light scan covers all eligible symbols once and keeps candidat
   assert.equal(fullyWarmed.coverageReady,true,'full fresh-candle coverage also activates ranking');
 });
 
+test('market-wide candidate pool prioritizes never-Deep symbols even when all were recently Micro-scanned',()=>{
+  const now=1_900_000_000_000;
+  const eligible=Array.from({length:80},(_,i)=>row(i));
+  const previouslyDeep=new Set(eligible.slice(0,60).map(item=>item.symbol));
+  const light=new MarketWideLightScan({
+    config:{candidateLimit:48,rotationReserve:18,minimumReadyCandidates:24,minimumCoverageRatio:.10},
+    clock:()=>now
+  });
+  const result=light.scan({
+    eligible,now,cycle:7,getSeries:()=>null,
+    lastMicroScannedAt:()=>now-1000,
+    lastDeepScannedAt:symbol=>previouslyDeep.has(symbol)?now-2000:null
+  });
+  const selected=new Set(result.candidateSymbols);
+  const neverDeepSymbols=eligible.slice(60).map(item=>item.symbol);
+  assert.equal(result.candidateRows.length,48);
+  assert.ok(neverDeepSymbols.every(symbol=>selected.has(symbol)),
+    'all 20 never-Deep eligible symbols must remain in the 48-symbol candidate pool');
+  assert.equal(result.audit.get(neverDeepSymbols[0]).last_deep_scanned_at,null);
+  assert.equal(result.audit.get(eligible[0].symbol).last_deep_scanned_at,now-2000);
+});
+
 test('market-wide light pool can operate at post-restart 13.6 percent verified coverage without dropping an unready burst candidate',()=>{
   const now=1_900_000_000_000;
   const eligible=Array.from({length:337},(_,i)=>row(i));
