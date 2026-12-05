@@ -3558,7 +3558,7 @@ export class EarlyExpansionRadar{
         if(Number.isFinite(stamp))this.lastDeepAtBySymbol.set(symbol,stamp);
       }
       coverage.deep_candidate_pool_total=new Set(deepPool.map(selectionSymbol)).size;
-      coverage.deep_candidate_target=Math.min(Number(this.lastDeepCandidateTarget?.effective)||Math.max(1,Math.trunc(this.config.deepCandidates||8)),coverage.deep_candidate_pool_total);
+      coverage.deep_candidate_target=Math.min(Number(this.lastDeepCandidateTarget?.effective)||Math.max(1,Math.trunc(this.config.deepCandidates||18)),coverage.deep_candidate_pool_total);
       coverage.deep_candidate_target_configured=Math.max(1,Math.trunc(this.config.deepCandidates||18));
       const deepEligibleSymbols=eligible
         .map(row=>String(row?.symbol||'').trim().toUpperCase())
