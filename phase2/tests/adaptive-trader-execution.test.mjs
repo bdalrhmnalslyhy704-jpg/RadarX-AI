@@ -271,6 +271,19 @@ test('quantity and price rounding obey exchange filters without rounding quantit
   assert.equal(roundUpToStep(1.231,0.01),1.24);
   assert.equal(roundDownToStep(1,0),null);
 });
+test('signed Binance client bounds network waits and marks an uncertain order POST as indeterminate',async()=>{
+  const client=new BinanceSpotSignedClient({
+    apiKey:'test-key',apiSecret:'test-secret',requestTimeoutMs:20,
+    fetchImpl:async(_url,{signal})=>new Promise((_,reject)=>{
+      signal.addEventListener('abort',()=>reject(new Error('fixture abort observed')),{once:true});
+    })
+  });
+  await assert.rejects(
+    ()=>client.request('POST','/api/v3/order',{symbol:'TESTUSDT',side:'BUY',type:'MARKET'},{signed:true}),
+    error=>error.message==='BINANCE_REQUEST_TIMEOUT'&&error.indeterminate===true
+  );
+});
+
 test('signed Binance client signs the exact timestamped payload and only uses the allowlisted origin',async()=>{
   let captured=null;
   const clock=()=>1700000000000;
