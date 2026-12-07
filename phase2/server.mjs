@@ -117,12 +117,11 @@ export async function startServer({
     return [h,{complete,incomplete,pending:Math.max(0,archiveRecords.length-complete-incomplete),
       provisional,records:archiveRecords.length}];
   }));
-  const embeddedBuildIdentity=await rea  const runtimeBuildCommit=resolveDhdtechBuildCommit({
+  const embeddedBuildIdentity=await readEmbeddedBuildIdentity();
+  const runtimeBuildCommit=resolveDhdtechBuildCommit({
     embeddedCommit:embeddedBuildIdentity.commit,
     env:process.env
   });
-ERCEL_GIT_COMMIT_SHA
-  );
   const runtimeBuildBranch=firstNonEmptyBuildValue(
     embeddedBuildIdentity.branch,process.env.RENDER_GIT_BRANCH,process.env.RADARX_BUILD_BRANCH,process.env.DHDTECH_BUILD_BRANCH,
     process.env.DHDTECH_GIT_BRANCH,process.env.SOURCE_BRANCH,process.env.GIT_BRANCH,
