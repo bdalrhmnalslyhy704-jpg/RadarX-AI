@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {computeDhdtechSourceFingerprint,DHDTECH_SOURCE_FINGERPRINT_SCHEMA} from '../deploy/source-fingerprint.mjs';
+import {computeDhdtechSourceFingerprint,DHDTECH_SOURCE_FINGERPRINT_SCHEMA,resolveDhdtechBuildCommit} from '../deploy/source-fingerprint.mjs';
 
 test('DHDTech source fingerprint is deterministic and matches Docker production inputs',async()=>{
   const root=await mkdtemp(join(tmpdir(),'radarx-dhdtech-source-fingerprint-'));
@@ -31,4 +31,13 @@ test('DHDTech source fingerprint is deterministic and matches Docker production 
   }finally{
     await rm(root,{recursive:true,force:true});
   }
+});
+
+
+test('DHDTech build identity resolves a full Git-backed GIT_REV without accepting abbreviated SHAs',()=>{
+  const expected='e5974786e80a99b1cf03eb3a416b65da796f30c3';
+  assert.equal(resolveDhdtechBuildCommit({env:{GIT_REV:expected}}),expected);
+  assert.equal(resolveDhdtechBuildCommit({env:{GIT_REV:'e597478',SOURCE_COMMIT:expected}}),expected);
+  assert.equal(resolveDhdtechBuildCommit({embeddedCommit:expected,env:{GIT_REV:'a'.repeat(40)}}),expected);
+  assert.equal(resolveDhdtechBuildCommit({env:{GIT_REV:'not-a-commit'}}),null);
 });
