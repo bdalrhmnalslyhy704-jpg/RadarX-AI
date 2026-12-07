@@ -321,7 +321,6 @@ export class BinanceSpotSignedClient{
     let response,payload;
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),this.requestTimeoutMs);
-    timeout.unref?.();
     try{
       response=await this.fetchImpl(url,{method:verb,headers:{'X-MBX-APIKEY':this.apiKey,'accept':'application/json'},
         signal:controller.signal});
