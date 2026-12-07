@@ -296,7 +296,7 @@ test('quantity and price rounding obey exchange filters without rounding quantit
 });
 test('signed Binance client bounds network waits and marks an uncertain order POST as indeterminate',async()=>{
   const client=new BinanceSpotSignedClient({
-    apiKey:'test-key',apiSecret:'test-secret',requestTimeoutMs:20,
+    apiKey:'test-key',apiSecret:'test-secret',requestTimeoutMs:250,
     fetchImpl:async(_url,{signal})=>new Promise((_,reject)=>{
       signal.addEventListener('abort',()=>reject(new Error('fixture abort observed')),{once:true});
     })
