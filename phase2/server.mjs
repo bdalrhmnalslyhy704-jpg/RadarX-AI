@@ -32,7 +32,7 @@ import {createAdaptiveTraderSnapshotService} from './core/adaptive-trader-engine
 import {AdaptiveTraderWorker} from './core/adaptive-trader-worker.mjs';
 import {AdaptiveTraderExecutionController} from './core/adaptive-trader-execution.mjs';
 import {assertDeploymentEnvironment,assertReadOnlyStagingConfig} from './deploy/preflight.mjs';
-import {computeDhdtechSourceFingerprint} from './deploy/source-fingerprint.mjs';
+import {computeDhdtechSourceFingerprint,resolveDhdtechBuildCommit} from './deploy/source-fingerprint.mjs';
 import {sanitizeLogMessage} from './runtime.mjs';
 import {MultiAnalystEngine} from './core/multi-analyst-engine.mjs';
 import {RadarSwarmCoordinator} from './core/radar-swarm-coordinator.mjs';
@@ -117,12 +117,11 @@ export async function startServer({
     return [h,{complete,incomplete,pending:Math.max(0,archiveRecords.length-complete-incomplete),
       provisional,records:archiveRecords.length}];
   }));
-  const embeddedBuildIdentity=await readEmbeddedBuildIdentity();
-  const runtimeBuildCommit=firstNonEmptyBuildValue(
-    embeddedBuildIdentity.commit,process.env.RENDER_GIT_COMMIT,process.env.RADARX_BUILD_COMMIT,process.env.DHDTECH_BUILD_COMMIT,
-    process.env.DHDTECH_GIT_COMMIT_SHA,process.env.SOURCE_COMMIT,process.env.GIT_COMMIT,
-    process.env.COMMIT_SHA,process.env.CI_COMMIT_SHA,process.env.SOURCE_VERSION,
-    process.env.RAILWAY_GIT_COMMIT_SHA,process.env.GITHUB_SHA,process.env.VERCEL_GIT_COMMIT_SHA
+  const embeddedBuildIdentity=await rea  const runtimeBuildCommit=resolveDhdtechBuildCommit({
+    embeddedCommit:embeddedBuildIdentity.commit,
+    env:process.env
+  });
+ERCEL_GIT_COMMIT_SHA
   );
   const runtimeBuildBranch=firstNonEmptyBuildValue(
     embeddedBuildIdentity.branch,process.env.RENDER_GIT_BRANCH,process.env.RADARX_BUILD_BRANCH,process.env.DHDTECH_BUILD_BRANCH,
