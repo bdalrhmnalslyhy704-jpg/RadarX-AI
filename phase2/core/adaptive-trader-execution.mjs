@@ -423,7 +423,7 @@ export class AdaptiveTraderExecutionController{
     this.state={version:1,utc_day:null,daily_trade_count:0,daily_realized_pnl_usdt:0,halted:false,halt_reason:null,
       last_event:'NOT_STARTED',last_error:null,last_preflight_at:0,preflight_status:'NOT_CHECKED',
       neural_validation_ready:false,neural_validation_profile:null,
-      market_learning_ready:false,market_resolved_outcomes:0,
+      market_learning_ready:false,market_resolved_outcomes:0,last_valid_snapshot_at:null,
       pending_buy:null,open_position:null,trade_history:[]};
     this.initialized=false;this.inFlight=false;this.readyInfo=null;this.lastSnapshot=null;
   }
@@ -556,6 +556,7 @@ export class AdaptiveTraderExecutionController{
       this.state.last_event='STALE_LIVE_SNAPSHOT';this.state.last_error='MARKET_SNAPSHOT_STALE';await this.persist();
       return {status:'BLOCKED',execution:this.snapshot()};
     }
+    this.state.last_valid_snapshot_at=asOf;
     this.state.market_resolved_outcomes=Math.max(0,Math.trunc(Number(learningProfile?.resolved_samples)||0));
     this.state.market_learning_ready=learningProfile?.ready===true&&
       this.state.market_resolved_outcomes>=MIN_LIVE_OUTCOMES;
