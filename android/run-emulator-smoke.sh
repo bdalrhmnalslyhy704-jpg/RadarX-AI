@@ -127,6 +127,10 @@ EMU_ARGS=(-port "${PORT}" -avd "${AVD_NAME}" -no-window -gpu swiftshader_indirec
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
   EMU_ARGS+=(-accel on)
 else
+  # GitHub-hosted runners may not expose /dev/kvm. Newer emulator builds
+  # refuse software acceleration unless this explicit opt-in is present.
+  # Keep the fallback bounded by the existing 600s boot deadline.
+  export ANDROID_I_WANT_MY_TCG=yes
   EMU_ARGS+=(-accel off)
 fi
 
