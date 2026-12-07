@@ -424,6 +424,7 @@ export class AdaptiveTraderExecutionController{
     this.state={version:1,utc_day:null,daily_trade_count:0,daily_realized_pnl_usdt:0,halted:false,halt_reason:null,
       last_event:'NOT_STARTED',last_error:null,last_preflight_at:0,preflight_status:'NOT_CHECKED',
       neural_validation_ready:false,neural_validation_profile:null,
+      market_learning_ready:false,market_resolved_outcomes:0,
       pending_buy:null,open_position:null,trade_history:[]};
     this.initialized=false;this.inFlight=false;this.readyInfo=null;this.lastSnapshot=null;
   }
