@@ -122,7 +122,11 @@ test('mainnet status remains paper while gated and identifies an existing live p
   assert.equal(learnedGateClosed.live_order_submission_enabled,false,
     'the order-ready indicator must stay closed until the 100-outcome learning gate is present');
   controller.state.market_learning_ready=true;
+  controller.state.last_valid_snapshot_at=Date.now();
   assert.equal(controller.snapshot().live_order_submission_enabled,true);
+  controller.state.last_valid_snapshot_at=Date.now()-120_001;
+  assert.equal(controller.snapshot().live_order_submission_enabled,false,
+    'a successful old snapshot must not keep live order submission ready');
 
   controller.state.open_position={symbol:'TESTUSDT',protection_status:'ACTIVE'};
   controller.state.halted=true;
