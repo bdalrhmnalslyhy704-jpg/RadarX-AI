@@ -472,8 +472,12 @@ export class AdaptiveTraderExecutionController{
       min_resolved_outcomes:MIN_LIVE_OUTCOMES,max_open_positions:MAX_OPEN_POSITIONS,
       market_resolved_outcomes:this.state.market_resolved_outcomes,
       market_learning_ready:this.state.market_learning_ready===true,
+      last_valid_snapshot_at:this.state.last_valid_snapshot_at?new Date(this.state.last_valid_snapshot_at).toISOString():null,
       paper_trading:!liveContext,real_order_execution:liveContext,
       live_order_submission_enabled:mode==='LIVE_SPOT_GATED'&&this.state.market_learning_ready===true&&
+        Number.isFinite(Number(this.state.last_valid_snapshot_at))&&
+        this.clock()-Number(this.state.last_valid_snapshot_at)>=0&&
+        this.clock()-Number(this.state.last_valid_snapshot_at)<=MAX_SNAPSHOT_AGE_MS&&
         !this.state.pending_buy&&!this.state.open_position&&
         this.state.halted!==true&&
         String(this.env.RADARX_ADAPTIVE_TRADER_KILL_SWITCH||'').trim().toLowerCase()!=='true'&&
