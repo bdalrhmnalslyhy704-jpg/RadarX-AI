@@ -471,7 +471,11 @@ export class AdaptiveTraderExecutionController{
       last_event:this.state.last_event,last_error:this.state.last_error,
       min_resolved_outcomes:MIN_LIVE_OUTCOMES,max_open_positions:MAX_OPEN_POSITIONS,
       paper_trading:!liveContext,real_order_execution:liveContext,
-      live_order_submission_enabled:mode==='LIVE_SPOT_GATED'&&!this.state.pending_buy&&!this.state.open_position
+      live_order_submission_enabled:mode==='LIVE_SPOT_GATED'&&!this.state.pending_buy&&!this.state.open_position&&
+        this.state.halted!==true&&
+        String(this.env.RADARX_ADAPTIVE_TRADER_KILL_SWITCH||'').trim().toLowerCase()!=='true'&&
+        Number(this.state.daily_trade_count||0)<MAX_TRADES_PER_UTC_DAY&&
+        Number(this.state.daily_realized_pnl_usdt||0)>-Math.abs(Number(this.config.daily_loss_limit_usdt))
     };
   }
   currentMode(){
