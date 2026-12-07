@@ -6,6 +6,30 @@ import {fileURLToPath} from 'node:url';
 export const DHDTECH_SOURCE_FINGERPRINT_SCHEMA='RADARX_DHDTECH_SOURCE_FINGERPRINT_V1';
 const INPUTS=['package.json','package-lock.json','phase1','phase2'];
 
+const FULL_GIT_SHA=/^[a-f0-9]{40}$/i;
+
+/**
+ * Resolve an exact source revision from builder metadata. Some Git-backed
+ * container builders expose the deployed revision as GIT_REV rather than the
+ * Render/GitHub/DHDTech-specific variables. Reject abbreviated or malformed
+ * values so deployment acceptance never mistakes a partial revision for an
+ * exact commit identity.
+ */
+export function resolveDhdtechBuildCommit({embeddedCommit=null,env=process.env}={}){
+  const candidates=[
+    embeddedCommit,
+    env.RENDER_GIT_COMMIT,env.RADARX_BUILD_COMMIT,env.DHDTECH_BUILD_COMMIT,
+    env.DHDTECH_GIT_COMMIT_SHA,env.SOURCE_COMMIT,env.GIT_COMMIT,env.GIT_REV,
+    env.COMMIT_SHA,env.CI_COMMIT_SHA,env.SOURCE_VERSION,
+    env.RAILWAY_GIT_COMMIT_SHA,env.GITHUB_SHA,env.VERCEL_GIT_COMMIT_SHA
+  ];
+  for(const candidate of candidates){
+    const value=String(candidate??'').trim();
+    if(FULL_GIT_SHA.test(value))return value.toLowerCase();
+  }
+  return null;
+}
+
 async function collectInput(rootDir,absolutePath,files){
   const stat=await lstat(absolutePath);
   const relativePath=relative(rootDir,absolutePath).split(sep).join('/');
