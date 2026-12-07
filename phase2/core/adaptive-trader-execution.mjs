@@ -471,8 +471,11 @@ export class AdaptiveTraderExecutionController{
         protection_status:this.state.open_position.protection_status,oco_status:this.state.open_position.oco_status}:null,
       last_event:this.state.last_event,last_error:this.state.last_error,
       min_resolved_outcomes:MIN_LIVE_OUTCOMES,max_open_positions:MAX_OPEN_POSITIONS,
+      market_resolved_outcomes:this.state.market_resolved_outcomes,
+      market_learning_ready:this.state.market_learning_ready===true,
       paper_trading:!liveContext,real_order_execution:liveContext,
-      live_order_submission_enabled:mode==='LIVE_SPOT_GATED'&&!this.state.pending_buy&&!this.state.open_position&&
+      live_order_submission_enabled:mode==='LIVE_SPOT_GATED'&&this.state.market_learning_ready===true&&
+        !this.state.pending_buy&&!this.state.open_position&&
         this.state.halted!==true&&
         String(this.env.RADARX_ADAPTIVE_TRADER_KILL_SWITCH||'').trim().toLowerCase()!=='true'&&
         Number(this.state.daily_trade_count||0)<MAX_TRADES_PER_UTC_DAY&&
@@ -554,6 +557,9 @@ export class AdaptiveTraderExecutionController{
       this.state.last_event='STALE_LIVE_SNAPSHOT';this.state.last_error='MARKET_SNAPSHOT_STALE';await this.persist();
       return {status:'BLOCKED',execution:this.snapshot()};
     }
+    this.state.market_resolved_outcomes=Math.max(0,Math.trunc(Number(learningProfile?.resolved_samples)||0));
+    this.state.market_learning_ready=learningProfile?.ready===true&&
+      this.state.market_resolved_outcomes>=MIN_LIVE_OUTCOMES;
     this.state.paper_validation_ready=paperValidationProfile?.ready===true;
     this.state.paper_validation_profile=paperValidationProfile&&typeof paperValidationProfile==='object'?paperValidationProfile:null;
     this.state.neural_validation_ready=neuralLiveEligibility(cognitiveProfile);
