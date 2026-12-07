@@ -285,12 +285,15 @@ export function evaluateAdaptiveTraderLiveCandidate(candidate,{learningProfile,n
 }
 
 export class BinanceSpotSignedClient{
-  constructor({apiKey,apiSecret,baseUrl='https://api.binance.com',fetchImpl=globalThis.fetch,clock=()=>Date.now()}={}){
+  constructor({apiKey,apiSecret,baseUrl='https://api.binance.com',fetchImpl=globalThis.fetch,clock=()=>Date.now(),requestTimeoutMs=10_000}={}){
     if(!apiKey||!apiSecret)throw new Error('BINANCE_SPOT_CREDENTIALS_REQUIRED');
     if(!ALLOWED_ORIGINS.has(String(baseUrl).replace(/\/+$/,'')))throw new Error('BINANCE_SPOT_ORIGIN_NOT_ALLOWED');
     if(typeof fetchImpl!=='function')throw new Error('BINANCE_FETCH_UNAVAILABLE');
+    const timeout=FINITE(requestTimeoutMs);
+    if(timeout===null||timeout<250||timeout>30_000)throw new Error('BINANCE_REQUEST_TIMEOUT_OUT_OF_RANGE');
     this.apiKey=String(apiKey);this.apiSecret=String(apiSecret);this.baseUrl=String(baseUrl).replace(/\/+$/,'');
-    this.fetchImpl=fetchImpl;this.clock=clock;this.timeOffsetMs=0;this.lastTimeSyncAt=0;
+    this.fetchImpl=fetchImpl;this.clock=clock;this.requestTimeoutMs=Math.trunc(timeout);
+    this.timeOffsetMs=0;this.lastTimeSyncAt=0;
   }
   async request(method,path,params={}, {signed=false}={}){
     const verb=String(method||'GET').toUpperCase();
@@ -315,17 +318,26 @@ export class BinanceSpotSignedClient{
       query.set('signature',createHmac('sha256',this.apiSecret).update(payload).digest('hex'));
     }
     const url=this.baseUrl+path+(query.size?'?'+query.toString():'');
-    let response;
+    let response,payload;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),this.requestTimeoutMs);
+    timeout.unref?.();
     try{
-      response=await this.fetchImpl(url,{method:verb,headers:{'X-MBX-APIKEY':this.apiKey,'accept':'application/json'}});
-    }catch{
-      const error=new Error('BINANCE_NETWORK_ERROR');
-      error.indeterminate=verb==='POST';
-      throw error;
+      response=await this.fetchImpl(url,{method:verb,headers:{'X-MBX-APIKEY':this.apiKey,'accept':'application/json'},
+        signal:controller.signal});
+      try{payload=await response.json();}
+      catch{payload=null;}
+    }catch(error){
+      const timedOut=controller.signal.aborted===true;
+      const failure=new Error(timedOut?'BINANCE_REQUEST_TIMEOUT':'BINANCE_NETWORK_ERROR');
+      // A timed-out/lost POST response does not prove the exchange rejected the
+      // order. The controller must reconcile by clientOrderId and never retry it.
+      failure.indeterminate=verb==='POST';
+      failure.causeName=String(error?.name||'Error').slice(0,40);
+      throw failure;
+    }finally{
+      clearTimeout(timeout);
     }
-    let payload;
-    try{payload=await response.json();}
-    catch{payload=null;}
     if(!response.ok||!payload||typeof payload!=='object'){
       const error=new Error('BINANCE_HTTP_'+Number(response.status||0)+'_'+cleanText(payload?.code??'INVALID_RESPONSE',40));
       error.exchangeCode=FINITE(payload?.code);
@@ -415,10 +427,17 @@ export class AdaptiveTraderExecutionController{
       pending_buy:null,open_position:null,trade_history:[]};
     this.initialized=false;this.inFlight=false;this.readyInfo=null;this.lastSnapshot=null;
   }
+  isMainnetOrderContext(){
+    if(this.config.enabled!==true||this.config.network!=='LIVE')return false;
+    // Keep the status truthful while an already-submitted live order or an
+    // exchange-protected position is still being reconciled, even after a halt.
+    return this.currentMode()==='LIVE_SPOT_GATED'||Boolean(this.state.pending_buy||this.state.open_position);
+  }
   safeConfiguration(){
     const { _credentials, ...safe }=this.config;
-    return {...safe,live_key_configured:Boolean(this.config._credentials),real_order_execution:this.config.mode==='LIVE_SPOT_GATED'&&this.config.enabled,
-      paper_trading:!(this.config.mode==='LIVE_SPOT_GATED'&&this.config.enabled)};
+    const liveContext=this.isMainnetOrderContext();
+    return {...safe,live_key_configured:Boolean(this.config._credentials),
+      real_order_execution:liveContext,paper_trading:!liveContext};
   }
   tradeLearningProfile(){
     const rows=(Array.isArray(this.state.trade_history)?this.state.trade_history:[])
@@ -431,8 +450,10 @@ export class AdaptiveTraderExecutionController{
   }
   snapshot(){
     const tradeLearningProfile=this.tradeLearningProfile();
+    const mode=this.currentMode();
+    const liveContext=this.isMainnetOrderContext();
     return {
-      mode:this.currentMode(),enabled:this.config.enabled,requested:this.config.requested,
+      mode,enabled:this.config.enabled,requested:this.config.requested,
       network:this.config.network,block_reasons:[...this.config.block_reasons],
       max_order_quote_usdt:this.config.max_order_quote_usdt,daily_loss_limit_usdt:this.config.daily_loss_limit_usdt,
       daily_trade_count:this.state.daily_trade_count,daily_realized_pnl_usdt:Number((Number(this.state.daily_realized_pnl_usdt)||0).toFixed(4)),
@@ -449,7 +470,8 @@ export class AdaptiveTraderExecutionController{
         protection_status:this.state.open_position.protection_status,oco_status:this.state.open_position.oco_status}:null,
       last_event:this.state.last_event,last_error:this.state.last_error,
       min_resolved_outcomes:MIN_LIVE_OUTCOMES,max_open_positions:MAX_OPEN_POSITIONS,
-      paper_trading:this.currentMode()!=='LIVE_SPOT_GATED',real_order_execution:this.currentMode()==='LIVE_SPOT_GATED'
+      paper_trading:!liveContext,real_order_execution:liveContext,
+      live_order_submission_enabled:mode==='LIVE_SPOT_GATED'&&!this.state.pending_buy&&!this.state.open_position
     };
   }
   currentMode(){
