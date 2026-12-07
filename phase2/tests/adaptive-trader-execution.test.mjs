@@ -99,6 +99,29 @@ test('mainnet requires an explicit confirmation string and a small order/loss ca
   assert.equal(enabled.daily_loss_limit_usdt,2);
   assert.equal(JSON.stringify(enabled).includes('test-secret-only'),false);
 });
+test('mainnet status remains paper while gated and identifies an existing live position even when halted',()=>{
+  const store=fakeStore();
+  const env={...goodEnv,RADARX_ADAPTIVE_TRADER_NETWORK:'LIVE',
+    RADARX_ADAPTIVE_TRADER_LIVE_CONFIRMATION:'RADARX_SPOT_LIVE_TRADING_CONFIRMED'};
+  const controller=new AdaptiveTraderExecutionController({store,env,clientFactory:()=>fakeExchange(),logger:{warn(){},error(){}}});
+  const waiting=controller.snapshot();
+  assert.equal(waiting.mode,'WAITING_FOR_PAPER_VALIDATION');
+  assert.equal(waiting.paper_trading,true);
+  assert.equal(waiting.real_order_execution,false);
+  assert.equal(waiting.live_order_submission_enabled,false);
+  assert.equal(controller.safeConfiguration().real_order_execution,false);
+
+  controller.state.open_position={symbol:'TESTUSDT',protection_status:'ACTIVE'};
+  controller.state.halted=true;
+  controller.state.halt_reason='KILL_SWITCH';
+  const halted=controller.snapshot();
+  assert.equal(halted.mode,'HALTED');
+  assert.equal(halted.paper_trading,false);
+  assert.equal(halted.real_order_execution,true);
+  assert.equal(halted.live_order_submission_enabled,false);
+  assert.equal(controller.safeConfiguration().real_order_execution,true);
+});
+
 test('mainnet remains locked until the server paper portfolio proves minimum performance',async()=>{
   const store=fakeStore();const exchange=fakeExchange();
   const env={...goodEnv,RADARX_ADAPTIVE_TRADER_NETWORK:'LIVE',
