@@ -66,6 +66,39 @@ test('worker proves and persists a complete 192-pair coverage sweep without coun
   }
 });
 
+test('worker status mirrors the execution controller and does not falsely label a halted live position as paper',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'radarx-adaptive-live-status-'));
+  const store=await new DurableStore({dir}).init();
+  let execution={
+    mode:'WAITING_FOR_NEURAL_VALIDATION',network:'LIVE',paper_trading:true,
+    real_order_execution:false,live_order_submission_enabled:false
+  };
+  const executionController={snapshot:()=>({...execution})};
+  const worker=new AdaptiveTraderWorker({
+    store,snapshotProvider:async()=>({}),executionController,logger:{info(){},warn(){}}
+  });
+  try{
+    const waiting=worker.snapshot();
+    assert.equal(waiting.paper_trading,true);
+    assert.equal(waiting.real_order_execution,false);
+    assert.equal(waiting.live_order_submission_enabled,false);
+    assert.equal(waiting.execution.mode,'WAITING_FOR_NEURAL_VALIDATION');
+
+    execution={
+      mode:'HALTED',network:'LIVE',paper_trading:false,
+      real_order_execution:true,live_order_submission_enabled:false
+    };
+    const halted=worker.snapshot();
+    assert.equal(halted.paper_trading,false);
+    assert.equal(halted.real_order_execution,true);
+    assert.equal(halted.live_order_submission_enabled,false);
+    assert.equal(halted.execution.mode,'HALTED');
+  }finally{
+    await worker.stop();
+    await rm(dir,{recursive:true,force:true});
+  }
+});
+
 test('worker exposes the exact V5 plus TCN source contract without claiming model readiness',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'radarx-adaptive-contract-'));
   const store=await new DurableStore({dir}).init();
