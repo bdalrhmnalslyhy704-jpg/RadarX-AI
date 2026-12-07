@@ -59,8 +59,8 @@ jobs:
           node --test --test-timeout=180000 phase2/tests/temporal-neural-brain.test.mjs phase2/tests/cognitive-brain.test.mjs
           node --test --test-timeout=60000 phase2/tests/adaptive-trader-engine.test.mjs phase2/tests/adaptive-trader-api.test.mjs phase2/tests/adaptive-trader-worker.test.mjs phase2/tests/adaptive-trader-execution.test.mjs phase2/tests/early-move-sentinel.test.mjs phase2/tests/pre-move-watch-notification.test.mjs phase2/tests/fcm-push.test.mjs
           node --test --test-timeout=60000 android/app/src/main/assets/tests/adaptive-trader-ui.test.mjs android/app/src/main/assets/tests/radar-outcome-audit-ui.test.mjs
-      - name: Build exact container image
-        run: docker build --pull -t radarx-build224-smoke .
+      - name: Build exact container image with Git-backed source identity
+        run: docker build --pull --build-arg GIT_REV="${GITHUB_SHA}" -t radarx-build224-smoke .
       - name: Start exact container image
         run: docker run --detach --name radarx-build224-smoke --publish 127.0.0.1:18787:8787 radarx-build224-smoke
       - name: Verify routes are served by the Node API inside the container
@@ -84,6 +84,19 @@ jobs:
           const x = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/deployment-info.json', 'utf8'));
           if (x.service !== 'RADARX_BACKEND' || x.build_version !== 'Build 224' || x.deployment_contract !== 'BUILD224_DHDTECH_V1') {
             throw new Error('CONTAINER_DEPLOYMENT_CONTRACT_INVALID');
+          }
+          const expectedCommit=String(process.env.GITHUB_SHA||'').trim().toLowerCase();
+          const identity=x.build_identity||{};
+          if (!/^[a-f0-9]{40}$/.test(expectedCommit) ||
+              identity.commit !== expectedCommit ||
+              identity.source_fingerprint_schema !== 'RADARX_DHDTECH_SOURCE_FINGERPRINT_V1' ||
+              !/^[a-f0-9]{64}$/.test(String(identity.source_fingerprint||''))) {
+            throw new Error('CONTAINER_BUILD_IDENTITY_INVALID '+JSON.stringify({
+              expected_commit:expectedCommit,
+              reported_commit:identity.commit||null,
+              source_fingerprint_schema:identity.source_fingerprint_schema||null,
+              source_fingerprint_present:/^[a-f0-9]{64}$/.test(String(identity.source_fingerprint||''))
+            }));
           }
           if (x.paper_trading !== true || x.real_order_execution !== false || x.confidence_score !== 'UNKNOWN') {
             throw new Error('CONTAINER_READ_ONLY_POLICY_INVALID');
