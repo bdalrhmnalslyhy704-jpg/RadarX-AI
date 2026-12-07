@@ -111,6 +111,19 @@ test('mainnet status remains paper while gated and identifies an existing live p
   assert.equal(waiting.live_order_submission_enabled,false);
   assert.equal(controller.safeConfiguration().real_order_execution,false);
 
+  controller.state.paper_validation_ready=true;
+  controller.state.neural_validation_ready=true;
+  controller.state.preflight_status='READY';
+  controller.state.last_preflight_at=Date.now();
+  controller.state.market_learning_ready=false;
+  const learnedGateClosed=controller.snapshot();
+  assert.equal(learnedGateClosed.mode,'LIVE_SPOT_GATED');
+  assert.equal(learnedGateClosed.real_order_execution,true);
+  assert.equal(learnedGateClosed.live_order_submission_enabled,false,
+    'the order-ready indicator must stay closed until the 100-outcome learning gate is present');
+  controller.state.market_learning_ready=true;
+  assert.equal(controller.snapshot().live_order_submission_enabled,true);
+
   controller.state.open_position={symbol:'TESTUSDT',protection_status:'ACTIVE'};
   controller.state.halted=true;
   controller.state.halt_reason='KILL_SWITCH';
