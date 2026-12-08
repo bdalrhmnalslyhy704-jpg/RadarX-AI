@@ -49,19 +49,22 @@ async function probeRestFallback() {
 }
 
 const websocket = await probeWebSocket();
-const rest = websocket === 'LIVE_MESSAGE' ? 'NOT_NEEDED' : await probeRestFallback();
+// Probe REST even when the WebSocket is live. A healthy socket does not prove
+// that historical Klines/backfill needed for full radar coverage are reachable.
+const rest = await probeRestFallback();
 const result = {
   probe: 'BINANCE_SPOT_MARKET_DATA_ONLY',
   websocket_endpoint: 'wss://data-stream.binance.vision/stream',
   websocket,
   rest_market_data_endpoint: 'https://data-api.binance.vision/api/v3/time',
   rest,
-  fallback_policy: websocket === 'LIVE_MESSAGE' ? 'WEBSOCKET_LIVE' :
+  fallback_policy: websocket === 'LIVE_MESSAGE' && rest === 'LIVE' ? 'WEBSOCKET_AND_REST_LIVE' :
+    websocket === 'LIVE_MESSAGE' ? 'WEBSOCKET_LIVE_REST_UNAVAILABLE' :
     rest === 'LIVE' ? 'USE_EXISTING_SHARED_REST_KLINE_OBSERVER_ONLY' : 'NO_TRANSPORT_AVAILABLE',
-  rest_requests_made_by_probe: websocket === 'LIVE_MESSAGE' ? 0 : 1,
+  rest_requests_made_by_probe: 1,
   per_symbol_rest_requests_added: 0,
   market_wide_cache_coverage_ready: false,
-  note: 'Connectivity smoke test only; it does not warm all symbol klines or authorize Shadow.'
+  note: 'Connectivity smoke test only; a live socket/time endpoint does not prove full symbol Kline coverage or authorize Shadow.'
 };
 console.log('[MARKET_DATA_CONNECTIVITY_SMOKE] ' + JSON.stringify(result));
 if (websocket !== 'LIVE_MESSAGE' && rest !== 'LIVE') process.exitCode = 1;
