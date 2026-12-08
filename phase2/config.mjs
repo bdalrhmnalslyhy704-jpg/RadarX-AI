@@ -43,7 +43,7 @@ export function resolveFastPublicSpotRestUrls(urls=[], currentBaseIndex=0){
   const input=Array.isArray(urls)
     ?urls.map(value=>String(value??'').trim().replace(/\/+$/,''))
     :[];
-  const official=new Set(DEFAULT_PUBLIC_SPOT_REST_URLS);
+  const official=new Set([...APPROVED_PUBLIC_SPOT_REST_HOSTS].map(host=>'https://'+host));
   const ordered=[...new Set(input.filter(value=>official.has(value)))];
   // An injected/custom Rest adapter may intentionally expose no baseUrls (for
   // example a fixture or a host-managed proxy). Do not replace such an adapter
