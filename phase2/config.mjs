@@ -9,14 +9,12 @@ const list = (v, d) => {
   return a.length ? a : d;
 };
 
+// Binance's dedicated public market-data REST endpoint is the only automatic
+// default. Other official mirrors remain allowlisted but require explicit operator
+// opt-in through BINANCE_REST_URLS; a transient primary failure must not silently
+// send this service to a mirror that can return a regional HTTP 451.
 export const DEFAULT_PUBLIC_SPOT_REST_URLS = Object.freeze([
-  'https://data-api.binance.vision',
-  'https://api-gcp.binance.com',
-  'https://api.binance.com',
-  'https://api1.binance.com',
-  'https://api2.binance.com',
-  'https://api3.binance.com',
-  'https://api4.binance.com'
+  'https://data-api.binance.vision'
 ]);
 const APPROVED_PUBLIC_SPOT_REST_HOSTS = new Set([
   'data-api.binance.vision','api-gcp.binance.com','api.binance.com',
@@ -38,9 +36,9 @@ export function resolvePublicSpotRestUrls(env=process.env, additionalUrls=[]){
 }
 
 // Pre-Move and the 20-analyst discovery engine run under hard whole-scan deadlines.
-// Keep discovery on two bounded official mirrors. RestClient always checks the
-// configured primary first, may use the second only for transient transport/server
-// errors, and permanently stops Binance requests in this process after HTTP 451.
+// The default list contains only the dedicated public-data host. An additional
+// official mirror is used only when an operator explicitly adds it to the approved
+// URL list; HTTP 451 remains a process-wide fail-closed condition.
 export function resolveFastPublicSpotRestUrls(urls=[], currentBaseIndex=0){
   const input=Array.isArray(urls)
     ?urls.map(value=>String(value??'').trim().replace(/\/+$/,''))
@@ -51,20 +49,13 @@ export function resolveFastPublicSpotRestUrls(urls=[], currentBaseIndex=0){
   // example a fixture or a host-managed proxy). Do not replace such an adapter
   // with a new global-fetch Binance client; let the caller keep its adapter.
   if(ordered.length===0)return [];
-  // Always try Binance's public market-data mirrors first. A previous successful
-  // request on api1..api4 must not pin every new scan to a mirror that can return
-  // HTTP 451 from the DHDTech runtime's region. currentBaseIndex is retained for
-  // API compatibility but deliberately does not change this priority.
-  const preferred=DEFAULT_PUBLIC_SPOT_REST_URLS.slice(0,2);
+  // Keep the dedicated public-data endpoint first. Additional approved mirrors
+  // are considered only when explicitly present in the supplied URL list.
+  // currentBaseIndex remains accepted for API compatibility.
+  const preferred=DEFAULT_PUBLIC_SPOT_REST_URLS;
   const selected=preferred.filter(value=>ordered.includes(value));
   for(const value of ordered){
     if(!selected.includes(value))selected.push(value);
-  }
-  // Preserve a single explicitly supplied official mirror, then add the other
-  // documented public-data mirror as its bounded fallback.
-  if(selected.length===1){
-    const backup=preferred.find(value=>value!==selected[0]);
-    if(backup)selected.push(backup);
   }
   return selected.slice(0,2);
 }
