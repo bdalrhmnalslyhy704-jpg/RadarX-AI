@@ -10,32 +10,25 @@ const {
   resolvePublicSpotWsUrls
 } = await import('../config.mjs?market-data-endpoint-defaults');
 
-test('default Spot REST source list contains only official Binance hosts with data-api first',()=>{
-  assert.deepEqual(DEFAULT_PUBLIC_SPOT_REST_URLS,[
-    'https://data-api.binance.vision',
-    'https://api-gcp.binance.com',
-    'https://api.binance.com',
-    'https://api1.binance.com',
-    'https://api2.binance.com',
-    'https://api3.binance.com',
-    'https://api4.binance.com'
-  ]);
+test('default Spot REST source is only Binance dedicated public market data',()=>{
+  assert.deepEqual(DEFAULT_PUBLIC_SPOT_REST_URLS,['https://data-api.binance.vision']);
   assert.deepEqual(CONFIG.rest.urls,DEFAULT_PUBLIC_SPOT_REST_URLS);
 });
 
-test('fast Spot REST scanners always probe data-api first and use one bounded official backup',()=>{
-  const expected=['https://data-api.binance.vision','https://api-gcp.binance.com'];
+test('fast Spot REST scanners stay on the dedicated public-data host unless an operator opts in another mirror',()=>{
   for(const index of [0,1,4,6]){
-    assert.deepEqual(resolveFastPublicSpotRestUrls(DEFAULT_PUBLIC_SPOT_REST_URLS,index),expected);
-    assert.deepEqual(resolvePreMoveSpotRestUrls(DEFAULT_PUBLIC_SPOT_REST_URLS,index),expected);
+    assert.deepEqual(resolveFastPublicSpotRestUrls(DEFAULT_PUBLIC_SPOT_REST_URLS,index),['https://data-api.binance.vision']);
+    assert.deepEqual(resolvePreMoveSpotRestUrls(DEFAULT_PUBLIC_SPOT_REST_URLS,index),['https://data-api.binance.vision']);
   }
+  const optedIn=['https://data-api.binance.vision','https://api-gcp.binance.com'];
+  assert.deepEqual(resolveFastPublicSpotRestUrls(optedIn),optedIn);
 });
 
-test('REST URL overrides cannot introduce arbitrary or non-HTTPS data providers',()=>{
+test('REST URL overrides reject arbitrary providers and opt-in only explicitly approved HTTPS mirrors',()=>{
   const resolved=resolvePublicSpotRestUrls(
     {BINANCE_REST_URLS:'https://api4.binance.com,https://evil.example,ftp://api.binance.com'}
   );
-  assert.deepEqual(resolved,DEFAULT_PUBLIC_SPOT_REST_URLS);
+  assert.deepEqual(resolved,['https://data-api.binance.vision','https://api4.binance.com']);
   assert.deepEqual(resolveFastPublicSpotRestUrls([
     'https://evil.example','https://api-gcp.binance.com','https://data-api.binance.vision'
   ],6),['https://data-api.binance.vision','https://api-gcp.binance.com']);
