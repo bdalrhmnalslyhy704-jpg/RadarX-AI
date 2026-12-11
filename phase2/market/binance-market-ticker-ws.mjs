@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 import {randomUUID} from 'node:crypto';
-import {isBinanceRegionRestricted,registerBinanceRegionRestriction} from './binance-rest.mjs';
+import {isBinanceRegionRestricted} from './binance-rest.mjs';
 
 const normalizeTicker = x => {
   if (!x || typeof x !== 'object') return null;
@@ -231,9 +231,10 @@ export class BinanceAllMarketTickerClient {
     socket.on('unexpected-response', guard((request, response) => {
       const status = Number(response?.statusCode);
       if(status===451){
-        let host=null;try{host=new URL(this.url()).hostname;}catch{}
-        registerBinanceRegionRestriction({host,path:'SPOT_TICKER_WEBSOCKET',reason:'HTTP_451'});
-        const reason='BINANCE_REGION_RESTRICTED:WS_HTTP_451';
+        // Isolate a WebSocket-only host restriction from the independent REST
+        // market-data circuit breaker. A REST 451 is still handled fail-closed
+        // by RestClient; this event only marks this socket unavailable.
+        const reason='BINANCE_WS_ENDPOINT_RESTRICTED:WS_HTTP_451';
         this.lastConnectionFailure=reason;
         this.lastDisconnectReason=reason;
         this.running=false;this.state='REGION_RESTRICTED';

@@ -34,18 +34,19 @@ test('REST URL overrides reject arbitrary providers and opt-in only explicitly a
   ],6),['https://data-api.binance.vision','https://api-gcp.binance.com']);
 });
 
-test('default Spot WebSocket endpoints use data-only stream first and one official fallback',()=>{
-  assert.deepEqual(DEFAULT_PUBLIC_SPOT_WS_URLS,[
-    'wss://data-stream.binance.vision/stream',
-    'wss://stream.binance.com:9443/stream'
-  ]);
-  assert.deepEqual(CONFIG.websocket.urls,DEFAULT_PUBLIC_SPOT_WS_URLS);
-  assert.deepEqual(CONFIG.moveRadar.websocket.urls,DEFAULT_PUBLIC_SPOT_WS_URLS);
+test('default Spot WebSocket endpoint is the dedicated data-only stream; the general host requires explicit opt-in',()=>{
+  const defaults=['wss://data-stream.binance.vision/stream'];
+  assert.deepEqual(DEFAULT_PUBLIC_SPOT_WS_URLS,defaults);
+  assert.deepEqual(CONFIG.websocket.urls,defaults);
+  assert.deepEqual(CONFIG.moveRadar.websocket.urls,defaults);
+  assert.deepEqual(resolvePublicSpotWsUrls({
+    BINANCE_WS_URLS:'wss://stream.binance.com:9443/stream'
+  }),[...defaults,'wss://stream.binance.com:9443/stream']);
 });
 
-test('WebSocket overrides cannot introduce arbitrary hosts',()=>{
+test('WebSocket overrides reject arbitrary hosts but allow an explicitly selected official fallback',()=>{
   assert.deepEqual(resolvePublicSpotWsUrls({
-    BINANCE_WS_URLS:'wss://custom.example/stream,wss://stream.binance.com:9443/stream'
+    BINANCE_WS_URLS:'wss://custom.example/stream'
   }),DEFAULT_PUBLIC_SPOT_WS_URLS);
   assert.deepEqual(resolvePublicSpotWsUrls({}),DEFAULT_PUBLIC_SPOT_WS_URLS);
 });

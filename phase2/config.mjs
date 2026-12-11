@@ -64,10 +64,14 @@ export function resolveFastPublicSpotRestUrls(urls=[], currentBaseIndex=0){
 export const resolvePreMoveSpotRestUrls = resolveFastPublicSpotRestUrls;
 
 export const DEFAULT_PUBLIC_SPOT_WS_URLS = Object.freeze([
-  'wss://data-stream.binance.vision/stream',
+  'wss://data-stream.binance.vision/stream'
+]);
+// The general Spot stream host may be region-restricted on hosted egress.
+// Keep it available only as an explicit operator override, never as automatic fallback.
+const APPROVED_PUBLIC_SPOT_WS_URLS = new Set([
+  ...DEFAULT_PUBLIC_SPOT_WS_URLS,
   'wss://stream.binance.com:9443/stream'
 ]);
-const APPROVED_PUBLIC_SPOT_WS_URLS = new Set(DEFAULT_PUBLIC_SPOT_WS_URLS);
 export function resolvePublicSpotWsUrls(env=process.env){
   const configured=String(env.BINANCE_WS_URLS??'').split(',').map(x=>x.trim()).filter(Boolean);
   const accepted=[];

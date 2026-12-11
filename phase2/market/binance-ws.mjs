@@ -1,7 +1,7 @@
 import WebSocket from 'ws';
 import {randomUUID} from 'node:crypto';
 import {normalizeEpochMs} from '../core/data-quality.mjs';
-import {isBinanceRegionRestricted,registerBinanceRegionRestriction} from './binance-rest.mjs';
+import {isBinanceRegionRestricted} from './binance-rest.mjs';
 
 const toCandle = payload => {
   const k=payload?.k;
@@ -108,9 +108,10 @@ export class BinanceStreamClient {
     socket.on('unexpected-response',guard((request,response)=>{
       const status=Number(response?.statusCode);
       if(status===451){
-        let host=null;try{host=new URL(this.url()).hostname;}catch{}
-        registerBinanceRegionRestriction({host,path:'SPOT_WEBSOCKET',reason:'HTTP_451'});
-        this.lastConnectionFailure='BINANCE_REGION_RESTRICTED:WS_HTTP_451';
+        // A WebSocket host restriction is local to this transport. It must not
+        // trip the process-wide REST circuit breaker: the dedicated REST data
+        // endpoint is independent and must be tested on its own.
+        this.lastConnectionFailure='BINANCE_WS_ENDPOINT_RESTRICTED:WS_HTTP_451';
         this.running=false;this.state='REGION_RESTRICTED';
         this.onState(this.state,this.lastConnectionFailure);
       }else{

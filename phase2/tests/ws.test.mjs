@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BinanceStreamClient} from '../market/binance-ws.mjs';
 import {resolvePublicSpotWsUrls} from '../config.mjs';
+import {getBinanceRegionRestriction,RestClient} from '../market/binance-rest.mjs';
 
 class Socket{
   static instances=[];
@@ -13,15 +14,34 @@ class Socket{
   pong(){}
 }
 
-test('default public Spot websocket configuration uses the approved data stream and official fallback',()=>{
-  const expected=[
-    'wss://data-stream.binance.vision/stream',
-    'wss://stream.binance.com:9443/stream'
-  ];
+test('default public Spot websocket configuration uses only the dedicated data stream',()=>{
+  const expected=['wss://data-stream.binance.vision/stream'];
   assert.deepEqual(resolvePublicSpotWsUrls({}),expected);
   assert.deepEqual(resolvePublicSpotWsUrls({
     BINANCE_WS_URLS:'wss://one.test/stream,wss://two.test/stream'
   }),expected,'arbitrary hosts must not be inserted into the market-data transport');
+  assert.deepEqual(resolvePublicSpotWsUrls({
+    BINANCE_WS_URLS:'wss://stream.binance.com:9443/stream'
+  }),[...expected,'wss://stream.binance.com:9443/stream'],
+  'the general Spot stream requires explicit operator opt-in');
+});
+
+test('TEST_FIXTURE: a kline WebSocket HTTP 451 does not trip the REST circuit breaker',async()=>{
+  Socket.instances.length=0;
+  const client=new BinanceStreamClient({
+    urls:['wss://stream.binance.com:9443/stream'],streams:['btcusdt@kline_15m'],
+    WebSocketImpl:Socket,heartbeatTimeoutMs:1000,maxConnectionMs:1000,onState:()=>{}
+  });
+  client.start();
+  Socket.instances[0].emit('unexpected-response',{},{statusCode:451,resume(){}});
+  assert.equal(client.health().state,'REGION_RESTRICTED');
+  assert.equal(getBinanceRegionRestriction(),null);
+  const rest=new RestClient({
+    baseUrls:['https://data-api.binance.vision'],minIntervalMs:0,maxRequestsPerMinute:20,
+    fetchImpl:async()=>({status:200,ok:true,headers:new Map(),json:async()=>({serverTime:456})})
+  });
+  assert.deepEqual((await rest.request('/api/v3/time')).data,{serverTime:456});
+  client.stop();
 });
 
 test('TEST_FIXTURE: websocket disconnect enters backoff and reconnects with another route',async()=>{
@@ -117,11 +137,11 @@ test('TEST_FIXTURE: ticker heartbeat timeout is explicit and backoff resets only
   client.stop();
 });
 
-test('TEST_FIXTURE: ticker WebSocket HTTP 451 stops reconnect and does not rotate to another host',async()=>{
+test('TEST_FIXTURE: ticker WebSocket HTTP 451 stays local and leaves public REST usable',async()=>{
   Socket.instances.length=0;
   const states=[];
   const client=new BinanceAllMarketTickerClient({
-    urls:['wss://data-stream.binance.vision/stream','wss://stream.binance.com:9443/stream'],
+    urls:['wss://stream.binance.com:9443/stream'],
     WebSocketImpl:Socket,heartbeatTimeoutMs:1000,maxConnectionMs:1000,
     initialBackoffMs:5,maxBackoffMs:20,jitterRatio:0,
     onState:(state,reason)=>states.push({state,reason})
@@ -136,9 +156,16 @@ test('TEST_FIXTURE: ticker WebSocket HTTP 451 stops reconnect and does not rotat
   assert.equal(client.running,false);
   assert.equal(client.health().state,'REGION_RESTRICTED');
   assert.equal(client.health().region_restricted,true);
-  assert.match(client.health().last_disconnect_reason,/BINANCE_REGION_RESTRICTED/);
-  assert.equal(Socket.instances.length,1,'451 must stop host rotation');
+  assert.match(client.health().last_disconnect_reason,/BINANCE_WS_ENDPOINT_RESTRICTED/);
+  assert.equal(Socket.instances.length,1,'451 must stop rotation of the restricted socket');
   assert.ok(states.some(x=>x.state==='REGION_RESTRICTED'));
+  assert.equal(getBinanceRegionRestriction(),null,'a WebSocket 451 must not block REST');
+  const rest=new RestClient({
+    baseUrls:['https://data-api.binance.vision'],minIntervalMs:0,maxRequestsPerMinute:20,
+    fetchImpl:async()=>({status:200,ok:true,headers:new Map(),json:async()=>({serverTime:123})})
+  });
+  const response=await rest.request('/api/v3/time');
+  assert.deepEqual(response.data,{serverTime:123},'the dedicated REST data source must remain independently usable');
   client.stop();
 });
 
