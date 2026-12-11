@@ -761,3 +761,18 @@ test('pre-fitted tied ordered ranker preserves effective parameter count separat
 });
 
 // [RUN-HURDLE-INNER-ONLY] Launch real inner-only Hurdle retraining with explicit focused 144-candidate ranker grid.
+
+test('fixed 4h replay expands MLP and temporal training budgets while keeping outer validation and holdout out of fitting',async()=>{
+  const trainer=await readFile(trainerUrl,'utf8');
+  assert.match(trainer,/maxNeuralTrainingSamples:8192/,
+    'the MLP should be allowed to consume up to 8,192 outer-training rows');
+  assert.match(trainer,/temporalOptions:\{\s*minTrainingSamples:240,\s*maxTrainingSamples:8192/,
+    'the shared TCN should be allowed to consume up to 8,192 outer-training rows');
+  assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:4096/);
+  assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:4096/);
+  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:4096/);
+  assert.match(trainer,/requested_max_training_samples:8192/,
+    'the report must state the same cap that the trainer actually requests');
+  assert.match(trainer,/training_partition:'FIXED_SHA_OUTER_TRAIN_ONLY'/);
+  assert.match(trainer,/validation_or_holdout_rows_seen_by_fit:0/);
+});
