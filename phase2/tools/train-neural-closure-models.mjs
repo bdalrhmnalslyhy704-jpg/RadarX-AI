@@ -549,11 +549,11 @@ async function main(){
   // matured first-touch cohort. The inner selection blocks remain chronological.
   const cognitiveProfile=buildFourHourCognitiveLearningProfile(split.train,{
     sourceCommitSha,
-    maxNeuralTrainingSamples:6000,
+    maxNeuralTrainingSamples:8192,
     neuralTrainingHistoryFraction:1,
     temporalOptions:{
       minTrainingSamples:240,
-      maxTrainingSamples:4096,
+      maxTrainingSamples:8192,
       minimumValidationSamples:80,
       minimumHoldoutSamples:80,
       liveHoldoutSamples:100,
@@ -565,13 +565,13 @@ async function main(){
       // monitors training loss only, while the disjoint selection block decides
       // whether any non-zero neural residual is allowed through.
       enableRegimeLocalTcnPyramid:true,
-      regimeLocalTcnPyramidMaxTrainingSamples:2048,
+      regimeLocalTcnPyramidMaxTrainingSamples:4096,
       regimeLocalTcnPyramidEpochs:Math.max(12,Math.min(24,args.epochs)),
       enableRegimeLocalTcnMultiscale:true,
-      regimeLocalTcnMultiscaleMaxTrainingSamples:2048,
+      regimeLocalTcnMultiscaleMaxTrainingSamples:4096,
       regimeLocalTcnMultiscaleEpochs:Math.max(12,Math.min(24,args.epochs)),
       enableRegimeLocalTcnAttention:true,
-      regimeLocalTcnAttentionMaxTrainingSamples:2048,
+      regimeLocalTcnAttentionMaxTrainingSamples:4096,
       regimeLocalTcnAttentionEpochs:Math.max(12,Math.min(24,args.epochs))
     }
   });
@@ -705,7 +705,7 @@ async function main(){
     inner_selection_required_brier_margin:temporalProfile?.inner_selection_required_brier_margin??null,
     outer_validation_required_brier_margin:temporalProfile?.outer_validation_required_brier_margin??null,
     temporal_pooling:temporalProfile?.temporal_pooling??null,
-    requested_max_training_samples:4096,
+    requested_max_training_samples:8192,
     status:temporalProfile?.status??null,
     probability_ready:temporalProfile?.probability_ready===true,
     supported_regimes:temporalProfile?.supported_regimes??[],
