@@ -44,12 +44,14 @@ import {
   predictTcnLstmHybridExecutionHeads,predictTcnLstmHybridExecutionScore
 } from '../core/temporal-lstm-hybrid.mjs';
 import {
-  HYBRID_FEATURE_NAMES,trainHybridTcnAttention,predictHybridTcnAttention
+  HYBRID_FEATURE_NAMES,trainHybridTcnAttention,predictHybridTcnAttention,
+  runFixedShaBenchmark
 } from '../core/hybrid-tcn-attention-benchmark.mjs';
 import {
   validateAndPrepareDense4hRows,splitDense4hChronologically,
   fitDenseStandardizer,fitDenseLogisticAnchor,
-  fitDenseGeneralizationProjection,predictDenseProjectionProbability
+  fitDenseGeneralizationProjection,predictDenseProjectionProbability,
+  runDense4hGeneralizationBenchmark
 } from '../core/dense-generalization-projection.mjs';
 import {
   createVersionedModelArtifact,verifyVersionedModelArtifact,
@@ -2082,14 +2084,28 @@ async function main(){
     return;
   }
 
-  // Hybrid TCN+Attention: train only on the shared train partition.
+  // Hybrid TCN+Attention: use purged walk-forward folds inside the outer
+  // training partition. Only the internal fold tests may qualify the model;
+  // the shared outer validation and final holdout are not read by this gate.
   let hybridFit=null;
+  let hybridInnerBenchmark=null;
   try{
+    hybridInnerBenchmark=runFixedShaBenchmark(split.train,{
+      sourceCommitSha,
+      folds:3,
+      minimumTrainTimes:80,
+      minimumTrainRows:200,
+      minimumValidationRows:80,
+      minimumTestRows:80,
+      embargoMs:NEURAL_CLOSURE_HORIZON_MS,
+      epochs:4,
+      roundTripCostBps:args.roundTripCostBps,
+      targetDefinition:NEURAL_CLOSURE_TARGET_DEFINITION
+    });
+    const hybridInnerQualified=hybridInnerBenchmark.status==='HYBRID_TCN_ATTENTION_ACCEPTED';
+    // Refit the deployable research artifact on all outer-training rows only.
+    // No outer-validation or final-holdout labels enter fitting or selection.
     hybridFit=trainHybridTcnAttention(split.train,{
-      // This model previously optimized a trading-return surrogate while being
-      // judged as a probability forecaster. Switch the primary experiment to
-      // proper-scoring BCE; initialize only from the training-fold class prior.
-      // The return/drawdown objective remains available for separate ranking work.
       epochs:16,learningRate:0.0015,l2:0.001,
       objectiveMode:'BINARY_CROSS_ENTROPY',
       targetDefinition:NEURAL_CLOSURE_TARGET_DEFINITION
@@ -2108,30 +2124,101 @@ async function main(){
     });
     if(!verified.valid)throw new Error('HYBRID_ARTIFACT_INVALID:'+verified.reason);
     modelArtifactsByModel.HYBRID_TCN_ATTENTION=hybridArtifact;
+    const innerThresholds=(hybridInnerBenchmark.fold_reports??[])
+      .map(fold=>Number(fold.neural_threshold)).filter(Number.isFinite).sort((a,b)=>a-b);
+    const frozenThreshold=innerThresholds.length
+      ?innerThresholds[Math.floor((innerThresholds.length-1)/2)]:null;
     trainingArtifacts.HYBRID_TCN_ATTENTION={
       artifact_sha256:hybridArtifact.artifact_sha256,
       architecture:hybridFit.architecture,
       training_samples:hybridFit.training_samples,
       epochs:hybridFit.epochs,
       outer_validation_scored:false,
-      inner_selection_protocol:'NOT_IMPLEMENTED',
+      inner_selection_protocol:'PURGED_WALK_FORWARD_OUTER_TRAIN_ONLY',
+      inner_benchmark_status:hybridInnerBenchmark.status,
+      inner_benchmark_gates:hybridInnerBenchmark.acceptance_gates??null,
+      inner_neural_summary:hybridInnerBenchmark.neural??null,
+      inner_classic_summary:hybridInnerBenchmark.classic_baseline??null,
+      inner_superiority:hybridInnerBenchmark.superiority??'NOT_EVALUATED',
+      frozen_inner_threshold:frozenThreshold,
+      inner_fold_count:hybridInnerBenchmark.walk_forward?.fold_count??0,
       memory_profile:hybridFit.memory_profile
     };
-    markOuterValidationSuppressed(unavailable,'HYBRID_TCN_ATTENTION',
-      'INNER_SELECTION_PROTOCOL_NOT_IMPLEMENTED_OUTER_VALIDATION_NOT_OPENED');
+    training.model_internal_diagnostics.HYBRID_TCN_ATTENTION={
+      status:hybridInnerBenchmark.status,
+      inner_selection_protocol:'PURGED_WALK_FORWARD_OUTER_TRAIN_ONLY',
+      inner_fold_count:hybridInnerBenchmark.walk_forward?.fold_count??0,
+      acceptance_gates:hybridInnerBenchmark.acceptance_gates??null,
+      inner_neural:hybridInnerBenchmark.neural??null,
+      inner_classic_baseline:hybridInnerBenchmark.classic_baseline??null,
+      outer_validation_rows_seen_by_inner_gate:0,
+      final_holdout_rows_or_scores_seen_by_inner_gate:0,
+      frozen_inner_threshold:frozenThreshold
+    };
+    if(hybridInnerQualified){
+      const scored=predictionAttempt(eventRows,
+        row=>predictHybridTcnAttention(row.temporal_sequence,hybridFit).probability,{
+          sourceCommitSha,artifactSha256:hybridArtifact.artifact_sha256,
+          modelName:'HYBRID_TCN_ATTENTION'
+        });
+      if(scored.valid){
+        predictionsByModel.HYBRID_TCN_ATTENTION=scored.rows;
+        qualificationByModel.HYBRID_TCN_ATTENTION={
+          passed:true,reason:'PURGED_WALK_FORWARD_INNER_SUPERIORITY_CONFIRMED',
+          diagnostic_only:false
+        };
+        trainingArtifacts.HYBRID_TCN_ATTENTION.outer_validation_scored=true;
+      }else{
+        qualificationByModel.HYBRID_TCN_ATTENTION={
+          passed:false,reason:scored.reason,diagnostic_only:true
+        };
+        markOuterValidationSuppressed(unavailable,'HYBRID_TCN_ATTENTION',
+          'INNER_QUALIFIED_BUT_OUTER_PREDICTION_INVALID',{reason:scored.reason});
+      }
+    }else{
+      qualificationByModel.HYBRID_TCN_ATTENTION={
+        passed:false,
+        reason:'INNER_WALK_FORWARD_DID_NOT_PASS_ALL_PROFITABILITY_AND_RISK_GATES',
+        diagnostic_only:true
+      };
+      markOuterValidationSuppressed(unavailable,'HYBRID_TCN_ATTENTION',
+        'INNER_WALK_FORWARD_DID_NOT_PASS_ALL_PROFITABILITY_AND_RISK_GATES',{
+          inner_status:hybridInnerBenchmark.status,
+          acceptance_gates:hybridInnerBenchmark.acceptance_gates??null
+        });
+    }
   }catch(error){
+    qualificationByModel.HYBRID_TCN_ATTENTION={
+      passed:false,reason:String(error?.message||error),diagnostic_only:true
+    };
     unavailable.HYBRID_TCN_ATTENTION={
-      reason:String(error?.message||error),training_rows:split.train.length
+      reason:String(error?.message||error),training_rows:split.train.length,
+      outer_validation_opened:false,holdout_rows_or_scores_used:false
     };
   }
 
-  // Dense MLP uses the same exact day partitions as the common fixed-SHA split.
+  // Dense MLP is qualified by a second purged 60/20/20 split made exclusively
+  // inside the common outer-training partition. Its inner validation and inner
+  // holdout must both beat Logistic with positive cluster-bootstrap lower CIs.
   const densePrepared=validateAndPrepareDense4hRows(rows);
   const denseSplit=splitDense4hChronologically(densePrepared.rows);
   if(!sameIds(split.train,denseSplit.train)||
     !sameIds(split.validation,denseSplit.validation)||
     !sameIds(split.holdout,denseSplit.holdout))
     throw new Error('DENSE_MLP_SHARED_PARTITION_IDENTITY_MISMATCH');
+  let denseInnerBenchmark=null;
+  let denseInnerFailure=null;
+  try{
+    const denseInnerPrepared=validateAndPrepareDense4hRows(split.train);
+    const denseInnerSplit=splitDense4hChronologically(denseInnerPrepared.rows);
+    denseInnerBenchmark=runDense4hGeneralizationBenchmark(
+      denseInnerPrepared,denseInnerSplit,{
+        sourceCommitSha,bootstrapIterations:200,epochs:args.denseEpochs,seed:1337
+      });
+  }catch(error){
+    denseInnerFailure=String(error?.message||error);
+  }
+  const denseInnerQualified=denseInnerBenchmark?.status==='DENSE4H_OOS_SUPERIORITY_VERIFIED';
   const denseScaler=fitDenseStandardizer(denseSplit.train);
   const denseAnchor=fitDenseLogisticAnchor(denseSplit.train,denseScaler);
   const denseFit=fitDenseGeneralizationProjection(denseSplit.train,denseAnchor,denseScaler,{
@@ -2161,20 +2248,62 @@ async function main(){
     best_epoch:denseFit.best_epoch,
     early_stopping:denseFit.early_stopping,
     outer_validation_scored:false,
-    inner_selection_protocol:'NOT_IMPLEMENTED',
+    inner_selection_protocol:'PURGED_60_20_20_WITHIN_OUTER_TRAIN_ONLY',
+    inner_benchmark_status:denseInnerBenchmark?.status??'INNER_BENCHMARK_UNAVAILABLE',
+    inner_selection:denseInnerBenchmark?.validation??null,
+    inner_holdout:denseInnerBenchmark?.holdout??null,
+    inner_acceptance:denseInnerBenchmark?.acceptance??null,
+    inner_failure:denseInnerFailure,
     validation_split_rows:denseSplit.validation.length,
     holdout_split_rows:denseSplit.holdout.length
   };
-  qualificationByModel.HYBRID_TCN_ATTENTION={
-    passed:false,reason:'INNER_SELECTION_PROTOCOL_NOT_IMPLEMENTED_OUTER_VALIDATION_NOT_OPENED',
-    diagnostic_only:true
+  training.model_internal_diagnostics.DENSE_MLP={
+    status:denseInnerBenchmark?.status??'INNER_BENCHMARK_UNAVAILABLE',
+    inner_selection_protocol:'PURGED_60_20_20_WITHIN_OUTER_TRAIN_ONLY',
+    inner_validation:denseInnerBenchmark?.validation??null,
+    inner_holdout:denseInnerBenchmark?.holdout??null,
+    inner_acceptance:denseInnerBenchmark?.acceptance??null,
+    inner_failure:denseInnerFailure,
+    outer_validation_rows_seen_by_inner_gate:0,
+    final_holdout_rows_or_scores_seen_by_inner_gate:0
   };
-  qualificationByModel.DENSE_MLP={
-    passed:false,reason:'INNER_SELECTION_PROTOCOL_NOT_IMPLEMENTED_OUTER_VALIDATION_NOT_OPENED',
-    diagnostic_only:true
-  };
-  markOuterValidationSuppressed(unavailable,'DENSE_MLP',
-    'INNER_SELECTION_PROTOCOL_NOT_IMPLEMENTED_OUTER_VALIDATION_NOT_OPENED');
+  if(denseInnerQualified){
+    const scored=predictionAttempt(eventRows,row=>{
+      const preparedRow=denseRowsById.get(String(row.id));
+      if(!preparedRow)throw new Error('DENSE_MLP_OUTER_ROW_ID_MISSING:'+row.id);
+      return predictDenseProjectionProbability(preparedRow.vector,denseFit);
+    },{
+      sourceCommitSha,artifactSha256:denseArtifact.artifact_sha256,
+      modelName:'DENSE_MLP'
+    });
+    if(scored.valid){
+      predictionsByModel.DENSE_MLP=scored.rows;
+      qualificationByModel.DENSE_MLP={
+        passed:true,reason:'NESTED_PURGED_DENSE4H_INNER_SUPERIORITY_CONFIRMED',
+        diagnostic_only:false
+      };
+      trainingArtifacts.DENSE_MLP.outer_validation_scored=true;
+    }else{
+      qualificationByModel.DENSE_MLP={
+        passed:false,reason:scored.reason,diagnostic_only:true
+      };
+      markOuterValidationSuppressed(unavailable,'DENSE_MLP',
+        'INNER_QUALIFIED_BUT_OUTER_PREDICTION_INVALID',{reason:scored.reason});
+    }
+  }else{
+    qualificationByModel.DENSE_MLP={
+      passed:false,
+      reason:'INNER_PURGED_DENSE4H_VALIDATION_OR_HOLDOUT_GATE_FAILED',
+      diagnostic_only:true
+    };
+    markOuterValidationSuppressed(unavailable,'DENSE_MLP',
+      'INNER_PURGED_DENSE4H_VALIDATION_OR_HOLDOUT_GATE_FAILED',{
+        inner_status:denseInnerBenchmark?.status??'UNAVAILABLE',
+        inner_failure:denseInnerFailure,
+        validation_passed:denseInnerBenchmark?.validation?.passed===true,
+        inner_holdout_passed:denseInnerBenchmark?.holdout?.passed===true
+      });
+  }
   // Bind every serialized model to the exact data, target, feature, cost and
   // chronological split contract before hashing the final benchmark artifact.
   const modelArtifactResearchLineage={};
