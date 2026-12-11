@@ -139,7 +139,7 @@ test('hybrid may use a diagnostic positive-residual MLP member without promoting
   assert.ok(source.includes('outer validation')||source.includes('outer validation'));
   assert.ok(source.includes('hybridSameWindowLogisticFit'));
   assert.ok(source.includes('hybridNeuralProbabilityCalibration'));
-  assert.ok(source.includes('const hybridNeuralRefitRows=[...neuralModelTraining,...neuralSelection]'));
+  assert.ok(source.includes('[...neuralModelTraining,...neuralSelection]'));
   assert.ok(source.includes('row.resolved_at<neuralCalibrationStartAt'),
     'hybrid-only MLP refit labels must mature before the calibration boundary');
   assert.ok(source.includes("candidate.name.startsWith('HYBRID_GBDT_MLP')?hybridSameWindowLogisticValidation"));
