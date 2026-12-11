@@ -797,6 +797,28 @@ test('daily neural benchmark CLI forwards and records an explicit MLP iteration 
   assert.ok(source.includes('neuralTrainingHistoryFraction,neuralIterations,'));
 });
 
+test('explicit tabular-only CLI mode skips the TCN sidecar without weakening temporal-mode audits',async()=>{
+  const source=await readFile(new URL('../tools/daily-early-riser-neural-benchmark.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes("const skipTemporal=regimeLocalMlpOnly||String(args['skip-temporal']||'false')==='true'"));
+  assert.ok(source.includes("status:'SKIPPED_EXPLICITLY',reason:'TEMPORAL_MODE_DISABLED'"));
+  assert.ok(source.includes("if(!skipTemporal){"));
+  assert.ok(source.includes("CENSUS_TEMPORAL_SIDECAR_METADATA_MISSING"));
+  assert.ok(source.includes("TABULAR_ONLY_TEMPORAL_JOIN_NOT_ALLOWED"));
+  assert.ok(source.includes('TEMPORAL_SKIP_CANNOT_BE_COMBINED_WITH_TCN_ONLY_MODE'));
+});
+
+test('unified daily benchmark streams the large sample census instead of materializing it as one string',async()=>{
+  const source=await readFile(new URL('../../.github/workflows/neural-hybrid-oos-benchmark.yml',import.meta.url),'utf8');
+  assert.ok(source.includes("import {createReadStream} from 'node:fs'"));
+  assert.ok(source.includes("import readline from 'node:readline'"));
+  assert.ok(source.includes('async function sha256File(path)'));
+  assert.ok(source.includes("readline.createInterface({"));
+  assert.ok(source.includes('SAMPLE_ROW_COUNT_MISMATCH'));
+  assert.ok(source.includes('SAMPLE_SHA256_MISMATCH'));
+  assert.ok(source.includes('TIMESTAMPED_TCN_SIDECAR_METADATA_INVALID'));
+  assert.ok(!source.includes("bytes.toString('utf8').split"));
+});
+
 test('72h safe-opportunity target definition is carried into the cognitive comparison contract',()=>{
   const at=1_800_000_000_000;
   const horizonMs=72*60*60*1000;
