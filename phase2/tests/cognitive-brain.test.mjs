@@ -111,7 +111,27 @@ test('hybrid may reuse an inner-selected diagnostic GBDT without promoting it as
   assert.ok(source.includes('bestBoostedTreeDiagnosticCandidate.configuration'));
   assert.ok(source.includes('const hybridBoostedComponentReady=Boolean(hybridBoostedTreeFit&&hybridBoostedRefitBaselineFit)'));
   assert.ok(source.includes('boosted_component_standalone_qualified:boostedComponentPrequalification.qualified'));
-  assert.ok(source.includes("candidate.name.startsWith('HYBRID_GBDT_MLP')?hybridBoostedSameWindowLogisticValidation"));
+  assert.ok(source.includes("candidate.name.startsWith('HYBRID_GBDT_MLP')?hybridSameWindowLogisticValidation"));
+  assert.ok(source.includes("validationWinner.name.startsWith('HYBRID_GBDT_MLP')"));
+});
+
+
+test('hybrid may use a diagnostic positive-residual MLP member without promoting standalone MLP',async()=>{
+  const source=await (await import('node:fs/promises')).readFile(
+    new URL('../core/cognitive-brain.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes('const bestHybridNeuralDiagnosticCandidate=[...neuralMemberSelection]'));
+  assert.ok(source.includes('const hybridNeuralDiagnosticFit=hybridNeuralRefitMember'));
+  assert.ok(source.includes('const hybridNeuralComponentReady=Boolean(hybridNeuralDiagnosticFit&&'));
+  assert.ok(source.includes('neural_fit:hybridNeuralDiagnosticFit'));
+  assert.ok(source.includes('neural_component_standalone_qualified:neuralComponentPrequalification.qualified'));
+  assert.ok(source.includes("'DIAGNOSTIC_ONLY_NOT_STANDALONE_QUALIFIED'"));
+  assert.ok(source.includes('outer validation')||source.includes('outer validation'));
+  assert.ok(source.includes('hybridSameWindowLogisticFit'));
+  assert.ok(source.includes('hybridNeuralProbabilityCalibration'));
+  assert.ok(source.includes('const hybridNeuralRefitRows=[...neuralModelTraining,...neuralSelection]'));
+  assert.ok(source.includes('row.resolved_at<neuralCalibrationStartAt'),
+    'hybrid-only MLP refit labels must mature before the calibration boundary');
+  assert.ok(source.includes("candidate.name.startsWith('HYBRID_GBDT_MLP')?hybridSameWindowLogisticValidation"));
   assert.ok(source.includes("validationWinner.name.startsWith('HYBRID_GBDT_MLP')"));
 });
 
