@@ -40,7 +40,8 @@ test('DHDTech build identity resolves a full Git-backed GIT_REV without acceptin
   assert.equal(resolveDhdtechBuildCommit({env:{GIT_REV:'e597478',SOURCE_COMMIT:expected}}),expected);
   assert.equal(resolveDhdtechBuildCommit({embeddedCommit:expected,env:{GIT_REV:'a'.repeat(40)}}),'a'.repeat(40),
     'the live builder revision must override a stale image-embedded identity');
-  assert.equal(resolveDhdtechBuildCommit({embeddedCommit:'a'.repeat(40),env:{DHDTECH_BUILD_COMMIT:expected}}),expected,
-    'the explicit runtime deployment SHA must override stale image metadata');
+  assert.equal(resolveDhdtechBuildCommit({embeddedCommit:'a'.repeat(40),env:{
+    DHDTECH_BUILD_COMMIT:expected,GIT_REV:'a'.repeat(40),GIT_COMMIT:'a'.repeat(40)
+  }}),expected,'the explicit runtime deployment SHA must override stale builder and image metadata');
   assert.equal(resolveDhdtechBuildCommit({env:{GIT_REV:'not-a-commit'}}),null);
 });

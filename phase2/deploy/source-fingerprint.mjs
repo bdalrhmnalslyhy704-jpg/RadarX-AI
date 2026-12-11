@@ -21,10 +21,11 @@ export function resolveDhdtechBuildCommit({embeddedCommit=null,env=process.env}=
   // when its build metadata is not injected, while the operator pins the exact
   // deployed Git revision through DHDTECH_BUILD_COMMIT.
   const candidates=[
+    env.DHDTECH_BUILD_COMMIT,
     env.RENDER_GIT_COMMIT,env.GIT_COMMIT,env.GIT_REV,env.CI_COMMIT_SHA,
     env.GITHUB_SHA,env.SOURCE_COMMIT,env.SOURCE_VERSION,
-    env.RADARX_BUILD_COMMIT,env.DHDTECH_BUILD_COMMIT,env.DHDTECH_GIT_COMMIT_SHA,
-    env.COMMIT_SHA,env.RAILWAY_GIT_COMMIT_SHA,env.VERCEL_GIT_COMMIT_SHA,
+    env.RADARX_BUILD_COMMIT,env.DHDTECH_GIT_COMMIT_SHA,env.COMMIT_SHA,
+    env.RAILWAY_GIT_COMMIT_SHA,env.VERCEL_GIT_COMMIT_SHA,
     embeddedCommit
   ];
   for(const candidate of candidates){
