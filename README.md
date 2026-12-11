@@ -44,3 +44,4 @@ npm test
 Deploy this Build 224 branch to **DHDTech Cloud only**. Do not use Railway or Vercel as deployment targets for this build. A Git commit is not proof of a successful DHDTech deployment, a published Android APK, or a real-device notification receipt.
 
 DHDTech source branch for the live container is `build224-dhdtech-clean-checkout-20261210`. Verify `/api/deployment-info` against the exact commit and source fingerprint before treating a deployment as accepted.
+Set the runtime variable `DHDTECH_BUILD_COMMIT` to the exact current branch HEAD; the live value overrides stale embedded image metadata, while the source fingerprint independently verifies the deployed files.
