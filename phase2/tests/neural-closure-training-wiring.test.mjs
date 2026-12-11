@@ -737,6 +737,8 @@ test('neural candidates cannot open outer validation before passing their purged
     'TCN+Attention must use purged walk-forward folds inside outer training only');
   assert.match(trainer,/hybridInnerBenchmark\.status==='HYBRID_TCN_ATTENTION_ACCEPTED'/,
     'the hybrid may open outer validation only after its own internal profitability/risk gates pass');
+  assert.match(trainer,/hybridInnerBenchmark\.walk_forward\?\.folds/,
+    'the frozen threshold must be derived from actual purged inner validation folds');
   assert.match(trainer,/outer_validation_rows_seen_by_inner_gate:0/);
   assert.match(trainer,/final_holdout_rows_or_scores_seen_by_inner_gate:0/);
   assert.match(trainer,/if\(hybridInnerQualified\)[\s\S]*?predictionsByModel\.HYBRID_TCN_ATTENTION=scored\.rows/);
