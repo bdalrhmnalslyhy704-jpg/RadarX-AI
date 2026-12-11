@@ -20,6 +20,7 @@ on:
       - research/build224-multiscale-independent-return-ranker-20261121
       - research/build224-prospective-full-universe-20261201
       - research/build224-neural-sample-budget-8192-20261211
+      - research/build224-neural-inner-gates-20261211
     paths:
       - 'phase2/core/temporal-lstm-hybrid.mjs'
       - 'phase2/core/hurdle-return-head.mjs'
