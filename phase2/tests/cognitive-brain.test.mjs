@@ -111,6 +111,17 @@ test('hybrid may reuse an inner-selected diagnostic GBDT without promoting it as
   assert.ok(source.includes('bestBoostedTreeDiagnosticCandidate.configuration'));
   assert.ok(source.includes('const hybridBoostedComponentReady=Boolean(hybridBoostedTreeFit&&hybridBoostedRefitBaselineFit)'));
   assert.ok(source.includes('boosted_component_standalone_qualified:boostedComponentPrequalification.qualified'));
+  assert.ok(source.includes('const bestHybridNeuralDiagnosticCandidate=[...neuralMemberSelection]'));
+  assert.ok(source.includes('const hybridNeuralDiagnosticFit=hybridNeuralRefitMember'));
+  assert.ok(source.includes('const hybridNeuralComponentReady=Boolean(hybridNeuralDiagnosticFit&&'));
+  assert.ok(source.includes('neural_fit:hybridNeuralDiagnosticFit'));
+  assert.ok(source.includes('neural_component_standalone_qualified:neuralComponentPrequalification.qualified'));
+  assert.ok(source.includes("'DIAGNOSTIC_ONLY_NOT_STANDALONE_QUALIFIED'"));
+  assert.ok(source.includes('hybridSameWindowLogisticFit'));
+  assert.ok(source.includes('hybridNeuralProbabilityCalibration'));
+  assert.ok(source.includes('const hybridNeuralRefitRows='));
+  assert.ok(source.includes('row.resolved_at<neuralCalibrationStartAt'),
+    'hybrid-only MLP refit labels must mature before the calibration boundary');
   assert.ok(source.includes("candidate.name.startsWith('HYBRID_GBDT_MLP')?hybridSameWindowLogisticValidation"));
   assert.ok(source.includes("validationWinner.name.startsWith('HYBRID_GBDT_MLP')"));
 });
@@ -445,7 +456,8 @@ test('the model generalizes from market evidence to unseen pair identifiers acro
       'VALIDATION_SELECTED_HOLDOUT_FAILED','OUT_OF_SAMPLE_VALIDATED']
       .includes(profile.boosted_tree_model.status));
     assert.ok(['WAITING_FOR_BOTH_CHALLENGERS','GBDT_DIAGNOSTIC_COMPONENT_UNAVAILABLE',
-      'MLP_COMPONENT_NOT_STANDALONE_QUALIFIED','WAITING_FOR_HYBRID_WEIGHT_FIT_SUPPORT',
+      'MLP_COMPONENT_NOT_STANDALONE_QUALIFIED','MLP_HYBRID_DIAGNOSTIC_REFIT_UNAVAILABLE',
+      'WAITING_FOR_HYBRID_WEIGHT_FIT_SUPPORT',
       'WAITING_FOR_HYBRID_WEIGHT_SELECTION_SUPPORT','HYBRID_WEIGHT_NOT_IDENTIFIABLE',
       'HYBRID_WEIGHT_COLLAPSED_TO_SINGLE_COMPONENT','HYBRID_BLEND_SELECTION_NOT_BEAT_LOGISTIC',
       'TRAINED_NOT_SELECTED','VALIDATION_SELECTED_HOLDOUT_FAILED','OUT_OF_SAMPLE_VALIDATED']
