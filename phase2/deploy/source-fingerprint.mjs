@@ -16,12 +16,16 @@ const FULL_GIT_SHA=/^[a-f0-9]{40}$/i;
  * exact commit identity.
  */
 export function resolveDhdtechBuildCommit({embeddedCommit=null,env=process.env}={}){
+  // Prefer the revision supplied to this running deployment over the
+  // image's embedded fallback. DHDTech may reuse an older image-identity file
+  // when its build metadata is not injected, while the operator pins the exact
+  // deployed Git revision through DHDTECH_BUILD_COMMIT.
   const candidates=[
-    embeddedCommit,
-    env.RENDER_GIT_COMMIT,env.RADARX_BUILD_COMMIT,env.DHDTECH_BUILD_COMMIT,
-    env.DHDTECH_GIT_COMMIT_SHA,env.SOURCE_COMMIT,env.GIT_COMMIT,env.GIT_REV,
-    env.COMMIT_SHA,env.CI_COMMIT_SHA,env.SOURCE_VERSION,
-    env.RAILWAY_GIT_COMMIT_SHA,env.GITHUB_SHA,env.VERCEL_GIT_COMMIT_SHA
+    env.RENDER_GIT_COMMIT,env.GIT_COMMIT,env.GIT_REV,env.CI_COMMIT_SHA,
+    env.GITHUB_SHA,env.SOURCE_COMMIT,env.SOURCE_VERSION,
+    env.RADARX_BUILD_COMMIT,env.DHDTECH_BUILD_COMMIT,env.DHDTECH_GIT_COMMIT_SHA,
+    env.COMMIT_SHA,env.RAILWAY_GIT_COMMIT_SHA,env.VERCEL_GIT_COMMIT_SHA,
+    embeddedCommit
   ];
   for(const candidate of candidates){
     const value=String(candidate??'').trim();
