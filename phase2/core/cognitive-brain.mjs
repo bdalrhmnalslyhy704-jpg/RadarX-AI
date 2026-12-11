@@ -2429,6 +2429,15 @@ export function buildCognitiveLearningProfile(samples = [], {
         reason:'HYBRID_GBDT_DIAGNOSTIC_REFIT_UNAVAILABLE'};
   if(hybridBoostedTreeFit)hybridBoostedTreeFit.probability_calibrator=
     hybridBoostedTreeProbabilityCalibration;
+  const hybridBoostedSameWindowLogisticCalibration=boostedTreeRefitBaselineFit
+    ?boostedSameWindowLogisticCalibration
+    :hybridBoostedRefitBaselineFit
+      ?fitAndSelectProbabilityCalibrator(neuralCalibrationFit,neuralCalibrationCheck,
+        hybridBoostedRefitBaselineFit)
+      :{method:'DISJOINT_BRIER_PLATT_MODEL_CALIBRATION_V2',fitted:false,accepted:false,
+        reason:'HYBRID_LOGISTIC_REFERENCE_UNAVAILABLE'};
+  if(hybridBoostedRefitBaselineFit)
+    hybridBoostedRefitBaselineFit.probability_calibrator=hybridBoostedSameWindowLogisticCalibration;
   const hybridBoostedSameWindowLogisticValidation=hybridBoostedRefitBaselineFit
     ?evaluateHoldout(upEventValidation,hybridBoostedRefitBaselineFit,comparisonMargin)
     :{evaluated:false,sample_count:upEventValidation.length,model_brier_score:null};
@@ -2939,11 +2948,7 @@ export function buildCognitiveLearningProfile(samples = [], {
       probability_calibration:{
         neural:neuralFit?.probability_calibrator??null,
         boosted_tree:hybridBoostedTreeProbabilityCalibration,
-        boosted_tree_logistic:hybridBoostedRefitBaselineFit
-          ?fitAndSelectProbabilityCalibrator(neuralCalibrationFit,neuralCalibrationCheck,
-            hybridBoostedRefitBaselineFit)
-          :{method:'DISJOINT_BRIER_PLATT_MODEL_CALIBRATION_V2',fitted:false,accepted:false,
-            reason:'HYBRID_LOGISTIC_REFERENCE_UNAVAILABLE'}
+        boosted_tree_logistic:hybridBoostedSameWindowLogisticCalibration
       },
       validation:hybridValidation,
       validation_logistic_brier_score:hybridBoostedSameWindowLogisticValidation.model_brier_score??null,
