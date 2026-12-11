@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - research/build224-prospective-full-universe-20261201
+      - research/build224-prospective-500-usdt-20261211
     paths:
       - '.github/workflows/neural-closure-prospective-cohort.yml'
 
@@ -25,7 +26,7 @@ jobs:
   capture:
     name: Capture a retrospective out-of-time, locked, unscored cohort
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     env:
       NODE_OPTIONS: --max-old-space-size=3072
       # Retrospective backfill starts after the last resolved legacy event; it is not live-forward data.
