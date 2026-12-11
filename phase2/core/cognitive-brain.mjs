@@ -3069,7 +3069,7 @@ export function buildCognitiveLearningProfile(samples = [], {
         name:candidate.name,boosted_weight:candidate.fit.boosted_weight,
         validation_sample_count:candidate.validation?.sample_count??0,
         model_brier_score:candidate.validation?.model_brier_score??null,
-        same_window_logistic_brier_score:boostedSameWindowLogisticValidation.model_brier_score??null,
+        same_window_logistic_brier_score:hybridSameWindowLogisticValidation.model_brier_score??null,
         base_rate_brier_score:candidate.validation?.base_rate_brier_score??null,
         auc_roc:candidate.validation?.ranking_metrics?.auc_roc??null,
         top_10pct_precision_pct:candidate.validation?.ranking_metrics?.top_10_pct?.precision_pct??null,
