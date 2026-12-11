@@ -712,7 +712,7 @@ test('WebSocket HTTP 451 is terminal and never retries another Binance hostname'
   assert.equal(health.reconnect_attempts,0);
   assert.equal(FakeSocket.instances.length,1,'a geographic restriction must not rotate hosts');
   assert.ok(states.some(item=>item.state==='REGION_RESTRICTED'&&
-    String(item.reason||'').includes('BINANCE_REGION_RESTRICTED')));
+    String(item.reason||'').includes('BINANCE_WS_ENDPOINT_RESTRICTED')));
   client.stop();
 });
 
