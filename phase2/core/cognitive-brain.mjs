@@ -2617,13 +2617,13 @@ export function buildCognitiveLearningProfile(samples = [], {
   const hybridOptimalBoostedWeight=isMeaningfulHybridBlendWeight(hybridRawOptimalBoostedWeight,0.05)
     ?hybridRawOptimalBoostedWeight:null;
   const hybridSelectionCandidates=hybridBoostedComponentReady&&hybridNeuralComponentReady&&
-    hybridWeightFitSupported&&hybridOptimalBoostedWeight!==null
+    Boolean(hybridSameWindowLogisticFit)&&hybridWeightFitSupported&&hybridOptimalBoostedWeight!==null
     ?[{
       name:'HYBRID_GBDT_MLP_BRIER_OPTIMAL',
       fit:{
         kind:'BLENDED_GBDT_MLP_V1',boosted_fit:hybridBoostedTreeFit,
         neural_fit:hybridNeuralDiagnosticFit,boosted_weight:hybridOptimalBoostedWeight,
-        base_rate:hybridBoostedTreeFit.base_rate,
+        base_rate:hybridSameWindowLogisticFit.base_rate,
         architecture:'GBDT_BRIER_OPTIMAL_CONVEX_WEIGHT_V4',
         training_strategy:'CHRONOLOGICAL_WEIGHT_FIT_THEN_DISJOINT_SELECTION_V1',
         blend_weight_fit_samples:hybridWeightFitRows.length,
@@ -2634,7 +2634,7 @@ export function buildCognitiveLearningProfile(samples = [], {
       selection:evaluateHoldout(hybridWeightSelectionRows,{
         kind:'BLENDED_GBDT_MLP_V1',boosted_fit:hybridBoostedTreeFit,
         neural_fit:hybridNeuralDiagnosticFit,boosted_weight:hybridOptimalBoostedWeight,
-        base_rate:hybridBoostedTreeFit.base_rate
+        base_rate:hybridSameWindowLogisticFit.base_rate
       },comparisonMargin)
     }]:[];
   const qualifiedHybridCandidates=hybridSelectionSupported&&hybridSelectionLogistic.evaluated===true
@@ -2653,7 +2653,7 @@ export function buildCognitiveLearningProfile(samples = [], {
   const hybridValidation=hybridCandidates[0]?.validation||
     {evaluated:false,sample_count:upEventValidation.length,model_brier_score:null,
       reason:!hybridBoostedTreeFit?'HYBRID_GBDT_DIAGNOSTIC_REFIT_UNAVAILABLE':
-        !hybridNeuralComponentReady?'HYBRID_NEURAL_MEMBER_NOT_SELECTED_ON_INNER_SELECTION':
+        !hybridNeuralComponentReady?'HYBRID_NEURAL_DIAGNOSTIC_REFIT_UNAVAILABLE':
         !hybridWeightFitSupported?'HYBRID_WEIGHT_FIT_SUPPORT_BELOW_MINIMUM':
         hybridWeightCollapsedToSingleComponent?'HYBRID_WEIGHT_COLLAPSED_TO_SINGLE_COMPONENT':
         hybridRawOptimalBoostedWeight===null?'HYBRID_OPTIMAL_WEIGHT_UNIDENTIFIABLE':
