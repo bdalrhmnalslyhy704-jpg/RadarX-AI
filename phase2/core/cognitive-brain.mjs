@@ -2402,9 +2402,39 @@ export function buildCognitiveLearningProfile(samples = [], {
     validation_beats_base_rate:candidate.configuration.name===bestBoostedTreeCandidate?.configuration.name&&
       boostedTreeValidation.beat_base_rate===true
   }));
-  // Derive one convex Brier-optimal probability weight on an earlier
-  // chronological slice, then freeze and evaluate it on a later disjoint slice.
-  // Components are already fitted and calibrated; neither slice updates them.
+  // A GBDT may be useful as one member of a two-model blend even when it does
+  // not qualify as a standalone challenger. Keep standalone promotion strict,
+  // but allow a separately labelled hybrid-only refit of the best *trained*
+  // diagnostic tree. Its blend weight and final selection are still learned
+  // only on later, disjoint inner slices; outer validation remains gated by
+  // the hybrid's own Brier result.
+  const hybridBoostedRefitRows=boostedTreeFit?boostedTreeRefitRows:
+    bestBoostedTreeDiagnosticCandidate
+      ?[...boostedTrainingRows,...boostedSelectionRows]
+        .filter(row=>row.resolved_at<neuralCalibrationStartAt)
+        .sort((a,b)=>a.at-b.at||a.symbol.localeCompare(b.symbol))
+      :[];
+  const hybridBoostedRefitBaselineFit=boostedTreeRefitBaselineFit||
+    (hybridBoostedRefitRows.length>=neuralMinimum
+      ?fitLogisticModel(hybridBoostedRefitRows,{l2,iterations,learningRate}):null);
+  const hybridBoostedTreeFit=boostedTreeFit||
+    (bestBoostedTreeDiagnosticCandidate&&hybridBoostedRefitBaselineFit
+      ?fitResidualBoostedTrees(hybridBoostedRefitRows,hybridBoostedRefitBaselineFit,
+        bestBoostedTreeDiagnosticCandidate.configuration):null);
+  const hybridBoostedTreeProbabilityCalibration=boostedTreeFit
+    ?boostedTreeProbabilityCalibration
+    :hybridBoostedTreeFit
+      ?fitAndSelectProbabilityCalibrator(neuralCalibrationFit,neuralCalibrationCheck,hybridBoostedTreeFit)
+      :{method:'DISJOINT_BRIER_PLATT_MODEL_CALIBRATION_V2',fitted:false,accepted:false,
+        reason:'HYBRID_GBDT_DIAGNOSTIC_REFIT_UNAVAILABLE'};
+  if(hybridBoostedTreeFit)hybridBoostedTreeFit.probability_calibrator=
+    hybridBoostedTreeProbabilityCalibration;
+  const hybridBoostedSameWindowLogisticValidation=hybridBoostedRefitBaselineFit
+    ?evaluateHoldout(upEventValidation,hybridBoostedRefitBaselineFit,comparisonMargin)
+    :{evaluated:false,sample_count:upEventValidation.length,model_brier_score:null};
+  const hybridBoostedSameWindowLogisticHoldout=hybridBoostedRefitBaselineFit
+    ?evaluateHoldout(upEventHoldout,hybridBoostedRefitBaselineFit,comparisonMargin)
+    :{evaluated:false,sample_count:upEventHoldout.length,model_brier_score:null};
   const hybridTimes=[...new Set(neuralHybridSelection.map(row=>row.at))].sort((a,b)=>a-b);
   const hybridWeightFitCutIndex=hybridTimes.length>=4
     ?Math.max(1,Math.min(hybridTimes.length-2,Math.floor(hybridTimes.length*0.60))):-1;
@@ -2430,8 +2460,8 @@ export function buildCognitiveLearningProfile(samples = [], {
     hybridWeightFitTargets.positive>=3&&hybridWeightFitTargets.negative>=8;
   const hybridSelectionSupported=hybridSelectionTargets.samples>=neuralSelectionMinimum&&
     hybridSelectionTargets.positive>=3&&hybridSelectionTargets.negative>=8;
-  const hybridSelectionLogistic=boostedTreeRefitBaselineFit
-    ?evaluateHoldout(hybridWeightSelectionRows,boostedTreeRefitBaselineFit,comparisonMargin)
+  const hybridSelectionLogistic=hybridBoostedRefitBaselineFit
+    ?evaluateHoldout(hybridWeightSelectionRows,hybridBoostedRefitBaselineFit,comparisonMargin)
     :{evaluated:false,sample_count:hybridWeightSelectionRows.length,model_brier_score:null,
       reason:'HYBRID_LOGISTIC_REFERENCE_UNAVAILABLE'};
   const neuralBestSelectionMetrics=neuralBestMemberCandidate?.metrics||{};
@@ -2480,11 +2510,10 @@ export function buildCognitiveLearningProfile(samples = [], {
   };
   const hybridNeuralComponentReady=neuralComponentPrequalification.qualified&&
     hasSelectedNeuralResidual(neuralFit);
-  const hybridBoostedComponentReady=boostedComponentPrequalification.qualified&&
-    Boolean(boostedTreeFit);
+  const hybridBoostedComponentReady=Boolean(hybridBoostedTreeFit&&hybridBoostedRefitBaselineFit);
   const hybridWeightFitPredictions=hybridBoostedComponentReady&&hybridNeuralComponentReady&&
     hybridWeightFitSupported?{
-      boosted:hybridWeightFitRows.map(row=>predictFromFit(row.features,boostedTreeFit)),
+      boosted:hybridWeightFitRows.map(row=>predictFromFit(row.features,hybridBoostedTreeFit)),
       neural:hybridWeightFitRows.map(row=>predictFromFit(row.features,neuralFit)),
       targets:hybridWeightFitRows.map(row=>row.target)
     }:null;
@@ -2503,9 +2532,9 @@ export function buildCognitiveLearningProfile(samples = [], {
     ?[{
       name:'HYBRID_GBDT_MLP_BRIER_OPTIMAL',
       fit:{
-        kind:'BLENDED_GBDT_MLP_V1',boosted_fit:boostedTreeFit,
+        kind:'BLENDED_GBDT_MLP_V1',boosted_fit:hybridBoostedTreeFit,
         neural_fit:neuralFit,boosted_weight:hybridOptimalBoostedWeight,
-        base_rate:boostedTreeFit.base_rate,
+        base_rate:hybridBoostedTreeFit.base_rate,
         architecture:'GBDT_BRIER_OPTIMAL_CONVEX_WEIGHT_V4',
         training_strategy:'CHRONOLOGICAL_WEIGHT_FIT_THEN_DISJOINT_SELECTION_V1',
         blend_weight_fit_samples:hybridWeightFitRows.length,
@@ -2514,9 +2543,9 @@ export function buildCognitiveLearningProfile(samples = [], {
         blend_weight_selection_start_at:hybridWeightSelectionStartAt
       },
       selection:evaluateHoldout(hybridWeightSelectionRows,{
-        kind:'BLENDED_GBDT_MLP_V1',boosted_fit:boostedTreeFit,
+        kind:'BLENDED_GBDT_MLP_V1',boosted_fit:hybridBoostedTreeFit,
         neural_fit:neuralFit,boosted_weight:hybridOptimalBoostedWeight,
-        base_rate:boostedTreeFit.base_rate
+        base_rate:hybridBoostedTreeFit.base_rate
       },comparisonMargin)
     }]:[];
   const qualifiedHybridCandidates=hybridSelectionSupported&&hybridSelectionLogistic.evaluated===true
@@ -2534,7 +2563,7 @@ export function buildCognitiveLearningProfile(samples = [], {
   const hybridFit=bestHybridCandidate?.fit||null;
   const hybridValidation=hybridCandidates[0]?.validation||
     {evaluated:false,sample_count:upEventValidation.length,model_brier_score:null,
-      reason:!boostedTreeFit?'HYBRID_GBDT_FIT_UNAVAILABLE':
+      reason:!hybridBoostedTreeFit?'HYBRID_GBDT_DIAGNOSTIC_REFIT_UNAVAILABLE':
         !hybridNeuralComponentReady?'HYBRID_NEURAL_MEMBER_NOT_SELECTED_ON_INNER_SELECTION':
         !hybridWeightFitSupported?'HYBRID_WEIGHT_FIT_SUPPORT_BELOW_MINIMUM':
         hybridWeightCollapsedToSingleComponent?'HYBRID_WEIGHT_COLLAPSED_TO_SINGLE_COMPONENT':
@@ -2548,7 +2577,8 @@ export function buildCognitiveLearningProfile(samples = [], {
   ].filter(candidate=>candidate.fit&&candidate.validation?.evaluated===true);
   const validationReferencesFor=candidate=>[
     candidate.name==='NEURAL_GLOBAL'?neuralSameWindowLogisticValidation:
-      boostedSameWindowLogisticValidation,
+      candidate.name.startsWith('HYBRID_GBDT_MLP')?hybridBoostedSameWindowLogisticValidation:
+        boostedSameWindowLogisticValidation,
     neuralGlobalLogisticValidation,
     ...(neuralRecentLogisticFit?[neuralRecentLogisticValidation]:[])
   ].filter(metric=>metric?.evaluated===true&&Number.isFinite(metric.model_brier_score));
@@ -2575,7 +2605,9 @@ export function buildCognitiveLearningProfile(samples = [], {
     challengerHoldout=validationWinner.name==='NEURAL_GLOBAL'
       ?neuralHoldout:evaluateHoldout(upEventHoldout,validationWinner.fit,comparisonMargin);
     const challengerSameWindowLogisticHoldout=validationWinner.name==='NEURAL_GLOBAL'
-      ?neuralSameWindowLogisticHoldout:boostedSameWindowLogisticHoldout;
+      ?neuralSameWindowLogisticHoldout:
+        validationWinner.name.startsWith('HYBRID_GBDT_MLP')
+          ?hybridBoostedSameWindowLogisticHoldout:boostedSameWindowLogisticHoldout;
     const holdoutReferences=[
       challengerSameWindowLogisticHoldout,neuralGlobalLogisticHoldout,
       ...(neuralRecentLogisticFit?[neuralRecentLogisticHoldout]:[])
@@ -2854,7 +2886,7 @@ export function buildCognitiveLearningProfile(samples = [], {
       holdout_comparison:validationWinner?.name==='GBDT_RESIDUAL'?challengerHoldoutComparison:null
     },
     hybrid_model: {
-      status:!hybridBoostedComponentReady?'GBDT_COMPONENT_NOT_STANDALONE_QUALIFIED':
+      status:!hybridBoostedComponentReady?'GBDT_DIAGNOSTIC_COMPONENT_UNAVAILABLE':
         !neuralFit?'WAITING_FOR_BOTH_CHALLENGERS':
         !hybridNeuralComponentReady?'MLP_COMPONENT_NOT_STANDALONE_QUALIFIED':
         !hybridWeightFitSupported?'WAITING_FOR_HYBRID_WEIGHT_FIT_SUPPORT':
@@ -2867,6 +2899,12 @@ export function buildCognitiveLearningProfile(samples = [], {
         'TRAINED_NOT_SELECTED',
       model_kind:'BLENDED_GBDT_MLP_V1',
       component_prequalification:hybridComponentPrequalification,
+      boosted_component_standalone_qualified:boostedComponentPrequalification.qualified,
+      boosted_component_standalone_status:boostedTreeFit?'STANDALONE_REFIT_AVAILABLE':
+        bestBoostedTreeDiagnosticCandidate?'DIAGNOSTIC_ONLY_NOT_STANDALONE_QUALIFIED':
+          'NO_GAINFUL_DIAGNOSTIC_TREE_FIT',
+      boosted_component_hybrid_source:boostedTreeFit?'STANDALONE_QUALIFIED_REFIT':
+        hybridBoostedTreeFit?'INNER_SELECTED_DIAGNOSTIC_REFIT':'UNAVAILABLE',
       architecture:hybridCandidates.find(candidate=>candidate.name===activeChallenger)?.fit?.architecture||
         bestHybridCandidate?.fit?.architecture||'GBDT_V5_PROBABILITY_BLEND_V2',
       trained:hybridSelectionCandidates.length>0,
@@ -2900,11 +2938,15 @@ export function buildCognitiveLearningProfile(samples = [], {
       selection_required_brier_margin:comparisonMargin,
       probability_calibration:{
         neural:neuralFit?.probability_calibrator??null,
-        boosted_tree:boostedTreeProbabilityCalibration,
-        boosted_tree_logistic:boostedSameWindowLogisticCalibration
+        boosted_tree:hybridBoostedTreeProbabilityCalibration,
+        boosted_tree_logistic:hybridBoostedRefitBaselineFit
+          ?fitAndSelectProbabilityCalibrator(neuralCalibrationFit,neuralCalibrationCheck,
+            hybridBoostedRefitBaselineFit)
+          :{method:'DISJOINT_BRIER_PLATT_MODEL_CALIBRATION_V2',fitted:false,accepted:false,
+            reason:'HYBRID_LOGISTIC_REFERENCE_UNAVAILABLE'}
       },
       validation:hybridValidation,
-      validation_logistic_brier_score:boostedSameWindowLogisticValidation.model_brier_score??null,
+      validation_logistic_brier_score:hybridBoostedSameWindowLogisticValidation.model_brier_score??null,
       candidate_selection_metrics:hybridSelectionCandidates.map(candidate=>({
         name:candidate.name,boosted_weight:candidate.fit.boosted_weight,
         weight_fit_sample_count:candidate.fit.blend_weight_fit_samples??0,
