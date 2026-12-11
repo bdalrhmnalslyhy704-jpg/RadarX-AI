@@ -188,6 +188,7 @@ async function main(){
     requiredBaselineImprovement:0.00025,maxPairsPerTimestamp:256
   };
   const regimeLocalMlpOnly=String(args['regime-local-mlp-only']||'false')==='true';
+  const skipTemporal=regimeLocalMlpOnly||String(args['skip-temporal']||'false')==='true';
   const attentionPositionBiasL2Multiplier=Math.max(1,Math.min(64,
     Number(args['attention-position-bias-l2-multiplier']||1)));
   const neuralTrainingHistoryFraction=Number(args['neural-training-history-fraction']??
@@ -210,6 +211,8 @@ async function main(){
   if(attentionOnly&&!tcnOnly)throw new Error('V11_ATTENTION_ONLY_REQUIRES_TCN_ONLY_MODE');
   if(regimeLocalMlpOnly&&(tcnOnly||attentionOnly))
     throw new Error('REGIME_LOCAL_MLP_ONLY_CANNOT_RUN_WITH_TCN_ONLY_FLAGS');
+  if(skipTemporal&&(tcnOnly||attentionOnly))
+    throw new Error('TEMPORAL_SKIP_CANNOT_BE_COMBINED_WITH_TCN_ONLY_MODE');
   const labelMode=String(args['label-mode']||'first_passage');
   const requiredLiquidityLane=String(args['liquidity-lane']||'').trim();
   if(requiredLiquidityLane&&!['STANDARD_750K_PLUS','MICRO_WATCH_ONLY_UNDER_750K'].includes(requiredLiquidityLane))
@@ -237,10 +240,10 @@ async function main(){
     research_mode:tcnOnly
       ?attentionOnly?'V11_ATTENTION_ONLY_ISOLATED_COMPUTE':'TCN_ONLY_ISOLATED_COMPUTE'
       :regimeLocalMlpOnly?'REGIME_LOCAL_MLP_ONLY_ISOLATED_COMPUTE'
-      :String(args['skip-temporal']||'false')==='true'
+      :skipTemporal
         ?'FULL_TABULAR_NEURAL_BENCHMARK_WITH_TCN_ISOLATED'
         :'FULL_DAILY_NEURAL_BENCHMARK',
-    temporal_training_isolated:regimeLocalMlpOnly||String(args['skip-temporal']||'false')==='true',
+    temporal_training_isolated:skipTemporal,
     regime_local_mlp_only:regimeLocalMlpOnly,
     temporal_attention_only:attentionOnly,
     neural_training_history_fraction:neuralTrainingHistoryFraction,
@@ -321,31 +324,46 @@ async function main(){
       rows:Number(expectedSamples.rows),sha256:report.input_sha256,
       verified_against_census_report:true
     };
-    const expectedTemporal=censusReport?.temporal_sample_file;
-    if(!expectedTemporal||!Number.isInteger(Number(expectedTemporal.rows))||Number(expectedTemporal.rows)<1||
-      Number(expectedTemporal.invalid_declared_sequences)!==0||
-      Number(expectedTemporal.declared_sequence_count)!==Number(expectedTemporal.rows)+Number(expectedTemporal.invalid_declared_sequences)||
-      expectedTemporal.sequence_steps!==24||expectedTemporal.sequence_channels!==29||
-      expectedTemporal.timestamps_verified!==true||expectedTemporal.interval_ms!==15*60*1000||
-      typeof expectedTemporal.sha256!=='string'||!/^[a-f0-9]{64}$/i.test(expectedTemporal.sha256))
-      throw new Error('CENSUS_TEMPORAL_SIDECAR_METADATA_MISSING');
-    const temporalSidecar=await loadTemporalSequences(temporalInput,
-      expectedTemporal.sha256,Number(expectedTemporal.rows));
-    report.temporal_sidecar_audit={
-      rows:temporalSidecar.rows,bytes:temporalSidecar.bytes,sha256:temporalSidecar.sha256,
-      coverage_pct:Number((temporalSidecar.rows/Number(expectedSamples.rows)*100).toFixed(3)),
-      sequence_steps:24,sequence_channels:29,verified_against_census_report:true
-    };
+    let temporalSidecar={rows:0,bytes:0,sha256:null,by_id:new Map()};
+    if(skipTemporal){
+      // Tabular-only ablations must not depend on a TCN sidecar they explicitly
+      // opted out of. No temporal rows are attached or silently substituted.
+      report.temporal_sidecar_audit={
+        status:'SKIPPED_EXPLICITLY',reason:'TEMPORAL_MODE_DISABLED',
+        rows:0,bytes:0,sha256:null,coverage_pct:0,
+        verified_against_census_report:false
+      };
+    }else{
+      const expectedTemporal=censusReport?.temporal_sample_file;
+      if(!expectedTemporal||!Number.isInteger(Number(expectedTemporal.rows))||Number(expectedTemporal.rows)<1||
+        Number(expectedTemporal.invalid_declared_sequences)!==0||
+        Number(expectedTemporal.declared_sequence_count)!==Number(expectedTemporal.rows)+Number(expectedTemporal.invalid_declared_sequences)||
+        expectedTemporal.sequence_steps!==24||expectedTemporal.sequence_channels!==29||
+        expectedTemporal.timestamps_verified!==true||expectedTemporal.interval_ms!==15*60*1000||
+        typeof expectedTemporal.sha256!=='string'||!/^[a-f0-9]{64}$/i.test(expectedTemporal.sha256))
+        throw new Error('CENSUS_TEMPORAL_SIDECAR_METADATA_MISSING');
+      temporalSidecar=await loadTemporalSequences(temporalInput,
+        expectedTemporal.sha256,Number(expectedTemporal.rows));
+      report.temporal_sidecar_audit={
+        rows:temporalSidecar.rows,bytes:temporalSidecar.bytes,sha256:temporalSidecar.sha256,
+        coverage_pct:Number((temporalSidecar.rows/Number(expectedSamples.rows)*100).toFixed(3)),
+        sequence_steps:24,sequence_channels:29,verified_against_census_report:true
+      };
+    }
     for(const target of targetsToRun){
       const loaded=await loadTargetSamples(input,target,temporalSidecar.by_id,{labelMode,horizonHours});
       if(loaded.lines_read!==Number(expectedSamples.rows)||loaded.samples.length!==Number(expectedSamples.rows)||
         loaded.malformed_lines!==0||loaded.missing_target_rows!==0)
         throw new Error('MAIN_SAMPLE_FILE_ROW_COUNT_PARSE_OR_TARGET_MISMATCH:'+target);
-      if(loaded.temporal_identity_mismatch!==0||loaded.temporal_flagged_missing!==0||
-        loaded.temporal_unexpected!==0||loaded.temporal_attached!==temporalSidecar.rows||
-        loaded.temporal_flagged_available!==Number(expectedTemporal.declared_sequence_count))
-        throw new Error('TEMPORAL_SEQUENCE_SAMPLE_IDENTITY_OR_COVERAGE_MISMATCH:'+target);
-      const skipTemporal=regimeLocalMlpOnly||String(args['skip-temporal']||'false')==='true';
+      if(!skipTemporal){
+        const expectedTemporal=censusReport.temporal_sample_file;
+        if(loaded.temporal_identity_mismatch!==0||loaded.temporal_flagged_missing!==0||
+          loaded.temporal_unexpected!==0||loaded.temporal_attached!==temporalSidecar.rows||
+          loaded.temporal_flagged_available!==Number(expectedTemporal.declared_sequence_count))
+          throw new Error('TEMPORAL_SEQUENCE_SAMPLE_IDENTITY_OR_COVERAGE_MISMATCH:'+target);
+      }else if(loaded.temporal_attached!==0){
+        throw new Error('TABULAR_ONLY_TEMPORAL_JOIN_NOT_ALLOWED:'+target);
+      }
       const result=regimeLocalMlpOnly
         ?benchmarkDailyEarlyRiserRegimeLocalMlp(loaded.samples,target,{
           labelMode,horizonHours,requiredLiquidityLane,
