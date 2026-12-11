@@ -2124,7 +2124,7 @@ async function main(){
     });
     if(!verified.valid)throw new Error('HYBRID_ARTIFACT_INVALID:'+verified.reason);
     modelArtifactsByModel.HYBRID_TCN_ATTENTION=hybridArtifact;
-    const innerThresholds=(hybridInnerBenchmark.fold_reports??[])
+    const innerThresholds=(hybridInnerBenchmark.walk_forward?.folds??[])
       .map(fold=>Number(fold.neural_threshold)).filter(Number.isFinite).sort((a,b)=>a-b);
     const frozenThreshold=innerThresholds.length
       ?innerThresholds[Math.floor((innerThresholds.length-1)/2)]:null;
