@@ -19,6 +19,7 @@ on:
       - research/build224-execution-head-no-exposure-ablation-20261121
       - research/build224-multiscale-independent-return-ranker-20261121
       - research/build224-prospective-full-universe-20261201
+      - research/build224-neural-sample-budget-8192-20261211
     paths:
       - 'phase2/core/temporal-lstm-hybrid.mjs'
       - 'phase2/core/hurdle-return-head.mjs'
@@ -26,6 +27,7 @@ on:
       - 'phase2/core/temporal-logistic-baseline.mjs'
       - 'phase2/core/neural-closure-contracts.mjs'
       - '.github/workflows/neural-closure-fixed-cohort-replay.yml'
+      - 'phase2/tests/neural-closure-training-wiring.test.mjs'
 
 permissions:
   actions: read
@@ -56,6 +58,9 @@ jobs:
 
       - name: Install locked dependencies
         run: npm ci
+
+      - name: Verify expanded neural sample-budget contracts
+        run: node --test --test-timeout=180000 phase2/tests/neural-closure-training-wiring.test.mjs
 
       - name: Download the previously validated fixed cohort
         uses: actions/download-artifact@v4
