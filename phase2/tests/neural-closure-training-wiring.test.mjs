@@ -733,11 +733,20 @@ test('neural candidates cannot open outer validation before passing their purged
   assert.match(trainer,/const eventRows=args\.hurdleInnerOnly\?\[\]:\[\.\.\.split\.validation\]/,
     'inner-only Hurdle training must not materialize outer scoring rows');
   assert.match(trainer,/INNER_SELECTION_NOT_QUALIFIED_OUTER_VALIDATION_NOT_OPENED/);
-  assert.match(trainer,/INNER_SELECTION_PROTOCOL_NOT_IMPLEMENTED_OUTER_VALIDATION_NOT_OPENED/);
-  assert.doesNotMatch(trainer,/predictionsByModel\.HYBRID_TCN_ATTENTION\s*=/);
-  assert.doesNotMatch(trainer,/predictionsByModel\.DENSE_MLP\s*=/);
-  assert.match(trainer,/qualificationByModel\.HYBRID_TCN_ATTENTION=\{\s*passed:false/);
-  assert.match(trainer,/qualificationByModel\.DENSE_MLP=\{\s*passed:false/);
+  assert.match(trainer,/runFixedShaBenchmark\(split\.train,/,
+    'TCN+Attention must use purged walk-forward folds inside outer training only');
+  assert.match(trainer,/hybridInnerBenchmark\.status==='HYBRID_TCN_ATTENTION_ACCEPTED'/,
+    'the hybrid may open outer validation only after its own internal profitability/risk gates pass');
+  assert.match(trainer,/outer_validation_rows_seen_by_inner_gate:0/);
+  assert.match(trainer,/final_holdout_rows_or_scores_seen_by_inner_gate:0/);
+  assert.match(trainer,/if\(hybridInnerQualified\)[\s\S]*?predictionsByModel\.HYBRID_TCN_ATTENTION=scored\.rows/);
+  assert.match(trainer,/validateAndPrepareDense4hRows\(split\.train\)/,
+    'Dense MLP inner preparation must receive only the shared outer-training rows');
+  assert.match(trainer,/runDense4hGeneralizationBenchmark\([\s\S]*?denseInnerPrepared,denseInnerSplit/);
+  assert.match(trainer,/denseInnerBenchmark\?\.status==='DENSE4H_OOS_SUPERIORITY_VERIFIED'/);
+  assert.match(trainer,/if\(denseInnerQualified\)[\s\S]*?predictionsByModel\.DENSE_MLP=scored\.rows/);
+  assert.match(trainer,/outer_validation_rows_seen_by_inner_gate:0/);
+  assert.match(trainer,/final_holdout_rows_or_scores_seen_by_inner_gate:0/);
 });
 
 
