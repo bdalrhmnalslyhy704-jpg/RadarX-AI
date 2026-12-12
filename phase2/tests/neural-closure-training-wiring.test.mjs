@@ -111,7 +111,7 @@ test('fixed-SHA trainer opts into the separate regime-local TCN V11 attention ch
     'the trainer must use the dedicated V11 attention predictor');
   assert.match(trainer,/enableRegimeLocalTcnAttention:true/,
     'the four-hour fixed-SHA workflow must actually train attention specialists');
-  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:4096/,
+  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:8192/,
     'the V11 training budget must use the expanded, still-bounded 4,096-row research cap');
   assert.match(trainer,/TEMPORAL_ATTENTION_MODEL_ARCHITECTURE/,
     'the saved model identity must use the V11 attention architecture');
@@ -339,9 +339,9 @@ test('fixed-SHA summary exposes disjoint threshold-selection and outer-validatio
     'the report must retain the complete validation evidence object');
   assert.match(trainer,/probability_stage_diagnostics:\s*model\.validation\?\.probability_stage_diagnostics\?\?null/,
     'the console and model-comparison summary must expose the full staged calibration diagnostics');
-  assert.match(trainer,/maxTrainingSamples:8192/,
+  assert.match(trainer,/maxTrainingSamples:16384/,
     'the TCN-LSTM research ablation must use the existing supported 6144-row training budget');
-  assert.match(trainer,/max_training_samples:8192/,
+  assert.match(trainer,/max_training_samples:16384/,
     'the reported TCN-LSTM training budget must match the actual trainer configuration');
   assert.match(temporal,/RADARX_TCN_LSTM_EXECUTION_HEAD_POOLED_SCORE_GATED_BY_MATCHED_FULL_SEQUENCE_LOGISTIC_CV_OOF_CLASSIFIER_AND_INDEPENDENT_RANK_SCORE_V8/,
     'the active execution head must include the purged temporal-CV Logistic score plus neural classifier and ranking scores');
@@ -775,14 +775,14 @@ test('pre-fitted tied ordered ranker preserves effective parameter count separat
 
 test('fixed 4h replay expands MLP and temporal training budgets while keeping outer validation and holdout out of fitting',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
-  assert.match(trainer,/maxNeuralTrainingSamples:8192/,
+  assert.match(trainer,/maxNeuralTrainingSamples:16384/,
     'the MLP should be allowed to consume up to 8,192 outer-training rows');
-  assert.match(trainer,/temporalOptions:\{\s*minTrainingSamples:240,\s*maxTrainingSamples:8192/,
+  assert.match(trainer,/temporalOptions:\{\s*minTrainingSamples:240,\s*maxTrainingSamples:16384/,
     'the shared TCN should be allowed to consume up to 8,192 outer-training rows');
-  assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:4096/);
-  assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:4096/);
-  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:4096/);
-  assert.match(trainer,/requested_max_training_samples:8192/,
+  assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:8192/);
+  assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:8192/);
+  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:8192/);
+  assert.match(trainer,/requested_max_training_samples:16384/,
     'the report must state the same cap that the trainer actually requests');
   assert.match(trainer,/training_partition:'FIXED_SHA_OUTER_TRAIN_ONLY'/);
   assert.match(trainer,/validation_or_holdout_rows_seen_by_fit:0/);

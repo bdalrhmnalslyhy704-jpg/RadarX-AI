@@ -7,6 +7,7 @@ on:
       - research/neural-closure-streaming-writer-20261114
       - research/build224-point-in-time-liquidity-20261117
       - research/build224-neural-universe-expansion-20261119
+      - research/build224-neural-expanded-retrain-20261212
     paths:
       - '.github/workflows/neural-closure-data-collection.yml'
       - 'phase2/core/neural-closure-data-builder.mjs'
@@ -101,6 +102,22 @@ jobs:
             --minimumWinRatePct 55 \
             --maximumDrawdownPct 8 \
             --roundTripCostBps 30
+      - name: Compress and verify the cleaned research dataset
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          DATASET=artifacts/neural-closure/dataset.json
+          if [ -s "$DATASET" ]; then
+            gzip -9 -c "$DATASET" > artifacts/neural-closure/dataset.json.gz
+            gzip -t artifacts/neural-closure/dataset.json.gz
+            echo "CLEAN_DATASET_COMPRESSION"
+            stat -c 'uncompressed_bytes=%s' "$DATASET"
+            stat -c 'compressed_bytes=%s' artifacts/neural-closure/dataset.json.gz
+            sha256sum "$DATASET" artifacts/neural-closure/dataset.json.gz
+          else
+            echo "::warning::No cleaned dataset file was produced; training report will preserve the collection failure."
+          fi
       - name: Upload dataset, raw candles, trained models and fixed-SHA report
         if: always()
         uses: actions/upload-artifact@v4
