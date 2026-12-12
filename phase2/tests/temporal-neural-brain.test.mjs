@@ -9,6 +9,9 @@ import {
 } from '../core/neural-closure-contracts.mjs';
 import {
   TEMPORAL_TARGET_DEFINITION,
+  TEMPORAL_REGIME_LOCAL_MAX_TRAINING_SAMPLES,
+  TEMPORAL_REGIME_LOCAL_MAX_TRAINING_SAMPLES_HARD_LIMIT,
+  TEMPORAL_REGIME_LOCAL_TRAINING_STRATEGY,
   TEMPORAL_FEATURE_SEQUENCE_INTERVAL_MS,
   buildFourHourTemporalNeuralProfile,
   TEMPORAL_MODEL_ARCHITECTURE,
@@ -73,6 +76,13 @@ const regimeOfTestSequence=sequence=>
 const FOUR_HOURS=4*60*60*1000;
 const EIGHT_HOURS=8*60*60*1000;
 const BASE_TIME=1_710_000_000_000;
+
+test('regime-local TCN sample budgets expose the full 16,384-row training capacity',()=>{
+  assert.equal(TEMPORAL_REGIME_LOCAL_MAX_TRAINING_SAMPLES,16384);
+  assert.equal(TEMPORAL_REGIME_LOCAL_MAX_TRAINING_SAMPLES_HARD_LIMIT,16384);
+  assert.equal(TEMPORAL_REGIME_LOCAL_TRAINING_STRATEGY,
+    'INDEPENDENT_BTC_REGIME_TCN_RECENT_16384_TRAIN_ONLY_V1');
+});
 
 test('ordered four-segment pooling preserves temporal order instead of collapsing all 24 steps',()=>{
   const early=Array.from({length:TEMPORAL_SEQUENCE_STEPS},
@@ -1057,7 +1067,7 @@ test('independent regime-local TCNs train, select and calibrate only on their ow
   });
   const local=profile.regime_local_tcn_challenger;
   assert.equal(local.model_kind,'INDEPENDENT_REGIME_LOCAL_TCN_V1');
-  assert.equal(local.training_strategy,'INDEPENDENT_BTC_REGIME_TCN_RECENT_4096_TRAIN_ONLY_V1');
+  assert.equal(local.training_strategy,'INDEPENDENT_BTC_REGIME_TCN_RECENT_16384_TRAIN_ONLY_V1');
   assert.equal(local.model_scope,'INDEPENDENT_BTC_REGIME_TCN_WITH_REGIME_LOCAL_LOGISTIC_ANCHOR');
   assert.deepEqual(local.supported_regimes,['BTC_RISK_ON','BTC_RISK_OFF'],JSON.stringify(local.regime_specialists,null,2));
   assert.equal(local.probability_ready,false,

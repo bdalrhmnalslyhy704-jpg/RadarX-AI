@@ -567,13 +567,13 @@ async function main(){
       // monitors training loss only, while the disjoint selection block decides
       // whether any non-zero neural residual is allowed through.
       enableRegimeLocalTcnPyramid:true,
-      regimeLocalTcnPyramidMaxTrainingSamples:8192,
+      regimeLocalTcnPyramidMaxTrainingSamples:16384,
       regimeLocalTcnPyramidEpochs:Math.max(12,Math.min(24,args.epochs)),
       enableRegimeLocalTcnMultiscale:true,
-      regimeLocalTcnMultiscaleMaxTrainingSamples:8192,
+      regimeLocalTcnMultiscaleMaxTrainingSamples:16384,
       regimeLocalTcnMultiscaleEpochs:Math.max(12,Math.min(24,args.epochs)),
       enableRegimeLocalTcnAttention:true,
-      regimeLocalTcnAttentionMaxTrainingSamples:8192,
+      regimeLocalTcnAttentionMaxTrainingSamples:16384,
       regimeLocalTcnAttentionEpochs:Math.max(12,Math.min(24,args.epochs))
     }
   });
