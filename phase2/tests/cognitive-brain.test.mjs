@@ -636,8 +636,8 @@ test('daily-context V3 MLP tensor contract also overfits one deterministic 32-ro
     };
   });
   const report=auditNeuralOneBatchOverfit(rows,{iterations:48,seed:29});
-  console.log('[COGNITIVE_MLP_35_FEATURE_32_ROW_OVERFIT]',JSON.stringify(report));
-  assert.equal(report.feature_count,35);
+  console.log('[COGNITIVE_MLP_43_FEATURE_32_ROW_OVERFIT]',JSON.stringify(report));
+  assert.equal(report.feature_count,COGNITIVE_DAILY_FEATURE_NAMES.length);
   assert.equal(report.feature_schema,COGNITIVE_DAILY_FEATURE_SCHEMA);
   assert.equal(report.finite_predictions,true);
   assert.equal(report.all_gradients_finite,true);
