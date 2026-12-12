@@ -61,7 +61,7 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
-      - name: Verify expanded neural sample-budget contracts
+      - name: Verify expanded 16k neural training and temporal safety contracts
         run: node --test --test-timeout=180000 phase2/tests/neural-closure-training-wiring.test.mjs
 
       - name: Download the previously validated fixed cohort

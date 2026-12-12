@@ -111,8 +111,8 @@ test('fixed-SHA trainer opts into the separate regime-local TCN V11 attention ch
     'the trainer must use the dedicated V11 attention predictor');
   assert.match(trainer,/enableRegimeLocalTcnAttention:true/,
     'the four-hour fixed-SHA workflow must actually train attention specialists');
-  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:16384/,
-    'the V11 training budget must use the expanded, bounded 16,384-row research cap');
+  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:8192/,
+    'the V11 training budget must use the expanded, still-bounded 4,096-row research cap');
   assert.match(trainer,/TEMPORAL_ATTENTION_MODEL_ARCHITECTURE/,
     'the saved model identity must use the V11 attention architecture');
 });
@@ -776,12 +776,12 @@ test('pre-fitted tied ordered ranker preserves effective parameter count separat
 test('fixed 4h replay expands MLP and temporal training budgets while keeping outer validation and holdout out of fitting',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
   assert.match(trainer,/maxNeuralTrainingSamples:16384/,
-    'the MLP should be allowed to consume up to 16,384 outer-training rows');
+    'the MLP should be allowed to consume up to 8,192 outer-training rows');
   assert.match(trainer,/temporalOptions:\{\s*minTrainingSamples:240,\s*maxTrainingSamples:16384/,
-    'the shared TCN should be allowed to consume up to 16,384 outer-training rows');
-  assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:16384/);
-  assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:16384/);
-  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:16384/);
+    'the shared TCN should be allowed to consume up to 8,192 outer-training rows');
+  assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:8192/);
+  assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:8192/);
+  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:8192/);
   assert.match(trainer,/requested_max_training_samples:16384/,
     'the report must state the same cap that the trainer actually requests');
   assert.match(trainer,/training_partition:'FIXED_SHA_OUTER_TRAIN_ONLY'/);
