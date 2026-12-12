@@ -96,7 +96,7 @@ jobs:
           node --expose-gc phase2/tools/train-neural-closure-models.mjs \
             --input artifacts/neural-closure/dataset.json \
             --output artifacts/neural-closure/fixed-sha-neural-benchmark.json \
-            --epochs 8 \
+            --epochs 10 \
             --denseEpochs 36 \
             --minimumHoldoutTrades 100 \
             --minimumWinRatePct 55 \
