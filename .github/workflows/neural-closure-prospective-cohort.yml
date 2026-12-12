@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - research/build224-prospective-full-universe-20261201
+      - research/build224-prospective-full-universe-20261212
     paths:
       - '.github/workflows/neural-closure-prospective-cohort.yml'
 
