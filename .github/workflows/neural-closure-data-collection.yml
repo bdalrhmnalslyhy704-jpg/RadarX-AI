@@ -8,6 +8,7 @@ on:
       - research/build224-point-in-time-liquidity-20261117
       - research/build224-neural-universe-expansion-20261119
       - research/build224-neural-expanded-retrain-20261212
+      - research/build224-compression-accumulation-v3-20261212
       - research/build224-specialists-16k-20261212
     paths:
       - '.github/workflows/neural-closure-data-collection.yml'
@@ -24,6 +25,7 @@ on:
       - 'phase2/core/binance-server-retry-policy.mjs'
       - 'phase2/tests/neural-closure-contracts.test.mjs'
       - 'phase2/tests/neural-closure-data-builder.test.mjs'
+      - 'phase2/tests/cognitive-brain.test.mjs'
       - 'phase2/tests/temporal-neural-brain.test.mjs'
       - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
   pull_request:
@@ -83,6 +85,7 @@ jobs:
           node --check phase2/tools/build-neural-closure-dataset.mjs
           node --check phase2/tools/train-neural-closure-models.mjs
           node --test phase2/tests/neural-closure-data-builder.test.mjs
+          node --test --test-timeout=180000 phase2/tests/cognitive-brain.test.mjs
           node --test --test-timeout=180000 phase2/tests/temporal-neural-brain.test.mjs
           node --test --test-timeout=180000 phase2/tests/temporal-lstm-hybrid.test.mjs
       - name: Build a 180-day first-touch cohort from the official public Spot API
