@@ -151,13 +151,6 @@ test('cognitive features separate early-flow divergence from momentum and missin
   assert.ok(vector[index.pre_breakout_distance]<0);
   assert.ok(vector[index.micro_buy_flow_4bar]>0);
   assert.ok(vector[index.micro_buy_flow_persistence]>0);
-  assert.ok(vector[index.atr_compression]>0);
-  assert.ok(vector[index.range_compression]>0);
-  assert.ok(vector[index.buyer_flow_4bar]>0);
-  assert.ok(vector[index.buyer_flow_persistence]>0);
-  assert.ok(vector[index.volume_accumulation]>0);
-  assert.ok(vector[index.pre_breakout_distance]<0);
-  assert.ok(vector[index.micro_buy_flow_4bar]>0);
   const withoutMicro=buildCognitiveFeatureVector({
     volume_ratio:4,trade_ratio:1,taker_buy_ratio:0.55,compression_ratio:0.6,
     relative_strength_vs_btc_pct:2,recent_15m_return_pct:0.5,micro_5m_available:false
