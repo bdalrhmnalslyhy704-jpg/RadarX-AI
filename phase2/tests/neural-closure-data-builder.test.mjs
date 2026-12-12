@@ -803,7 +803,7 @@ test('historical liquidity rejects a below-floor 24h window and fails closed on 
   assert.equal(incomplete.reason,'HISTORICAL_24H_15M_WINDOW_INCOMPLETE');
 });
 
-test('one shared event row has 18 audited MLP features, 24x29 closed sequence and a 1m first-touch label',()=>{
+test('one shared event row has 26 audited V3 MLP features, 24x29 closed sequence and a 1m first-touch label',()=>{
   const firstFifteenOpen=Date.UTC(2026,0,1,0,0,0);
   const fifteen=Array.from({length:96},(_,index)=>
     makeCandle(firstFifteenOpen+index*FIFTEEN,FIFTEEN,{
@@ -825,8 +825,8 @@ test('one shared event row has 18 audited MLP features, 24x29 closed sequence an
   assert.equal(sequence.ready,true);
   assert.equal(sequence.temporal_sequence.length,24);
   assert.ok(sequence.temporal_sequence.every(step=>step.length===29));
-  assert.equal(sequence.feature_vector.length,18);
-  assert.equal(sequence.feature_names.length,18);
+  assert.equal(sequence.feature_vector.length,26);
+  assert.equal(sequence.feature_names.length,26);
   assert.equal(sequence.temporal_feature_names.length,29);
   assert.equal(sequence.micro_availability_mask,1);
   assert.equal(sequence.order_book_available,false);
@@ -859,7 +859,7 @@ test('one shared event row has 18 audited MLP features, 24x29 closed sequence an
   assert.equal(built.row.first_touch.exit_price_source,'BARRIER');
   assert.equal(built.row.features.micro_5m_available,true);
   assert.equal(built.row.temporal_sequence.length,24);
-  assert.equal(built.row.feature_names.length,18);
+  assert.equal(built.row.feature_names.length,26);
   assert.equal(built.row.temporal_feature_names.length,29);
   assert.match(built.row.feature_snapshot_sha,/^[a-f0-9]{64}$/);
   assert.equal(built.row.market,'BINANCE_SPOT_USDT');

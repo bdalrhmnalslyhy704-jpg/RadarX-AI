@@ -67,7 +67,7 @@ const COGNITIVE_GBDT_VALIDATION_GRID=Object.freeze([
   Object.freeze({name:'DEPTH3_48R_LR030_L2_24_S085',maxTrees:48,maxDepth:3,
     learningRate:0.03,l2:24,minimumLeafFraction:0.06,residualScale:0.85})
 ]);
-export const COGNITIVE_FEATURE_SCHEMA='CROSS_ASSET_EARLY_FLOW_FEATURES_V2';
+export const COGNITIVE_FEATURE_SCHEMA='CROSS_ASSET_EARLY_FLOW_FEATURES_V3';
 export const COGNITIVE_FEATURE_NAMES = Object.freeze([
   'volume_expansion',
   'trade_expansion',
@@ -86,7 +86,15 @@ export const COGNITIVE_FEATURE_NAMES = Object.freeze([
   'compression_x_buyer',
   'micro_buy_flow_acceleration',
   'average_trade_size_expansion',
-  'micro_availability_mask'
+  'micro_availability_mask',
+  'atr_compression',
+  'range_compression',
+  'buyer_flow_4bar',
+  'buyer_flow_persistence',
+  'volume_accumulation',
+  'pre_breakout_distance',
+  'micro_buy_flow_4bar',
+  'micro_buy_flow_persistence'
 ]);
 export const COGNITIVE_DAILY_FEATURE_SCHEMA='CROSS_ASSET_DAILY_CONTEXT_FEATURES_V3';
 export const COGNITIVE_DAILY_FEATURE_NAMES=Object.freeze([
@@ -254,12 +262,38 @@ function normalizedFeatures(features = {}, featureSchema=COGNITIVE_FEATURE_SCHEM
     ?clamp((microRaw-buyerRaw)/0.1,-2,2):0;
   const averageTradeSizeExpansion=volRaw!==null&&tradeRaw!==null&&tradeRaw>0
     ?clamp(Math.log(clamp(volRaw/tradeRaw,0.05,20))/Math.log(2),-2,2):0;
+  const atrCompressionRaw=finite(f.atr_compression_ratio);
+  const rangeCompressionRaw=finite(f.range_compression_ratio);
+  const buyerFlow4barRaw=finite(f.buyer_flow_4bar_ratio);
+  const buyerPersistenceRaw=finite(f.buyer_flow_persistence);
+  const volumeAccumulationRaw=finite(f.volume_accumulation_ratio);
+  const preBreakoutRaw=finite(f.pre_breakout_distance_pct);
+  const microBuyer4barRaw=finite(f.micro_5m_buyer_flow_4bar_ratio);
+  const microBuyerPersistenceRaw=finite(f.micro_5m_buyer_flow_persistence);
+  const atrCompression=atrCompressionRaw===null?0:
+    clamp((1-atrCompressionRaw)/0.5,-2,2);
+  const rangeCompression=rangeCompressionRaw===null?0:
+    clamp((1-rangeCompressionRaw)/0.5,-2,2);
+  const buyerFlow4bar=buyerFlow4barRaw===null?0:
+    clamp((buyerFlow4barRaw-0.5)/0.1,-2,2);
+  const buyerFlowPersistence=buyerPersistenceRaw===null?0:
+    clamp((buyerPersistenceRaw-0.5)/0.25,-2,2);
+  const volumeAccumulation=volumeAccumulationRaw===null?0:
+    clamp(Math.log(clamp(volumeAccumulationRaw,0.05,20))/Math.log(2),-2,2);
+  const preBreakoutDistance=preBreakoutRaw===null?0:
+    clamp(preBreakoutRaw/1.5,-2,2);
+  const microBuyFlow4bar=microAvailable&&microBuyer4barRaw!==null
+    ?clamp((microBuyer4barRaw-0.5)/0.1,-2,2):0;
+  const microBuyFlowPersistence=microAvailable&&microBuyerPersistenceRaw!==null
+    ?clamp((microBuyerPersistenceRaw-0.5)/0.25,-2,2):0;
 
   const baseVector=[
     volume,trades,buyer,structure,compression,relative,momentum,trend,micro,
     close,wickPenalty,volume*buyer,structure*buyer,relativeMomentumDivergence,
     compressionBuyer,microBuyFlowAcceleration,averageTradeSizeExpansion,
-    microAvailable?1:0
+    microAvailable?1:0,
+    atrCompression,rangeCompression,buyerFlow4bar,buyerFlowPersistence,
+    volumeAccumulation,preBreakoutDistance,microBuyFlow4bar,microBuyFlowPersistence
   ];
   if(featureSchema!==COGNITIVE_DAILY_FEATURE_SCHEMA)return baseVector;
 

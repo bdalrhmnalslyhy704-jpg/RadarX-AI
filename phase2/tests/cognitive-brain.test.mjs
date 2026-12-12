@@ -119,11 +119,11 @@ test('V5 ensemble trains every MLP member with Focal-Asymmetric Brier and train-
 });
 
 test('cognitive features separate early-flow divergence from momentum and missing micro data',()=>{
-  assert.equal(COGNITIVE_FEATURE_SCHEMA,'CROSS_ASSET_EARLY_FLOW_FEATURES_V2');
+  assert.equal(COGNITIVE_FEATURE_SCHEMA,'CROSS_ASSET_EARLY_FLOW_FEATURES_V3');
   const index=Object.fromEntries(COGNITIVE_FEATURE_NAMES.map((name,i)=>[name,i]));
   for(const name of [
     'relative_momentum_divergence','compression_x_buyer',
-    'micro_buy_flow_acceleration','average_trade_size_expansion','micro_availability_mask'
+    'micro_buy_flow_acceleration','average_trade_size_expansion','micro_availability_mask',\n    'atr_compression','range_compression','buyer_flow_4bar','buyer_flow_persistence',\n    'volume_accumulation','pre_breakout_distance','micro_buy_flow_4bar','micro_buy_flow_persistence'
   ])assert.ok(Number.isInteger(index[name]),'missing feature '+name);
   const vector=buildCognitiveFeatureVector({
     volume_ratio:4,trade_ratio:1,taker_buy_ratio:0.55,
@@ -131,12 +131,12 @@ test('cognitive features separate early-flow divergence from momentum and missin
     recent_15m_return_pct:0.5,higher_low:true,
     micro_5m_available:true,micro_5m_taker_buy_ratio:0.7
   });
-  assert.equal(vector.length,18,'the compact V5 input size remains unchanged');
+  assert.equal(vector.length,26,'the V3 compact V5 input includes 8 causal squeeze/accumulation features');
   assert.ok(vector[index.relative_momentum_divergence]>0);
   assert.ok(vector[index.compression_x_buyer]>0);
   assert.ok(vector[index.micro_buy_flow_acceleration]>0);
   assert.ok(vector[index.average_trade_size_expansion]>0);
-  assert.equal(vector[index.micro_availability_mask],1);
+  assert.equal(vector[index.micro_availability_mask],1);\n  assert.ok(vector[index.atr_compression]>0);\n  assert.ok(vector[index.range_compression]>0);\n  assert.ok(vector[index.buyer_flow_4bar]>0);\n  assert.ok(vector[index.buyer_flow_persistence]>0);\n  assert.ok(vector[index.volume_accumulation]>0);\n  assert.ok(vector[index.pre_breakout_distance]<0);\n  assert.ok(vector[index.micro_buy_flow_4bar]>0);
   const withoutMicro=buildCognitiveFeatureVector({
     volume_ratio:4,trade_ratio:1,taker_buy_ratio:0.55,compression_ratio:0.6,
     relative_strength_vs_btc_pct:2,recent_15m_return_pct:0.5,micro_5m_available:false
@@ -452,7 +452,7 @@ test('unseen-pair validation keeps focal MLP fail-closed when it misses the inne
     assert.equal(profile.neural_network.ensemble_members_required, 3);
     assert.equal(profile.feature_schema,COGNITIVE_FEATURE_SCHEMA);
     assert.equal(profile.neural_network.feature_schema,COGNITIVE_FEATURE_SCHEMA);
-    assert.equal(profile.neural_network.input_neurons, 18);
+    assert.equal(profile.neural_network.input_neurons, COGNITIVE_FEATURE_NAMES.length);
     assert.equal(profile.neural_network.hidden_neurons, 10);
     assert.equal(profile.neural_network.second_hidden_neurons, 6);
 
@@ -668,7 +668,7 @@ test('MLP numerical training audit drives an exactly balanced 32-row batch to ne
   assert.equal(report.optimizer,'ADAMW_DECOUPLED_WEIGHT_DECAY');
   assert.equal(report.scheduler,'COSINE_DECAY_10_PERCENT_FLOOR');
   assert.equal(report.gradient_clip_norm,1);
-  assert.equal(report.feature_count,18);
+  assert.equal(report.feature_count,COGNITIVE_FEATURE_NAMES.length);
   assert.equal(report.finite_predictions,true);
   assert.equal(report.all_gradients_finite,true);
   assert.equal(report.all_parameters_finite,true);

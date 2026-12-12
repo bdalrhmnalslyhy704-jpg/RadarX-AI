@@ -263,6 +263,42 @@ export function buildNeuralClosureFeatureSnapshot({
     ?shortVol/baseVol:null;
   const priorLows=symbolWindow.slice(-4,-1).map(row=>num(row.low)).filter(value=>value>0);
   const priorHighs=symbolWindow.slice(-13,-1).map(row=>num(row.high)).filter(value=>value>0);
+  const recent15mBars=symbolWindow.slice(-4);
+  const prior15mBars=symbolWindow.slice(0,-4);
+  const rangePctOf=bars=>bars.map(row=>{
+    const close=num(row.close),high=num(row.high),low=num(row.low);
+    return close>0?(high-low)/close*100:null;
+  }).filter(finite);
+  const recentRangePct=mean(rangePctOf(recent15mBars));
+  const priorRangePct=mean(rangePctOf(prior15mBars));
+  const rangeCompressionRatio=recentRangePct!==null&&priorRangePct!==null&&priorRangePct>1e-10
+    ?recentRangePct/priorRangePct:null;
+  const atrCompressionRatio=atrPct!==null&&atrBaselinePct!==null&&atrBaselinePct>1e-10
+    ?atrPct/atrBaselinePct:null;
+  const recentQuoteVolume=mean(recent15mBars.map(quoteVolume).filter(value=>value>0));
+  const priorQuoteVolume=mean(prior15mBars.map(quoteVolume).filter(value=>value>0));
+  const volumeAccumulationRatio=recentQuoteVolume!==null&&priorQuoteVolume!==null&&priorQuoteVolume>0
+    ?recentQuoteVolume/priorQuoteVolume:null;
+  const buyerFlowRatio=bars=>{
+    const totalQuote=bars.reduce((sum,row)=>sum+(quoteVolume(row)||0),0);
+    const totalBuyer=bars.reduce((sum,row)=>sum+(num(row.takerBuyQuoteVolume)??0),0);
+    return totalQuote>0?totalBuyer/totalQuote:null;
+  };
+  const buyerPersistence=bars=>{
+    const values=bars.map(row=>{
+      const total=quoteVolume(row),buyer=num(row.takerBuyQuoteVolume);
+      return total>0&&buyer!==null?buyer/total:null;
+    });
+    return values.every(value=>value!==null)
+      ?values.filter(value=>value>=0.5).length/values.length:null;
+  };
+  const buyerFlow4barRatio=buyerFlowRatio(recent15mBars);
+  const buyerFlowPersistence=buyerPersistence(recent15mBars);
+  const preBreakoutDistancePct=priorHighs.length===12&&Math.max(...priorHighs)>0
+    ?(latestClose/Math.max(...priorHighs)-1)*100:null;
+  const recent5mBars=microWindow.slice(-4);
+  const microBuyerFlow4barRatio=buyerFlowRatio(recent5mBars);
+  const microBuyerFlowPersistence=buyerPersistence(recent5mBars);
   const closeLocation=range>0?(latestClose-latestLow)/range:null;
   const upperWickPct=range>0
     ?(latestHigh-Math.max(latestOpen,latestClose))/latestClose*100:null;
@@ -292,13 +328,21 @@ export function buildNeuralClosureFeatureSnapshot({
     current_range_pct:currentRangePct,
     micro_5m_volume_ratio:microVolumeRatio,micro_5m_trade_ratio:microTradeRatio,
     micro_5m_return_pct:microReturn,micro_5m_close_location:microCloseLocation,
+    atr_compression_ratio:atrCompressionRatio,
+    range_compression_ratio:rangeCompressionRatio,
+    buyer_flow_4bar_ratio:buyerFlow4barRatio,
+    buyer_flow_persistence:buyerFlowPersistence,
+    volume_accumulation_ratio:volumeAccumulationRatio,
+    pre_breakout_distance_pct:preBreakoutDistancePct,
+    micro_5m_buyer_flow_4bar_ratio:microBuyerFlow4barRatio,
+    micro_5m_buyer_flow_persistence:microBuyerFlowPersistence,
     quote_volume_24h:null
   };
   if(Object.values(features).some(value=>
     value!==null&&typeof value!=='boolean'&&!Number.isFinite(Number(value))))
     return {ready:false,reason:'COGNITIVE_FEATURE_NON_FINITE'};
   const featureVector=buildCognitiveFeatureVector(features,COGNITIVE_FEATURE_SCHEMA);
-  if(featureVector.length!==18||featureVector.some(value=>!Number.isFinite(value)))
+  if(featureVector.length!==COGNITIVE_FEATURE_NAMES.length||featureVector.some(value=>!Number.isFinite(value)))
     return {ready:false,reason:'COGNITIVE_FEATURE_VECTOR_NOT_FINITE'};
   const btcRegime=btc3h===null?'SIDEWAYS':
     btc3h>0.5?'BULL_TREND':btc3h< -0.5?'BEAR_TREND':'SIDEWAYS';
