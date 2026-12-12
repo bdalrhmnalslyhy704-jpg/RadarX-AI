@@ -8,18 +8,24 @@ on:
       - research/build224-point-in-time-liquidity-20261117
       - research/build224-neural-universe-expansion-20261119
       - research/build224-neural-expanded-retrain-20261212
+      - research/build224-specialists-16k-20261212
     paths:
       - '.github/workflows/neural-closure-data-collection.yml'
       - 'phase2/core/neural-closure-data-builder.mjs'
       - 'phase2/core/neural-closure-contracts.mjs'
       - 'phase2/core/hybrid-tcn-attention-benchmark.mjs'
       - 'phase2/core/cognitive-brain.mjs'
+      - 'phase2/core/temporal-neural-brain.mjs'
+      - 'phase2/core/temporal-lstm-hybrid.mjs'
+      - 'phase2/tools/train-neural-closure-models.mjs'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
       - 'phase2/core/neural-closure-json-writer.mjs'
       - 'phase2/core/neural-closure-raw-archive.mjs'
       - 'phase2/core/binance-server-retry-policy.mjs'
       - 'phase2/tests/neural-closure-contracts.test.mjs'
       - 'phase2/tests/neural-closure-data-builder.test.mjs'
+      - 'phase2/tests/temporal-neural-brain.test.mjs'
+      - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
   pull_request:
     branches:
       - research/build224-point-in-time-liquidity-20261117
@@ -77,6 +83,8 @@ jobs:
           node --check phase2/tools/build-neural-closure-dataset.mjs
           node --check phase2/tools/train-neural-closure-models.mjs
           node --test phase2/tests/neural-closure-data-builder.test.mjs
+          node --test --test-timeout=180000 phase2/tests/temporal-neural-brain.test.mjs
+          node --test --test-timeout=180000 phase2/tests/temporal-lstm-hybrid.test.mjs
       - name: Build a 180-day first-touch cohort from the official public Spot API
         env:
           DAYS: ${{ inputs.days || '180' }}

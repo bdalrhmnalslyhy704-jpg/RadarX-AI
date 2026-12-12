@@ -21,9 +21,9 @@ export const TEMPORAL_TRAINABLE_PARAMETER_COUNT=1408;
 export const TEMPORAL_GRADIENT_ACCUMULATION='IN_PLACE_WEIGHTED_SUM_V1';
 export const TEMPORAL_BASELINE_FEATURE_CACHE='PER_ROW_POOLED_FEATURES_REUSED_ACROSS_EPOCHS_AND_MEMBERS_V1';
 export const TEMPORAL_GRADIENT_BUFFER_SCOPE='TRAINABLE_PARAMETERS_ONLY_REUSED_ROW_SCRATCH_V1';
-export const TEMPORAL_REGIME_LOCAL_MAX_TRAINING_SAMPLES=4096;
-export const TEMPORAL_REGIME_LOCAL_MAX_TRAINING_SAMPLES_HARD_LIMIT=8192;
-export const TEMPORAL_REGIME_LOCAL_TRAINING_STRATEGY='INDEPENDENT_BTC_REGIME_TCN_RECENT_4096_TRAIN_ONLY_V1';
+export const TEMPORAL_REGIME_LOCAL_MAX_TRAINING_SAMPLES=16384;
+export const TEMPORAL_REGIME_LOCAL_MAX_TRAINING_SAMPLES_HARD_LIMIT=16384;
+export const TEMPORAL_REGIME_LOCAL_TRAINING_STRATEGY='INDEPENDENT_BTC_REGIME_TCN_RECENT_16384_TRAIN_ONLY_V1';
 export const TEMPORAL_MODEL_ARCHITECTURE='TCN_24x29_TO16_LATENT_DILATED_RESIDUAL_BTC_CONTEXT_V8';
 export const TEMPORAL_ORDERED_POOLING_MODE='ORDERED_FOUR_SEGMENT_MEAN_V1';
 export const TEMPORAL_ORDERED_POOLING_SEGMENTS=4;
@@ -2334,7 +2334,7 @@ function fitEnsemble(rows, options = {}) {
  * Unlike the pooled TCN control above, this model fits one ensemble and one
  * logistic anchor per regime. Training, member selection, calibration,
  * validation and holdout are all regime-local and chronologically disjoint.
- * The training window is capped to its newest 4,096 eligible rows to limit
+ * The training window is capped to its newest 16,384 eligible rows to limit
  * regime drift; its logistic comparator is fitted on exactly the same rows.
  * This remains research-only and never relaxes the 0.003 Brier gates.
  */
