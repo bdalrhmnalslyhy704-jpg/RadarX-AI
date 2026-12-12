@@ -31,6 +31,7 @@ on:
       - 'phase2/core/neural-closure-contracts.mjs'
       - '.github/workflows/neural-closure-fixed-cohort-replay.yml'
       - 'phase2/tests/neural-closure-training-wiring.test.mjs'
+      - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
 
 permissions:
   actions: read
@@ -63,7 +64,10 @@ jobs:
         run: npm ci
 
       - name: Verify expanded neural sample-budget contracts
-        run: node --test --test-timeout=180000 phase2/tests/neural-closure-training-wiring.test.mjs
+        run: >-
+          node --test --test-timeout=180000
+          phase2/tests/neural-closure-training-wiring.test.mjs
+          phase2/tests/temporal-lstm-hybrid.test.mjs
 
       - name: Download the previously validated fixed cohort
         uses: actions/download-artifact@v4
