@@ -1,0 +1,39 @@
+name: RadarX Build 224 — Compression and Accumulation Feature Contracts
+
+on:
+  push:
+    branches:
+      - research/build224-compression-accumulation-v3-20261212
+    paths:
+      - 'phase2/core/cognitive-brain.mjs'
+      - 'phase2/core/neural-closure-data-builder.mjs'
+      - 'phase2/tests/cognitive-brain.test.mjs'
+      - 'phase2/tests/neural-closure-data-builder.test.mjs'
+      - '.github/workflows/neural-feature-contract-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radarx-build224-compression-feature-contracts
+  cancel-in-progress: true
+
+jobs:
+  feature-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Test causal compression, accumulation and model-vector contract
+        run: >-
+          node --test --test-timeout=180000
+          phase2/tests/cognitive-brain.test.mjs
+          phase2/tests/neural-closure-data-builder.test.mjs

@@ -123,20 +123,41 @@ test('cognitive features separate early-flow divergence from momentum and missin
   const index=Object.fromEntries(COGNITIVE_FEATURE_NAMES.map((name,i)=>[name,i]));
   for(const name of [
     'relative_momentum_divergence','compression_x_buyer',
-    'micro_buy_flow_acceleration','average_trade_size_expansion','micro_availability_mask',\n    'atr_compression','range_compression','buyer_flow_4bar','buyer_flow_persistence',\n    'volume_accumulation','pre_breakout_distance','micro_buy_flow_4bar','micro_buy_flow_persistence'
+    'micro_buy_flow_acceleration','average_trade_size_expansion','micro_availability_mask',
+    'atr_compression','range_compression','buyer_flow_4bar','buyer_flow_persistence',
+    'volume_accumulation','pre_breakout_distance','micro_buy_flow_4bar','micro_buy_flow_persistence'
   ])assert.ok(Number.isInteger(index[name]),'missing feature '+name);
   const vector=buildCognitiveFeatureVector({
     volume_ratio:4,trade_ratio:1,taker_buy_ratio:0.55,
     compression_ratio:0.6,relative_strength_vs_btc_pct:2,
     recent_15m_return_pct:0.5,higher_low:true,
-    micro_5m_available:true,micro_5m_taker_buy_ratio:0.7
+    micro_5m_available:true,micro_5m_taker_buy_ratio:0.7,
+    atr_compression_ratio:0.6,range_compression_ratio:0.7,
+    buyer_flow_4bar_ratio:0.57,buyer_flow_persistence:0.75,
+    volume_accumulation_ratio:1.8,pre_breakout_distance_pct:-0.25,
+    micro_5m_buyer_flow_4bar_ratio:0.62,micro_5m_buyer_flow_persistence:0.75
   });
   assert.equal(vector.length,26,'the V3 compact V5 input includes 8 causal squeeze/accumulation features');
   assert.ok(vector[index.relative_momentum_divergence]>0);
   assert.ok(vector[index.compression_x_buyer]>0);
   assert.ok(vector[index.micro_buy_flow_acceleration]>0);
   assert.ok(vector[index.average_trade_size_expansion]>0);
-  assert.equal(vector[index.micro_availability_mask],1);\n  assert.ok(vector[index.atr_compression]>0);\n  assert.ok(vector[index.range_compression]>0);\n  assert.ok(vector[index.buyer_flow_4bar]>0);\n  assert.ok(vector[index.buyer_flow_persistence]>0);\n  assert.ok(vector[index.volume_accumulation]>0);\n  assert.ok(vector[index.pre_breakout_distance]<0);\n  assert.ok(vector[index.micro_buy_flow_4bar]>0);
+  assert.equal(vector[index.micro_availability_mask],1);
+  assert.ok(vector[index.atr_compression]>0);
+  assert.ok(vector[index.range_compression]>0);
+  assert.ok(vector[index.buyer_flow_4bar]>0);
+  assert.ok(vector[index.buyer_flow_persistence]>0);
+  assert.ok(vector[index.volume_accumulation]>0);
+  assert.ok(vector[index.pre_breakout_distance]<0);
+  assert.ok(vector[index.micro_buy_flow_4bar]>0);
+  assert.ok(vector[index.micro_buy_flow_persistence]>0);
+  assert.ok(vector[index.atr_compression]>0);
+  assert.ok(vector[index.range_compression]>0);
+  assert.ok(vector[index.buyer_flow_4bar]>0);
+  assert.ok(vector[index.buyer_flow_persistence]>0);
+  assert.ok(vector[index.volume_accumulation]>0);
+  assert.ok(vector[index.pre_breakout_distance]<0);
+  assert.ok(vector[index.micro_buy_flow_4bar]>0);
   const withoutMicro=buildCognitiveFeatureVector({
     volume_ratio:4,trade_ratio:1,taker_buy_ratio:0.55,compression_ratio:0.6,
     relative_strength_vs_btc_pct:2,recent_15m_return_pct:0.5,micro_5m_available:false
