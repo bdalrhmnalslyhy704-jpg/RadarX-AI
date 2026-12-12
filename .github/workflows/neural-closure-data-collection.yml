@@ -25,6 +25,7 @@ on:
       - 'phase2/tests/neural-closure-contracts.test.mjs'
       - 'phase2/tests/neural-closure-data-builder.test.mjs'
       - 'phase2/tests/temporal-neural-brain.test.mjs'
+      - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
   pull_request:
     branches:
       - research/build224-point-in-time-liquidity-20261117
@@ -82,6 +83,8 @@ jobs:
           node --check phase2/tools/build-neural-closure-dataset.mjs
           node --check phase2/tools/train-neural-closure-models.mjs
           node --test phase2/tests/neural-closure-data-builder.test.mjs
+          node --test --test-timeout=180000 phase2/tests/temporal-neural-brain.test.mjs
+          node --test --test-timeout=180000 phase2/tests/temporal-lstm-hybrid.test.mjs
       - name: Build a 180-day first-touch cohort from the official public Spot API
         env:
           DAYS: ${{ inputs.days || '180' }}

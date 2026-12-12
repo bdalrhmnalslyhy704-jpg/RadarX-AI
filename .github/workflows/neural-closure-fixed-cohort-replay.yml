@@ -71,6 +71,7 @@ jobs:
           node --test --test-timeout=180000
           phase2/tests/neural-closure-training-wiring.test.mjs
           phase2/tests/temporal-lstm-hybrid.test.mjs
+          phase2/tests/temporal-neural-brain.test.mjs
 
       - name: Download the previously validated fixed cohort
         uses: actions/download-artifact@v4
