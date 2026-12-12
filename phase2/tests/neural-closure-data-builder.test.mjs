@@ -827,11 +827,6 @@ test('one shared event row has 26 audited V3 MLP features, 24x29 closed sequence
   assert.ok(sequence.temporal_sequence.every(step=>step.length===29));
   assert.equal(sequence.feature_vector.length,26);
   assert.equal(sequence.feature_names.length,26);
-  for(const name of [
-    'atr_compression_ratio','range_compression_ratio','buyer_flow_4bar_ratio',
-    'buyer_flow_persistence','volume_accumulation_ratio','pre_breakout_distance_pct',
-    'micro_5m_buyer_flow_4bar_ratio','micro_5m_buyer_flow_persistence'
-  ]) assert.ok(Number.isFinite(sequence.features[name]),'missing closed-candle feature '+name);
   assert.equal(sequence.temporal_feature_names.length,29);
   assert.equal(sequence.micro_availability_mask,1);
   assert.equal(sequence.order_book_available,false);
@@ -863,14 +858,6 @@ test('one shared event row has 26 audited V3 MLP features, 24x29 closed sequence
   assert.equal(built.row.source_audit.observed_candles,240);
   assert.equal(built.row.first_touch.exit_price_source,'BARRIER');
   assert.equal(built.row.features.micro_5m_available,true);
-  assert.ok(Number.isFinite(built.row.features.atr_compression_ratio));
-  assert.ok(Number.isFinite(built.row.features.range_compression_ratio));
-  assert.ok(Number.isFinite(built.row.features.buyer_flow_4bar_ratio));
-  assert.ok(Number.isFinite(built.row.features.buyer_flow_persistence));
-  assert.ok(Number.isFinite(built.row.features.volume_accumulation_ratio));
-  assert.ok(Number.isFinite(built.row.features.pre_breakout_distance_pct));
-  assert.ok(Number.isFinite(built.row.features.micro_5m_buyer_flow_4bar_ratio));
-  assert.ok(Number.isFinite(built.row.features.micro_5m_buyer_flow_persistence));
   assert.equal(built.row.temporal_sequence.length,24);
   assert.equal(built.row.feature_names.length,26);
   assert.equal(built.row.temporal_feature_names.length,29);

@@ -399,7 +399,7 @@ test('unseen-pair validation keeps focal MLP fail-closed when it misses the inne
       'the model must beat the chronological baseline before publishing probabilities');
     assert.ok(profile.holdout.model_brier_score < profile.holdout.base_rate_brier_score);
     assert.equal(profile.identifier_features_used, false);
-    assert.equal(profile.neural_network.architecture, '18-10-6-1+RESIDUAL');
+    assert.equal(profile.neural_network.architecture, `${COGNITIVE_FEATURE_NAMES.length}-10-6-1+RESIDUAL`);
     assert.equal(profile.neural_network.trained, true);
     assert.equal(profile.neural_network.training_history_fraction,1,
       'legacy callers keep the full chronological training history by default');
@@ -604,8 +604,8 @@ test('MLP tensor interface rejects reordered features, mismatched schemas, bad s
     /NEURAL_FEATURE_VECTOR_VALUE_MISMATCH:15/);
 });
 
-test('daily-context 35-feature MLP tensor contract also overfits one deterministic 32-row batch',()=>{
-  assert.equal(COGNITIVE_DAILY_FEATURE_NAMES.length,35);
+test('daily-context V3 MLP tensor contract also overfits one deterministic 32-row batch',()=>{
+  assert.equal(COGNITIVE_DAILY_FEATURE_NAMES.length,43);
   const rows=Array.from({length:32},(_,index)=>{
     const positive=index<16,sign=positive?1:-1;
     const features={
