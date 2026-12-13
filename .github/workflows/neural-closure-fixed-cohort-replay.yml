@@ -23,6 +23,7 @@ on:
       - research/build224-neural-inner-gates-20261211
       - research/build224-neural-expanded-retrain-20261212
       - research/build224-neural-90pct-million-candle-retrain-20261213
+      - research/build224-neural-16k-tcnlstm-ablation-20261213
     paths:
       - 'phase2/core/temporal-lstm-hybrid.mjs'
       - 'phase2/core/hurdle-return-head.mjs'
@@ -63,7 +64,9 @@ jobs:
         run: npm ci
 
       - name: Verify expanded neural sample-budget contracts
-        run: node --test --test-timeout=180000 phase2/tests/neural-closure-training-wiring.test.mjs
+        run: |
+          node --test --test-timeout=180000 phase2/tests/neural-closure-training-wiring.test.mjs
+          node --test --test-timeout=180000 --test-name-pattern="recurrent training budget uses up to 16,384|expanded recurrent budget uses every available complete decision group" phase2/tests/temporal-lstm-hybrid.test.mjs
 
       - name: Download the previously validated fixed cohort
         uses: actions/download-artifact@v4
