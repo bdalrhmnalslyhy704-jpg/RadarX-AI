@@ -43,7 +43,7 @@ async function main(){
     process.stdout.write([
       'RadarX multi-window historical replay matrix (public Binance Spot, read-only)',
       'Usage: node phase2/tools/historical-replay-matrix.mjs [--symbols BTCUSDT,ETHUSDT,...] [--windows windows.json]',
-      '       [--max-trade-pages 60] [--max-trades 60000] [--outcome-horizon-hours 24] [--output reports/radarx-matrix] [--dry-run]',
+      '       [--max-trade-pages 60] [--max-trades 60000 (maximum 2000000)] [--outcome-horizon-hours 24] [--output reports/radarx-matrix] [--dry-run]',
       'Default coverage: 30 Spot USDT symbols × 3 one-day candidate windows (maximum 90 symbol-window replays).',
       'Each window is classified from observed closed BTCUSDT candles: BULL_TREND, BEAR_TREND, SIDEWAYS, MIXED, or UNKNOWN.',
       'Each symbol must have complete closed-candle coverage. Missing aggregate trades use an explicit candle-only fallback; exact trade-crossing timestamps remain unavailable. No synthetic data or orders.'
@@ -53,7 +53,7 @@ async function main(){
   const windowsInput=await loadWindows(flag(args,'--windows'));
   const windows=normalizeMatrixWindows(windowsInput,{now:Date.now()});
   const maxTradePages=integer(flag(args,'--max-trade-pages','60'),60,1,1000,'max-trade-pages');
-  const maxTrades=integer(flag(args,'--max-trades','60000'),60000,1000,1000000,'max-trades');
+  const maxTrades=integer(flag(args,'--max-trades','60000'),60000,1000,2000000,'max-trades');
   const outcomeHorizonHours=integer(flag(args,'--outcome-horizon-hours','24'),24,1,168,'outcome-horizon-hours');
   const timeoutMs=integer(flag(args,'--timeout-ms','1800000'),1800000,60000,7200000,'timeout-ms');
   const outputDir=resolve(flag(args,'--output','./reports/radarx-historical-matrix-'+new Date().toISOString().replace(/[:.]/g,'-')));

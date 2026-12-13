@@ -26,7 +26,7 @@ test('historical coverage summaries never convert incomplete data into success',
 
 test('matrix CLI dry-run validates the 30-symbol by three-window plan without network access',()=>{
   const script=resolve(dirname(fileURLToPath(import.meta.url)),'../tools/historical-replay-matrix.mjs');
-  const run=spawnSync(process.execPath,[script,'--dry-run','--outcome-horizon-hours','48'],{encoding:'utf8',timeout:10_000});
+  const run=spawnSync(process.execPath,[script,'--dry-run','--outcome-horizon-hours','48','--max-trades','2000000'],{encoding:'utf8',timeout:10_000});
   assert.equal(run.status,0,run.stderr||run.stdout);
   const plan=JSON.parse(run.stdout);
   assert.equal(plan.status,'DRY_RUN_NO_NETWORK');
@@ -34,6 +34,7 @@ test('matrix CLI dry-run validates the 30-symbol by three-window plan without ne
   assert.equal(plan.window_count,3);
   assert.equal(plan.planned_symbol_window_replays,90);
   assert.equal(plan.limits.outcome_horizon_hours,48);
+  assert.equal(plan.limits.max_trades_per_symbol,2_000_000);
   assert.equal(plan.policy.real_order_execution,false);
 });
 test('matrix reports measured early detections, missed movers, and weak follow-through together',()=>{

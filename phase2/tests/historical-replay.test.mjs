@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {aggregateFiveMinuteCandles, normalizeHistoricalCandles, runHistoricalReplay} from '../core/historical-replay.mjs';
-import {fetchAggregateTrades, withHistoricalRateLimitRetry, historicalProfileRequirements, assessHistoricalProfileCoverage, buildCandidateShadowResult, attachHistoricalMoveOutcomeAnalysis, countExpectedClosedMinuteCandles, HISTORICAL_DETECTOR_PROFILES, qualifiesHighActivityStructurePendingShadow} from '../tools/historical-replay.mjs';
+import {fetchAggregateTrades, validateEmptyHistoricalTradeCoverage, withHistoricalRateLimitRetry, historicalProfileRequirements, assessHistoricalProfileCoverage, buildCandidateShadowResult, attachHistoricalMoveOutcomeAnalysis, countExpectedClosedMinuteCandles, HISTORICAL_DETECTOR_PROFILES, qualifiesHighActivityStructurePendingShadow} from '../tools/historical-replay.mjs';
 
 
 const MINUTE = 60_000;
@@ -511,7 +511,7 @@ test('historical report attachment includes measured early/missed move outcome a
 
 test('historical replay CLI profile dry-run performs no network access and identifies candle-only shadow limitations',()=>{
   const script=resolve(dirname(fileURLToPath(import.meta.url)),'../tools/historical-replay.mjs');
-  const run=spawnSync(process.execPath,[script,'--dry-run','--detector-profile','RADAR8_PREMOVE_SHADOW','--symbols','GTCUSDT'],{encoding:'utf8',timeout:10_000});
+  const run=spawnSync(process.execPath,[script,'--dry-run','--detector-profile','RADAR8_PREMOVE_SHADOW','--symbols','GTCUSDT','--max-trades','2000000'],{encoding:'utf8',timeout:10_000});
   assert.equal(run.status,0,run.stderr||run.stdout);
   const report=JSON.parse(run.stdout);
   assert.equal(report.status,'DRY_RUN_NO_NETWORK');
@@ -520,6 +520,7 @@ test('historical replay CLI profile dry-run performs no network access and ident
   assert.equal(report.detector.historical_book_required,true);
   assert.equal(report.detector.required_history.frames['4h'],220);
   assert.equal(report.detector.required_history.frames['BTCUSDT:5m'],60);
+  assert.equal(report.limits.max_trades,2_000_000);
   assert.equal(report.policy.real_order_execution,false);
 });
 
@@ -946,6 +947,82 @@ test('historical trade fetch uses the production generic REST client and carries
   assert.equal(calls[0].query.endTime,50_000);
   assert.equal(calls[1].query.fromId,1010);
   assert.equal(result.trades.at(-1).T,50_000);
+});
+
+test('empty REST aggTrade page never proves full historical coverage', async () => {
+  let calls = 0;
+  const client = {async request(path, query) {
+    calls++;
+    assert.equal(path, '/api/v3/aggTrades');
+    assert.equal(query.symbol, 'BTCUSDT');
+    return {data: [], source: 'TEST_FIXTURE', receivedAt: Date.now()};
+  }};
+  const result = await fetchAggregateTrades(client, 'BTCUSDT', 10_000, 50_000, {
+    maxPages: 3, maxTrades: 2_000
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.complete, false);
+  assert.equal(result.trades.length, 0);
+  assert.equal(result.coverage.rows, 0);
+  assert.equal(result.coverage.last_trade_time, null);
+  assert.equal(result.coverage.terminal_response_empty, true);
+  assert.equal(result.coverage.termination_reason, 'EMPTY_AGGTRADE_PAGE_BEFORE_VERIFIED_END');
+});
+
+test('empty second aggTrade page after a full page remains incomplete before the requested end', async () => {
+  const calls = [];
+  const firstPage = Array.from({length: 1_000}, (_, i) => ({
+    a: 10 + i, T: 10_000 + i * 10, p: '1.25', q: '2', m: i % 2 === 0
+  }));
+  const client = {async request(path, query) {
+    calls.push({path, query});
+    return {data: calls.length === 1 ? firstPage : [], source: 'TEST_FIXTURE', receivedAt: Date.now()};
+  }};
+  const result = await fetchAggregateTrades(client, 'BTCUSDT', 10_000, 50_000, {
+    maxPages: 3, maxTrades: 2_000
+  });
+  assert.equal(result.complete, false);
+  assert.equal(result.trades.length, 1_000);
+  assert.equal(result.coverage.rows, 1_000);
+  assert.equal(result.coverage.terminal_response_empty, true);
+  assert.equal(result.coverage.last_trade_time, 19_990);
+  assert.equal(calls[1].query.fromId, 1_010);
+});
+
+test('zero-row archived aggTrade window is accepted only when checksum and closed-Kline trade counts agree', () => {
+  const archivedEmpty = {
+    trades: [], complete: true,
+    coverage: {
+      source: 'BINANCE_DATA_VISION_SPOT_AGGTRADES', complete: true,
+      checksum_verified: true, archives_verified: 1, rows: 0
+    }
+  };
+  const contradicted = validateEmptyHistoricalTradeCoverage(archivedEmpty, {
+    candles: [{openTime: 10_000, closeTime: 69_999, tradeCount: 12}],
+    startTime: 10_000, endTime: 69_999
+  });
+  assert.equal(contradicted.complete, false);
+  assert.equal(contradicted.coverage.reason, 'EMPTY_AGGTRADES_CONTRADICT_KLINE_TRADE_ACTIVITY');
+  assert.equal(contradicted.coverage.kline_reported_trade_count, 12);
+
+  const verifiedZero = validateEmptyHistoricalTradeCoverage(archivedEmpty, {
+    candles: [{openTime: 10_000, closeTime: 69_999, tradeCount: 0}],
+    startTime: 10_000, endTime: 69_999
+  });
+  assert.equal(verifiedZero.complete, true);
+  assert.equal(verifiedZero.coverage.empty_window_verified, true);
+  assert.equal(verifiedZero.coverage.empty_window_verification_source,
+    'CHECKSUM_VERIFIED_ARCHIVE_AND_ZERO_KLINE_TRADE_COUNTS');
+
+  const unverified = validateEmptyHistoricalTradeCoverage({
+    ...archivedEmpty, coverage: {...archivedEmpty.coverage, checksum_verified: false}
+  }, {
+    candles: [{openTime: 10_000, closeTime: 69_999, tradeCount: 0}],
+    startTime: 10_000, endTime: 69_999
+  });
+  assert.equal(unverified.complete, false);
+  assert.equal(unverified.coverage.reason,
+    'EMPTY_AGGTRADES_NOT_AUTHENTICATED_BY_CHECKSUM_VERIFIED_ARCHIVE');
 });
 
 test('opt-in candle-only fallback replays verified candles without inventing aggTrades', () => {

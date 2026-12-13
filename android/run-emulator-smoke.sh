@@ -124,10 +124,17 @@ AVD
 mkdir -p "$(dirname "${EMULATOR_LOG}")" "${ANDROID_AVD_HOME:-${HOME}/.android/avd}"
 : > "${EMULATOR_LOG}"
 EMU_ARGS=(-port "${PORT}" -avd "${AVD_NAME}" -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim)
-if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+if [[ -r /dev/kvm && -w /dev/kvm ]] && timeout 10s "${SDK_ROOT}/emulator/emulator" -accel-check >/dev/null 2>&1; then
+  unset ANDROID_I_WANT_MY_TCG || true
   EMU_ARGS+=(-accel on)
+  echo "RADARX_EMULATOR_ACCELERATION=KVM"
 else
+  # Emulator 37.3+ rejects -accel off unless this explicit opt-in is set.
+  # Keep the software fallback available on runners without usable /dev/kvm.
+  export ANDROID_I_WANT_MY_TCG=yes
   EMU_ARGS+=(-accel off)
+  echo "::warning::KVM is unavailable; using Android Emulator TCG software acceleration."
+  echo "RADARX_EMULATOR_ACCELERATION=TCG"
 fi
 
 echo "Starting Android emulator with bounded ADB recovery: api=${API_LEVEL} serial=${SERIAL}"
