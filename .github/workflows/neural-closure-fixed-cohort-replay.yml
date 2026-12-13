@@ -22,6 +22,7 @@ on:
       - research/build224-neural-sample-budget-8192-20261211
       - research/build224-neural-inner-gates-20261211
       - research/build224-neural-expanded-retrain-20261212
+      - research/build224-neural-90pct-million-candle-retrain-20261213
     paths:
       - 'phase2/core/temporal-lstm-hybrid.mjs'
       - 'phase2/core/hurdle-return-head.mjs'
@@ -45,7 +46,7 @@ jobs:
   replay:
     name: Rebenchmark challengers on the immutable 180-day Binance Spot cohort
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - name: Checkout exact candidate SHA
         uses: actions/checkout@v4
@@ -86,10 +87,10 @@ jobs:
           node --expose-gc phase2/tools/train-neural-closure-models.mjs \
             --input artifacts/neural-closure/dataset.json \
             --output artifacts/neural-closure-replay/fixed-sha-neural-benchmark.json \
-            --epochs 10 \
-            --denseEpochs 36 \
+            --epochs 24 \
+            --denseEpochs 100 \
             --minimumHoldoutTrades 100 \
-            --minimumWinRatePct 55 \
+            --minimumWinRatePct 90 \
             --maximumDrawdownPct 8 \
             --roundTripCostBps 30
 
@@ -270,7 +271,7 @@ jobs:
               pooledOnlyRisk?.round_trip_cost_bps===30&&ablation?.same_round_trip_cost_bps===30,
             complete_contextual_metrics:completeMetrics(contextualMetrics),
             minimum_100_trades:completeMetrics(contextualMetrics)&&contextualMetrics.trade_count>=100,
-            minimum_55pct_win_rate:completeMetrics(contextualMetrics)&&contextualMetrics.win_rate_pct>=55,
+            minimum_90pct_win_rate:completeMetrics(contextualMetrics)&&contextualMetrics.win_rate_pct>=90,
             positive_net_pnl:completeMetrics(contextualMetrics)&&contextualMetrics.net_pnl_pct>0,
             maximum_8pct_drawdown:completeMetrics(contextualMetrics)&&contextualMetrics.max_drawdown_pct<=8,
             beats_previous_pooled_head:completeMetrics(contextualMetrics)&&completeMetrics(pooledMetrics)&&

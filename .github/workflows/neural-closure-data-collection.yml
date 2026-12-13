@@ -8,6 +8,7 @@ on:
       - research/build224-point-in-time-liquidity-20261117
       - research/build224-neural-universe-expansion-20261119
       - research/build224-neural-expanded-retrain-20261212
+      - research/build224-neural-90pct-million-candle-retrain-20261213
     paths:
       - '.github/workflows/neural-closure-data-collection.yml'
       - 'phase2/core/neural-closure-data-builder.mjs'
@@ -58,7 +59,7 @@ jobs:
     if: github.event_name != 'pull_request'
     name: Collect, archive and validate real Binance Spot candles
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     steps:
       - name: Checkout exact candidate SHA
         uses: actions/checkout@v4
@@ -96,10 +97,10 @@ jobs:
           node --expose-gc phase2/tools/train-neural-closure-models.mjs \
             --input artifacts/neural-closure/dataset.json \
             --output artifacts/neural-closure/fixed-sha-neural-benchmark.json \
-            --epochs 10 \
-            --denseEpochs 36 \
+            --epochs 24 \
+            --denseEpochs 100 \
             --minimumHoldoutTrades 100 \
-            --minimumWinRatePct 55 \
+            --minimumWinRatePct 90 \
             --maximumDrawdownPct 8 \
             --roundTripCostBps 30
       - name: Compress and verify the cleaned research dataset

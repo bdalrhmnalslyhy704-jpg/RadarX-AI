@@ -752,7 +752,7 @@ test('zero-trade abstention cannot count as risk-adjusted neural superiority', (
   }), false, 'no trades and zero drawdown are not evidence of a better model');
 
   const profitableNeural = {
-    trade_count: 120, win_rate_pct: 58, net_pnl_pct: 2.1,
+    trade_count: 120, win_rate_pct: 92, net_pnl_pct: 2.1,
     max_drawdown_pct: 5, sharpe_per_trade: 0.8
   };
   const lowerPerformingClassic = {

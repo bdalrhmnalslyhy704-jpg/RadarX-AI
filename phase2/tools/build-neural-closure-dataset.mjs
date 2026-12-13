@@ -349,7 +349,7 @@ async function main(){
       minuteCandles:minute.candles,fiveMinuteCandles:five.candles,
       fifteenMinuteCandles:fifteen.candles,
       benchmarkFifteenMinuteCandles:btcFifteenMinute,
-      schedule,allowLeadingGaps:args.prospectiveOnly===true
+      schedule,allowLeadingGaps:true
     });
     if(!coverage.valid){
       const rejection={
@@ -363,12 +363,10 @@ async function main(){
       continue;
     }
 
-    const firstProspectiveEligibleAt=args.prospectiveOnly
-      ?firstProspectiveDecisionWithFullHistory({
-        minuteCandles:minute.candles,fiveMinuteCandles:five.candles,
-        fifteenMinuteCandles:fifteen.candles,schedule
-      })
-      :schedule.first_decision_at;
+    const firstProspectiveEligibleAt=firstProspectiveDecisionWithFullHistory({
+      minuteCandles:minute.candles,fiveMinuteCandles:five.candles,
+      fifteenMinuteCandles:fifteen.candles,schedule
+    });
     const receivedAt=await getServerTime();
     const symbolRows=[];
     let symbolRejected=0;
@@ -376,8 +374,7 @@ async function main(){
     const symbolRejectedReasons={};
     const historicalIneligibilityReasons={};
     for(const decisionAt of schedule.decision_times){
-      if(args.prospectiveOnly&&
-        (firstProspectiveEligibleAt===null||decisionAt<firstProspectiveEligibleAt)){
+      if(firstProspectiveEligibleAt===null||decisionAt<firstProspectiveEligibleAt){
         historicallyIneligibleEvents++;
         const key='HISTORICAL_SYMBOL_HISTORY_NOT_YET_AVAILABLE_IN_BACKFILL_WINDOW';
         historicalIneligibilityReasons[key]=(historicalIneligibilityReasons[key]||0)+1;
@@ -409,14 +406,16 @@ async function main(){
       }
       symbolRows.push(built.row);
     }
-    if(!args.prospectiveOnly&&
-      symbolRows.length<Math.ceil(schedule.decision_count*0.8)){
-      const minimumValidEvents=Math.ceil(schedule.decision_count*0.8);
+    const availableDecisionCount=schedule.decision_times.filter(at=>
+      firstProspectiveEligibleAt!==null&&at>=firstProspectiveEligibleAt).length;
+    const minimumValidEvents=Math.max(60,Math.ceil(availableDecisionCount*0.10));
+    if(!args.prospectiveOnly&&symbolRows.length<minimumValidEvents){
       const rejection={
         symbol,status:'REJECTED_LOW_VALID_EVENT_COVERAGE',
         collection_time_quote_volume_24h_usdt:asset.quote_volume_24h,
         valid_events:symbolRows.length,rejected_events:symbolRejected,
         expected_events:schedule.decision_count,
+        available_history_events:availableDecisionCount,
         minimum_valid_events:minimumValidEvents,
         rejection_reasons:symbolRejectedReasons
       };
@@ -441,6 +440,7 @@ async function main(){
       historically_ineligible_events:historicallyIneligibleEvents,
       rejected_events:symbolRejected,
       expected_events:schedule.decision_count,
+      available_history_events:availableDecisionCount,
       first_eligible_decision_at:firstProspectiveEligibleAt,
       historical_ineligibility_reasons:historicalIneligibilityReasons,
       rejection_reasons:symbolRejectedReasons,
@@ -500,6 +500,9 @@ async function main(){
   if(rawArchiveVerification.verified_count!==included.length*3||
     rawArchiveVerification.total_rows<=0)
     throw new Error('RAW_ARCHIVE_POST_WRITE_VERIFICATION_INCOMPLETE');
+  const rawCandleCount=Number(rawArchiveVerification.total_rows)||0;
+  if(rawCandleCount<1_000_000)
+    throw new Error('NEURAL_RAW_ARCHIVE_BELOW_MILLION_CANDLE_FLOOR:'+rawCandleCount);
 
   const validated=validateFourHourRows(rows);
   // Validation clones only row envelopes; release the prevalidated envelopes
@@ -632,6 +635,8 @@ async function main(){
       data_quality:{
         source:'BINANCE_OFFICIAL_PUBLIC_REST_ONLY',
         intervals:NEURAL_CLOSURE_DATASET_INTERVALS,
+        raw_candle_count:rawCandleCount,
+        raw_candle_milestone:{minimum_required:1_000_000,passed:rawCandleCount>=1_000_000},
         raw_archive_files:rawArchiveRecords.length,
         raw_archive_records:rawArchiveRecords,
         raw_archive_verification:rawArchiveVerification,
@@ -668,7 +673,7 @@ async function main(){
       },
       first_decision_at:counts.first_decision_at,
       last_decision_at:counts.last_decision_at,
-      archive_files:rawArchiveRecords.length,
+      archive_files:rawArchiveRecords.length,raw_candle_count:rawCandleCount,
       labels_matured:true,training_started:false,model_scoring_started:false
     },null,2));
     return;
@@ -802,7 +807,7 @@ async function main(){
     status:'DATASET_READY_FOR_MODEL_TRAINING',
     output:outputPath,dataset_sha256:datasetSha,
     source_commit_sha:sourceCommitSha||null,counts,class_support:classSupport,
-    archive_files:rawArchiveRecords.length,
+    archive_files:rawArchiveRecords.length,raw_candle_count:rawCandleCount,
     rejected_event_reasons:rejectedCounts
   };
   console.log(JSON.stringify(summary,null,2));

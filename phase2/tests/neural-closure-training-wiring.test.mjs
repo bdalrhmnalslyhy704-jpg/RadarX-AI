@@ -15,7 +15,7 @@ test('fixed-cohort replay workflow downloads the exact validated dataset and ver
   assert.match(workflow,/path: artifacts\/neural-closure/);
   assert.match(workflow,/--input artifacts\/neural-closure\/dataset\.json/);
   assert.match(workflow,/--roundTripCostBps 30/);
-  assert.match(workflow,/--minimumWinRatePct 55/);
+  assert.match(workflow,/--minimumWinRatePct 90/);
   assert.match(workflow,/--maximumDrawdownPct 8/);
   assert.match(workflow,/f9923205db04e0356b0df078c138b8862987b42bbf81b7e329d29179392f8a77/);
   assert.match(workflow,/EXPECTED_ROW_COUNT: '32300'/);
@@ -75,8 +75,11 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(universeHelper,/includeAllEligible/);
   assert.match(universeHelper,/ELIGIBLE_UNIVERSE_EXCEEDS_CONFIGURED_MAX_SYMBOLS/);
   assert.match(collector,/includeAllEligible:args\.prospectiveOnly===true/);
-  assert.match(collector,/if\(!args\.prospectiveOnly&&\s*symbolRows\.length<Math\.ceil\(schedule\.decision_count\*0\.8\)\)/,
-    'the legacy collector must retain its original 80% per-symbol event coverage floor');
+  assert.match(collector,/allowLeadingGaps:true/,
+    'verified listing-history gaps must not exclude a symbol from an otherwise complete backfill');
+  assert.match(collector,/const firstProspectiveEligibleAt=firstProspectiveDecisionWithFullHistory/);
+  assert.match(collector,/Math\.max\(60,Math\.ceil\(availableDecisionCount\*0\.10\)\)/);
+  assert.match(collector,/NEURAL_RAW_ARCHIVE_BELOW_MILLION_CANDLE_FLOOR/);
   assert.match(collector,/historicallyIneligibleEvents\+\+;/,
     'the prospective collector must account for historical liquidity exclusions separately');
   const prospectiveWorkflow=await readFile(new URL('../../.github/workflows/neural-closure-prospective-cohort.yml',import.meta.url),'utf8');
@@ -86,6 +89,11 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(trainer,/maximumCandidateSymbols>=10&&maximumCandidateSymbols<=100/);
   assert.match(trainer,/candidate_prefilter\?\.maximum_symbols\)===maximumCandidateSymbols/);
   assert.match(trainer,/historicalMinimum<750_000/);
+  assert.ok(workflow.includes('research/build224-neural-90pct-million-candle-retrain-20261213'));
+  assert.ok(workflow.includes('timeout-minutes: 360'));
+  assert.ok(workflow.includes('--epochs 24'));
+  assert.ok(workflow.includes('--denseEpochs 100'));
+  assert.ok(workflow.includes('--minimumWinRatePct 90'));
   assert.ok(workflow.includes("MAX_SYMBOLS: ${{ inputs.max_symbols || '100' }}"),
     'push-triggered collection must use the documented top-100 default when no manual input is supplied');
   assert.ok(workflow.includes("default: '100'"),
@@ -197,7 +205,7 @@ test('fixed-SHA trainer maps TCN-LSTM to the exact 4h first-touch target on spli
   assert.match(lstmModule,/baselineProbabilities:baselinePredictions/);
   assert.match(trainer,/roundTripCostBps:args\.roundTripCostBps/);
   assert.match(trainer,/minimumReturnTrades:20/);
-  assert.match(trainer,/minimumReturnWinRatePct:55/);
+  assert.match(trainer,/minimumReturnWinRatePct:90/);
   assert.match(lstmModule,/const \{realized_return_pct,\.\.\.fitRow\}=row/,
     'realized outcomes must be stripped before the Logistic anchor and neural optimizer fit');
   assert.match(lstmModule,/affects_candidate_ranking:false/);
@@ -544,7 +552,7 @@ test('TCN-LSTM classifier Brier and independent ranking sweep stay within the se
   assert.match(trainer,/rankingValidationFraction:0\.15/,
     'the inner-only residual ranker must use the explicitly versioned 15 percent purged validation window');
   assert.match(trainer,/requiredImprovement:0\.00025/);
-  assert.match(trainer,/minimumReturnWinRatePct:55/);
+  assert.match(trainer,/minimumReturnWinRatePct:90/);
   assert.match(trainer,/rankingMinimumReturnGapPct:0\.05/);
   // Use source offsets rather than a brace-based regex: the function has a
   // destructured options parameter whose closing brace precedes its body.

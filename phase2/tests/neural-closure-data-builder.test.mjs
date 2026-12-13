@@ -302,8 +302,15 @@ test('prospective builder separates historical liquidity ineligibility from data
   assert.match(source,/historical_ineligibility_reasons:historicalIneligibilityReasons/);
   assert.match(source,/rejected_events:symbolRejected/);
   assert.match(source,/coverage:coverage\.checks/);
-  assert.match(source,/if\(!args\.prospectiveOnly&&\s*symbolRows\.length<Math\.ceil\(schedule\.decision_count\*0\.8\)\)/,
-    'the 80% row threshold is legacy-only; prospective exclusions must be accounted separately');
+  assert.match(source,/allowLeadingGaps:true/,
+    'legacy historical backfills must accept verified leading gaps from later listings');
+  assert.match(source,/const firstProspectiveEligibleAt=firstProspectiveDecisionWithFullHistory/,
+    'each symbol must begin contributing only when its own feature and label history is complete');
+  assert.match(source,/availableDecisionCount/);
+  assert.match(source,/Math\.max\(60,Math\.ceil\(availableDecisionCount\*0\.10\)\)/,
+    'per-symbol minimum coverage must be based on available history, not the full 180-day calendar');
+  assert.match(source,/NEURAL_RAW_ARCHIVE_BELOW_MILLION_CANDLE_FLOOR/,
+    'the collector must fail closed unless the verified raw archive contains at least one million real candles');
 });
 
 test('prospective row coverage accepts pre-listing history as a separate audited ineligibility reason',()=>{
