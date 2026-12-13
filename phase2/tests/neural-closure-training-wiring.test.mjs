@@ -120,7 +120,7 @@ test('fixed-SHA trainer opts into the separate regime-local TCN V11 attention ch
   assert.match(trainer,/enableRegimeLocalTcnAttention:true/,
     'the four-hour fixed-SHA workflow must actually train attention specialists');
   assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:16384/,
-    'the V11 training budget must use the expanded, still-bounded 4,096-row research cap');
+    'the V11 training budget must use the expanded 16,384-row research cap');
   assert.match(trainer,/TEMPORAL_ATTENTION_MODEL_ARCHITECTURE/,
     'the saved model identity must use the V11 attention architecture');
 });
@@ -483,12 +483,12 @@ test('fixed-SHA temporal challengers use extended train-only epoch budgets witho
   const closure=await readFile(new URL('../core/neural-closure-contracts.mjs',import.meta.url),'utf8');
 
   // Three TCN seeds now request 18/24/36 epochs (75% / 100% / 150%
-  // profiles from the 24-epoch base) inside the immutable outer training
+  // profiles from the 36-epoch base) inside the immutable outer training
   // block. Train-only checkpointing is unchanged; selection remains separate.
   assert.match(trainer,/regimeLocalTcnPyramidEpochs:Math\.max\(18,Math\.min\(36,args\.epochs\)\)/);
   assert.match(trainer,/regimeLocalTcnMultiscaleEpochs:Math\.max\(18,Math\.min\(36,args\.epochs\)\)/);
   assert.match(trainer,/regimeLocalTcnAttentionEpochs:Math\.max\(18,Math\.min\(36,args\.epochs\)\)/);
-  assert.match(workflow,/--epochs 36/);
+  assert.match(workflow,/--epochs 24/);
   assert.match(workflow,/timeout-minutes: 90/);
   assert.match(trainer,/args\.epochs>36/);
   assert.match(trainer,/TEMPORAL_EPOCHS_MUST_BE_1_TO_36/);
@@ -497,7 +497,7 @@ test('fixed-SHA temporal challengers use extended train-only epoch budgets witho
   assert.match(temporal,/validation_or_holdout_used:false/);
   assert.match(temporal,/const effectiveEpochs=Math\.max\(1,Math\.min\(180/);
   assert.match(temporal,/epochs:Math\.max\(1,Math\.min\(36,Math\.trunc\(Number\(epochs\)\|\|6\)\)\)/,
-    'the regime-local trainer must not clip the new 24-epoch base schedule back to eight');
+    'the regime-local trainer must not clip the expanded 36-epoch base schedule');
   assert.match(temporal,/Math\.ceil\(baseEpochs\*1\.5\)/,
     'the third ensemble member must retain the 1.5x epoch profile');
 
@@ -506,8 +506,8 @@ test('fixed-SHA temporal challengers use extended train-only epoch budgets witho
   // training Brier-only, starts from zero residual, and sweeps regularization
   // plus locked temporal dropout while the independent rank sidecar stays active.
   for(const name of [
-    '4H_BRIER_RESIDUAL_BASE_LR0015_L2_0005_D000_E12','4H_BRIER_REG_LR0015_L2_005_D005_E12','4H_BRIER_REG_LR0010_L2_010_D010_E10','4H_BRIER_REG_LR00075_L2_020_D010_E10',
-    '4H_BRIER_REG_LR0010_L2_050_D015_E10','4H_BRIER_REG_LR0015_L2_020_D020_E08','4H_BRIER_REG_LR0020_L2_010_D015_E08','4H_BRIER_REG_LR00075_L2_050_D020_E08'
+    '4H_BRIER_RESIDUAL_BASE_LR0015_L2_0005_D000_E16','4H_BRIER_REG_LR0015_L2_005_D005_E16','4H_BRIER_REG_LR0010_L2_010_D010_E14','4H_BRIER_REG_LR00075_L2_020_D010_E14',
+    '4H_BRIER_REG_LR0010_L2_050_D015_E12','4H_BRIER_REG_LR0015_L2_020_D020_E12','4H_BRIER_REG_LR0020_L2_010_D015_E12','4H_BRIER_REG_LR00075_L2_050_D020_E12'
   ]) assert.ok(trainer.includes(name),'missing Brier generalization candidate '+name);
   assert.ok(trainer.includes("objective:'BRIER',rankingWeight:0"));
   assert.ok(trainer.includes("l2:0.05,dropout:0.15"));
@@ -784,9 +784,9 @@ test('pre-fitted tied ordered ranker preserves effective parameter count separat
 test('fixed 4h replay expands MLP and temporal training budgets while keeping outer validation and holdout out of fitting',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
   assert.match(trainer,/maxNeuralTrainingSamples:16384/,
-    'the MLP should be allowed to consume up to 8,192 outer-training rows');
+    'the MLP should be allowed to consume up to 16,384 outer-training rows');
   assert.match(trainer,/temporalOptions:\{\s*minTrainingSamples:240,\s*maxTrainingSamples:16384/,
-    'the shared TCN should be allowed to consume up to 8,192 outer-training rows');
+    'the shared TCN should be allowed to consume up to 16,384 outer-training rows');
   assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:16384/);
   assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:16384/);
   assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:16384/);
