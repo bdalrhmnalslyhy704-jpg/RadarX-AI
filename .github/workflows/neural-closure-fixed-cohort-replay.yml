@@ -1,4 +1,5 @@
 name: Build 224 Neural Closure — Replay Fixed Binance Spot Cohort
+# Expanded research budget: 16,384 temporal samples, 36 temporal epochs, 150 dense epochs.
 
 on:
   push:
