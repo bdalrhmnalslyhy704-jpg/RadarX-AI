@@ -119,7 +119,7 @@ test('fixed-SHA trainer opts into the separate regime-local TCN V11 attention ch
     'the trainer must use the dedicated V11 attention predictor');
   assert.match(trainer,/enableRegimeLocalTcnAttention:true/,
     'the four-hour fixed-SHA workflow must actually train attention specialists');
-  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:8192/,
+  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:16384/,
     'the V11 training budget must use the expanded, still-bounded 4,096-row research cap');
   assert.match(trainer,/TEMPORAL_ATTENTION_MODEL_ARCHITECTURE/,
     'the saved model identity must use the V11 attention architecture');
@@ -485,18 +485,18 @@ test('fixed-SHA temporal challengers use extended train-only epoch budgets witho
   // Three TCN seeds now request 18/24/36 epochs (75% / 100% / 150%
   // profiles from the 24-epoch base) inside the immutable outer training
   // block. Train-only checkpointing is unchanged; selection remains separate.
-  assert.match(trainer,/regimeLocalTcnPyramidEpochs:Math\.max\(12,Math\.min\(24,args\.epochs\)\)/);
-  assert.match(trainer,/regimeLocalTcnMultiscaleEpochs:Math\.max\(12,Math\.min\(24,args\.epochs\)\)/);
-  assert.match(trainer,/regimeLocalTcnAttentionEpochs:Math\.max\(12,Math\.min\(24,args\.epochs\)\)/);
-  assert.match(workflow,/--epochs 24/);
+  assert.match(trainer,/regimeLocalTcnPyramidEpochs:Math\.max\(18,Math\.min\(36,args\.epochs\)\)/);
+  assert.match(trainer,/regimeLocalTcnMultiscaleEpochs:Math\.max\(18,Math\.min\(36,args\.epochs\)\)/);
+  assert.match(trainer,/regimeLocalTcnAttentionEpochs:Math\.max\(18,Math\.min\(36,args\.epochs\)\)/);
+  assert.match(workflow,/--epochs 36/);
   assert.match(workflow,/timeout-minutes: 90/);
-  assert.match(trainer,/args\.epochs>24/);
-  assert.match(trainer,/TEMPORAL_EPOCHS_MUST_BE_1_TO_24/);
-  assert.match(trainer,/epochs:16,learningRate:0\.0015,l2:0\.001,[\s\S]*?objectiveMode:'BINARY_CROSS_ENTROPY',[\s\S]*?targetDefinition:NEURAL_CLOSURE_TARGET_DEFINITION/);
+  assert.match(trainer,/args\.epochs>36/);
+  assert.match(trainer,/TEMPORAL_EPOCHS_MUST_BE_1_TO_36/);
+  assert.match(trainer,/epochs:24,learningRate:0\.0015,l2:0\.001,[\s\S]*?objectiveMode:'BINARY_CROSS_ENTROPY',[\s\S]*?targetDefinition:NEURAL_CLOSURE_TARGET_DEFINITION/);
   assert.match(temporal,/monitor:'TRAINING_BLOCK_OBJECTIVE_ONLY'/);
   assert.match(temporal,/validation_or_holdout_used:false/);
   assert.match(temporal,/const effectiveEpochs=Math\.max\(1,Math\.min\(180/);
-  assert.match(temporal,/epochs:Math\.max\(1,Math\.min\(24,Math\.trunc\(Number\(epochs\)\|\|6\)\)\)/,
+  assert.match(temporal,/epochs:Math\.max\(1,Math\.min\(36,Math\.trunc\(Number\(epochs\)\|\|6\)\)\)/,
     'the regime-local trainer must not clip the new 24-epoch base schedule back to eight');
   assert.match(temporal,/Math\.ceil\(baseEpochs\*1\.5\)/,
     'the third ensemble member must retain the 1.5x epoch profile');
@@ -787,9 +787,9 @@ test('fixed 4h replay expands MLP and temporal training budgets while keeping ou
     'the MLP should be allowed to consume up to 8,192 outer-training rows');
   assert.match(trainer,/temporalOptions:\{\s*minTrainingSamples:240,\s*maxTrainingSamples:16384/,
     'the shared TCN should be allowed to consume up to 8,192 outer-training rows');
-  assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:8192/);
-  assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:8192/);
-  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:8192/);
+  assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:16384/);
+  assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:16384/);
+  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:16384/);
   assert.match(trainer,/requested_max_training_samples:16384/,
     'the report must state the same cap that the trainer actually requests');
   assert.match(trainer,/training_partition:'FIXED_SHA_OUTER_TRAIN_ONLY'/);

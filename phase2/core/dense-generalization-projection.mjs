@@ -329,7 +329,7 @@ export function fitDenseGeneralizationProjection(trainingRows,anchor,scaler,{
   const pDrop=clamp(dropout,0,0.45),reg=clamp(l2,0.001,0.5);
   const rankSize=Math.max(2,Math.min(12,Math.trunc(rank)));
   const hiddenSize=Math.max(6,Math.min(24,Math.trunc(hidden)));
-  const steps=Math.max(10,Math.min(100,Math.trunc(epochs)));
+  const steps=Math.max(10,Math.min(150,Math.trunc(epochs)));
   const rate=clamp(learningRate,0.001,0.03);
   const X=trainingRows.map(row=>transformVector(row.vector,scaler));
   const Y=trainingRows.map(row=>row.target);

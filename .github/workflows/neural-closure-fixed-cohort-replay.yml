@@ -24,6 +24,7 @@ on:
       - research/build224-neural-expanded-retrain-20261212
       - research/build224-neural-90pct-million-candle-retrain-20261213
       - research/build224-neural-16k-tcnlstm-ablation-20261213
+      - research/build224-neural-16k-36epoch-expansion-20261213
     paths:
       - 'phase2/core/temporal-lstm-hybrid.mjs'
       - 'phase2/core/hurdle-return-head.mjs'
@@ -47,7 +48,7 @@ jobs:
   replay:
     name: Rebenchmark challengers on the immutable 180-day Binance Spot cohort
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - name: Checkout exact candidate SHA
         uses: actions/checkout@v4
@@ -90,8 +91,8 @@ jobs:
           node --expose-gc phase2/tools/train-neural-closure-models.mjs \
             --input artifacts/neural-closure/dataset.json \
             --output artifacts/neural-closure-replay/fixed-sha-neural-benchmark.json \
-            --epochs 24 \
-            --denseEpochs 100 \
+            --epochs 36 \
+            --denseEpochs 150 \
             --minimumHoldoutTrades 100 \
             --minimumWinRatePct 90 \
             --maximumDrawdownPct 8 \

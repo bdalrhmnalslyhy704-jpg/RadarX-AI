@@ -97,7 +97,7 @@ if(HYBRID_FEATURE_NAMES.length!==TCN_LSTM_INPUT_CHANNELS||
 function argsMap(argv){
   const args={input:'artifacts/neural-closure/dataset.json',
     output:'reports/neural-closure/fixed-sha-benchmark.json',
-    epochs:8,denseEpochs:36,minimumHoldoutTrades:100,
+    epochs:36,denseEpochs:150,minimumHoldoutTrades:100,
     minimumWinRatePct:90,maximumDrawdownPct:8,roundTripCostBps:30,
     hurdleInnerOnly:false};
   for(let index=2;index<argv.length;index++){
@@ -116,10 +116,10 @@ function argsMap(argv){
     }else throw new Error('UNKNOWN_ARGUMENT:'+token);
     index++;
   }
-  if(!Number.isInteger(args.epochs)||args.epochs<1||args.epochs>24)
-    throw new Error('TEMPORAL_EPOCHS_MUST_BE_1_TO_24');
-  if(!Number.isInteger(args.denseEpochs)||args.denseEpochs<10||args.denseEpochs>100)
-    throw new Error('DENSE_EPOCHS_MUST_BE_10_TO_100');
+  if(!Number.isInteger(args.epochs)||args.epochs<1||args.epochs>36)
+    throw new Error('TEMPORAL_EPOCHS_MUST_BE_1_TO_36');
+  if(!Number.isInteger(args.denseEpochs)||args.denseEpochs<10||args.denseEpochs>150)
+    throw new Error('DENSE_EPOCHS_MUST_BE_10_TO_150');
   if(!Number.isInteger(args.minimumHoldoutTrades)||args.minimumHoldoutTrades<1)
     throw new Error('MINIMUM_HOLDOUT_TRADES_INVALID');
   if(!Number.isFinite(args.minimumWinRatePct)||args.minimumWinRatePct<0||args.minimumWinRatePct>100)
@@ -559,22 +559,22 @@ async function main(){
       minimumValidationSamples:80,
       minimumHoldoutSamples:80,
       liveHoldoutSamples:100,
-      epochs:Math.max(4,Math.min(10,args.epochs)),
+      epochs:Math.max(12,Math.min(36,args.epochs)),
       enableTemporalBoostedTree:true,
       // Independent pooling variants share the exact purged train/selection/
       // calibration/validation/holdout boundaries but keep separate weights.
-      // The 24-epoch base schedules members for 18/24/36 epochs; checkpointing
+      // The 36-epoch base schedules members for 27/36/54 epochs; checkpointing
       // monitors training loss only, while the disjoint selection block decides
       // whether any non-zero neural residual is allowed through.
       enableRegimeLocalTcnPyramid:true,
-      regimeLocalTcnPyramidMaxTrainingSamples:8192,
-      regimeLocalTcnPyramidEpochs:Math.max(12,Math.min(24,args.epochs)),
+      regimeLocalTcnPyramidMaxTrainingSamples:16384,
+      regimeLocalTcnPyramidEpochs:Math.max(18,Math.min(36,args.epochs)),
       enableRegimeLocalTcnMultiscale:true,
-      regimeLocalTcnMultiscaleMaxTrainingSamples:8192,
-      regimeLocalTcnMultiscaleEpochs:Math.max(12,Math.min(24,args.epochs)),
+      regimeLocalTcnMultiscaleMaxTrainingSamples:16384,
+      regimeLocalTcnMultiscaleEpochs:Math.max(18,Math.min(36,args.epochs)),
       enableRegimeLocalTcnAttention:true,
-      regimeLocalTcnAttentionMaxTrainingSamples:8192,
-      regimeLocalTcnAttentionEpochs:Math.max(12,Math.min(24,args.epochs))
+      regimeLocalTcnAttentionMaxTrainingSamples:16384,
+      regimeLocalTcnAttentionEpochs:Math.max(18,Math.min(36,args.epochs))
     }
   });
   const cognitiveArtifacts=cognitiveProfile.research_artifacts||{};
@@ -1495,21 +1495,21 @@ async function main(){
             // gradients improved pairwise rank loss but consistently degraded
             // Brier. Keep return ranking in its independent sidecar and use this
             // grid to search for a better-generalizing Brier residual instead.
-            {name:'4H_BRIER_RESIDUAL_BASE_LR0015_L2_0005_D000_E12',learningRate:0.0015,l2:0.0005,dropout:0,epochs:12,
+            {name:'4H_BRIER_RESIDUAL_BASE_LR0015_L2_0005_D000_E16',learningRate:0.0015,l2:0.0005,dropout:0,epochs:16,
               objective:'BRIER',rankingWeight:0},
-            {name:'4H_BRIER_REG_LR0015_L2_005_D005_E12',learningRate:0.0015,l2:0.005,dropout:0.05,epochs:12,
+            {name:'4H_BRIER_REG_LR0015_L2_005_D005_E16',learningRate:0.0015,l2:0.005,dropout:0.05,epochs:16,
               objective:'BRIER',rankingWeight:0},
-            {name:'4H_BRIER_REG_LR0010_L2_010_D010_E10',learningRate:0.0010,l2:0.01,dropout:0.10,epochs:10,
+            {name:'4H_BRIER_REG_LR0010_L2_010_D010_E14',learningRate:0.0010,l2:0.01,dropout:0.10,epochs:14,
               objective:'BRIER',rankingWeight:0},
-            {name:'4H_BRIER_REG_LR00075_L2_020_D010_E10',learningRate:0.00075,l2:0.02,dropout:0.10,epochs:10,
+            {name:'4H_BRIER_REG_LR00075_L2_020_D010_E14',learningRate:0.00075,l2:0.02,dropout:0.10,epochs:14,
               objective:'BRIER',rankingWeight:0},
-            {name:'4H_BRIER_REG_LR0010_L2_050_D015_E10',learningRate:0.0010,l2:0.05,dropout:0.15,epochs:10,
+            {name:'4H_BRIER_REG_LR0010_L2_050_D015_E12',learningRate:0.0010,l2:0.05,dropout:0.15,epochs:12,
               objective:'BRIER',rankingWeight:0},
-            {name:'4H_BRIER_REG_LR0015_L2_020_D020_E08',learningRate:0.0015,l2:0.02,dropout:0.20,epochs:8,
+            {name:'4H_BRIER_REG_LR0015_L2_020_D020_E12',learningRate:0.0015,l2:0.02,dropout:0.20,epochs:12,
               objective:'BRIER',rankingWeight:0},
-            {name:'4H_BRIER_REG_LR0020_L2_010_D015_E08',learningRate:0.0020,l2:0.01,dropout:0.15,epochs:8,
+            {name:'4H_BRIER_REG_LR0020_L2_010_D015_E12',learningRate:0.0020,l2:0.01,dropout:0.15,epochs:12,
               objective:'BRIER',rankingWeight:0},
-            {name:'4H_BRIER_REG_LR00075_L2_050_D020_E08',learningRate:0.00075,l2:0.05,dropout:0.20,epochs:8,
+            {name:'4H_BRIER_REG_LR00075_L2_050_D020_E12',learningRate:0.00075,l2:0.05,dropout:0.20,epochs:12,
               objective:'BRIER',rankingWeight:0}
           ]
         });
@@ -2098,7 +2098,7 @@ async function main(){
       minimumValidationRows:80,
       minimumTestRows:80,
       embargoMs:NEURAL_CLOSURE_HORIZON_MS,
-      epochs:4,
+      epochs:8,
       roundTripCostBps:args.roundTripCostBps,
       targetDefinition:NEURAL_CLOSURE_TARGET_DEFINITION
     });
@@ -2106,7 +2106,7 @@ async function main(){
     // Refit the deployable research artifact on all outer-training rows only.
     // No outer-validation or final-holdout labels enter fitting or selection.
     hybridFit=trainHybridTcnAttention(split.train,{
-      epochs:16,learningRate:0.0015,l2:0.001,
+      epochs:24,learningRate:0.0015,l2:0.001,
       objectiveMode:'BINARY_CROSS_ENTROPY',
       targetDefinition:NEURAL_CLOSURE_TARGET_DEFINITION
     });
