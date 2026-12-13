@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import {readFile,mkdir,writeFile,rename} from 'node:fs/promises';
+import {mkdir,writeFile,rename} from 'node:fs/promises';
 import {dirname,resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
 
 import {
   NEURAL_CLOSURE_DATASET_SCHEMA
 } from '../core/neural-closure-data-builder.mjs';
+import {readJsonObjectWithStreamingArray} from '../core/streaming-json-array-reader.mjs';
 import {
   NEURAL_CLOSURE_HORIZON_MS,NEURAL_CLOSURE_TARGET_DEFINITION,
   NEURAL_CLOSURE_TARGET_SEMANTICS,NEURAL_CLOSURE_MIN_CLASS_SUPPORT,
@@ -273,9 +274,11 @@ async function main(){
   const sourceCommitSha=String(process.env.GITHUB_SHA||'').toLowerCase();
   if(!/^[a-f0-9]{40}$/.test(sourceCommitSha))
     throw new Error('MODEL_SOURCE_COMMIT_SHA_REQUIRED');
-  let inputBytes=await readFile(inputPath);
-  const inputFileSha256=sha256(inputBytes);
-  let input=JSON.parse(inputBytes.toString('utf8'));
+  // Cohorts with full 24x29 temporal history can exceed Node's maximum
+  // single-string size. Parse the top-level rows array incrementally while
+  // hashing original bytes in the same pass; never truncate or downsample it.
+  const {document:input,sha256:inputFileSha256}=
+    await readJsonObjectWithStreamingArray(inputPath,{arrayKey:'rows'});
   if(input?.schema!==NEURAL_CLOSURE_DATASET_SCHEMA||!Array.isArray(input.rows))
     throw new Error('NEURAL_CLOSURE_DATASET_SCHEMA_INVALID');
   const datasetSourceCommitSha=input.source_commit_sha??null;
@@ -358,7 +361,6 @@ async function main(){
   // so one full Buffer and one row-envelope array do not live beside the models.
   input.rows=null;
   input=null;
-  inputBytes=null;
   if(global.gc)global.gc();
   if(rows.length<600)throw new Error('NEURAL_CLOSURE_DATASET_BELOW_600_ROWS');
   if(rows.some(row=>!Array.isArray(row.temporal_feature_names)||
