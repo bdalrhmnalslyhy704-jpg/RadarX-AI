@@ -534,8 +534,8 @@ test('TCN-LSTM classifier Brier and independent ranking sweep stay within the se
     .map(match=>match[1]);
   assert.equal(candidateNames.length,8,'grid must stay within the selector hard cap');
   assert.deepEqual(candidateNames,[
-    '4H_BRIER_RESIDUAL_BASE_LR0015_L2_0005_D000_E12','4H_BRIER_REG_LR0015_L2_005_D005_E12','4H_BRIER_REG_LR0010_L2_010_D010_E10','4H_BRIER_REG_LR00075_L2_020_D010_E10',
-    '4H_BRIER_REG_LR0010_L2_050_D015_E10','4H_BRIER_REG_LR0015_L2_020_D020_E08','4H_BRIER_REG_LR0020_L2_010_D015_E08','4H_BRIER_REG_LR00075_L2_050_D020_E08'
+    '4H_BRIER_RESIDUAL_BASE_LR0015_L2_0005_D000_E16','4H_BRIER_REG_LR0015_L2_005_D005_E16','4H_BRIER_REG_LR0010_L2_010_D010_E14','4H_BRIER_REG_LR00075_L2_020_D010_E14',
+    '4H_BRIER_REG_LR0010_L2_050_D015_E12','4H_BRIER_REG_LR0015_L2_020_D020_E12','4H_BRIER_REG_LR0020_L2_010_D015_E12','4H_BRIER_REG_LR00075_L2_050_D020_E12'
   ]);
   assert.equal((candidateBlock[1].match(/objective:'BRIER',rankingWeight:0/g)||[]).length,8,
     'all eight candidates must train the probability head with pure Brier loss');
