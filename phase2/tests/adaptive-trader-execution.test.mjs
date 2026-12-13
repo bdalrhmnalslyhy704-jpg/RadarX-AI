@@ -99,6 +99,46 @@ test('mainnet requires an explicit confirmation string and a small order/loss ca
   assert.equal(enabled.daily_loss_limit_usdt,2);
   assert.equal(JSON.stringify(enabled).includes('test-secret-only'),false);
 });
+test('mainnet status remains paper while gated and identifies an existing live position even when halted',()=>{
+  const store=fakeStore();
+  const env={...goodEnv,RADARX_ADAPTIVE_TRADER_NETWORK:'LIVE',
+    RADARX_ADAPTIVE_TRADER_LIVE_CONFIRMATION:'RADARX_SPOT_LIVE_TRADING_CONFIRMED'};
+  const controller=new AdaptiveTraderExecutionController({store,env,clientFactory:()=>fakeExchange(),logger:{warn(){},error(){}}});
+  const waiting=controller.snapshot();
+  assert.equal(waiting.mode,'WAITING_FOR_PAPER_VALIDATION');
+  assert.equal(waiting.paper_trading,true);
+  assert.equal(waiting.real_order_execution,false);
+  assert.equal(waiting.live_order_submission_enabled,false);
+  assert.equal(controller.safeConfiguration().real_order_execution,false);
+
+  controller.state.paper_validation_ready=true;
+  controller.state.neural_validation_ready=true;
+  controller.state.preflight_status='READY';
+  controller.state.last_preflight_at=Date.now();
+  controller.state.market_learning_ready=false;
+  const learnedGateClosed=controller.snapshot();
+  assert.equal(learnedGateClosed.mode,'LIVE_SPOT_GATED');
+  assert.equal(learnedGateClosed.real_order_execution,true);
+  assert.equal(learnedGateClosed.live_order_submission_enabled,false,
+    'the order-ready indicator must stay closed until the 100-outcome learning gate is present');
+  controller.state.market_learning_ready=true;
+  controller.state.last_valid_snapshot_at=Date.now();
+  assert.equal(controller.snapshot().live_order_submission_enabled,true);
+  controller.state.last_valid_snapshot_at=Date.now()-120_001;
+  assert.equal(controller.snapshot().live_order_submission_enabled,false,
+    'a successful old snapshot must not keep live order submission ready');
+
+  controller.state.open_position={symbol:'TESTUSDT',protection_status:'ACTIVE'};
+  controller.state.halted=true;
+  controller.state.halt_reason='KILL_SWITCH';
+  const halted=controller.snapshot();
+  assert.equal(halted.mode,'HALTED');
+  assert.equal(halted.paper_trading,false);
+  assert.equal(halted.real_order_execution,true);
+  assert.equal(halted.live_order_submission_enabled,false);
+  assert.equal(controller.safeConfiguration().real_order_execution,true);
+});
+
 test('mainnet remains locked until the server paper portfolio proves minimum performance',async()=>{
   const store=fakeStore();const exchange=fakeExchange();
   const env={...goodEnv,RADARX_ADAPTIVE_TRADER_NETWORK:'LIVE',
@@ -271,6 +311,19 @@ test('quantity and price rounding obey exchange filters without rounding quantit
   assert.equal(roundUpToStep(1.231,0.01),1.24);
   assert.equal(roundDownToStep(1,0),null);
 });
+test('signed Binance client bounds network waits and marks an uncertain order POST as indeterminate',async()=>{
+  const client=new BinanceSpotSignedClient({
+    apiKey:'test-key',apiSecret:'test-secret',requestTimeoutMs:250,
+    fetchImpl:async(_url,{signal})=>new Promise((_,reject)=>{
+      signal.addEventListener('abort',()=>reject(new Error('fixture abort observed')),{once:true});
+    })
+  });
+  await assert.rejects(
+    ()=>client.request('POST','/api/v3/order',{symbol:'TESTUSDT',side:'BUY',type:'MARKET'},{signed:true}),
+    error=>error.message==='BINANCE_REQUEST_TIMEOUT'&&error.indeterminate===true
+  );
+});
+
 test('signed Binance client signs the exact timestamped payload and only uses the allowlisted origin',async()=>{
   let captured=null;
   const clock=()=>1700000000000;

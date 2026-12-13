@@ -990,6 +990,12 @@ recordServerPaperPortfolio(snapshot,now){
     const publicCognitive=publicCognitiveProfile(internalCognitive);
     const status=!this.enabled?'STOPPED':this.inFlight?'SCANNING':this.state.last_error?'DEGRADED':
       this.state.last_summary?'RUNNING':'STARTING';
+    const execution=this.executionController?.snapshot?.()||{
+      mode:'PAPER_ONLY',enabled:false,requested:false,paper_trading:true,real_order_execution:false,
+      block_reasons:['LIVE_EXECUTION_CONTROLLER_NOT_CONFIGURED']
+    };
+    const realOrderExecution=execution.real_order_execution===true;
+    const paperTrading=execution.paper_trading===true&&!realOrderExecution;
     return {
       scanner_contract:'SERVER_DRIVEN_SCAN_V2',
       cognitive_model_contract:COGNITIVE_MODEL_BUILD_CONTRACT,
@@ -1043,11 +1049,9 @@ recordServerPaperPortfolio(snapshot,now){
         activity:this.state.paper_activity||null
       },
       missed_movers:(this.state.missed_movers||[]).slice(0,100),
-      paper_trading:true,real_order_execution:false,confidence_score:'UNKNOWN',
-      execution:this.executionController?.snapshot?.()||{
-        mode:'PAPER_ONLY',enabled:false,requested:false,paper_trading:true,real_order_execution:false,
-        block_reasons:['LIVE_EXECUTION_CONTROLLER_NOT_CONFIGURED']
-      },
+      paper_trading:paperTrading,real_order_execution:realOrderExecution,confidence_score:'UNKNOWN',
+      live_order_submission_enabled:execution.live_order_submission_enabled===true,
+      execution,
       last_execution_result:this.lastExecutionResult,
       memory:{resolved_samples:this.trainingSamples().filter(row=>row.outcome).length,
         unresolved_samples:this.trainingSamples().filter(row=>!row.outcome).length,
