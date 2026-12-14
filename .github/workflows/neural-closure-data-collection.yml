@@ -47,9 +47,9 @@ on:
         default: '180'
         type: string
       max_symbols:
-        description: 'Maximum eligible USDT Spot symbols (10–500; default 500; all eligible included)'
+        description: 'Maximum eligible USDT Spot symbols (10–1000; default 1000; all eligible included)'
         required: true
-        default: '500'
+        default: '1000'
         type: string
 
 permissions:
@@ -87,7 +87,7 @@ jobs:
       - name: Build a 180-day first-touch cohort from the official public Spot API
         env:
           DAYS: ${{ inputs.days || '180' }}
-          MAX_SYMBOLS: ${{ inputs.max_symbols || '500' }}
+          MAX_SYMBOLS: ${{ inputs.max_symbols || '1000' }}
         run: |
           node --expose-gc --max-old-space-size=4096 phase2/tools/build-neural-closure-dataset.mjs \
             --days "$DAYS" \

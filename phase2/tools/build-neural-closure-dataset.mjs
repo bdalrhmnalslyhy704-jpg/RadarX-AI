@@ -62,8 +62,8 @@ function parseArgs(argv){
   }
   if(!Number.isInteger(result.days)||result.days<60||result.days>180)
     throw new Error('DAYS_MUST_BE_AN_INTEGER_FROM_60_TO_180');
-  if(!Number.isInteger(result.maxSymbols)||result.maxSymbols<10||result.maxSymbols>500)
-    throw new Error('MAX_SYMBOLS_MUST_BE_AN_INTEGER_FROM_10_TO_500');
+  if(!Number.isInteger(result.maxSymbols)||result.maxSymbols<10||result.maxSymbols>1000)
+    throw new Error('MAX_SYMBOLS_MUST_BE_AN_INTEGER_FROM_10_TO_1000');
   if(!Number.isInteger(result.minSymbols)||result.minSymbols<10||
     result.minSymbols>result.maxSymbols)
     throw new Error('MIN_SYMBOLS_MUST_BE_AT_LEAST_10_AND_NOT_EXCEED_MAX_SYMBOLS');

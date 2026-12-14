@@ -294,7 +294,7 @@ async function main(){
     'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3';
   const candidatePrefilter=input.universe?.candidate_prefilter??{};
   const sharedCandidateUniverseValid=Number.isInteger(maximumCandidateSymbols)&&
-    maximumCandidateSymbols>=10&&maximumCandidateSymbols<=500&&
+    maximumCandidateSymbols>=10&&maximumCandidateSymbols<=1000&&
     Number(candidatePrefilter.maximum_symbols)===maximumCandidateSymbols;
   const legacyCandidateUniverseValid=input.universe?.selection===expectedUniverseSelection&&
     maximumCandidateSymbols<=100&&sharedCandidateUniverseValid;

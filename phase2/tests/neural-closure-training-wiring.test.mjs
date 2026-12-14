@@ -87,7 +87,7 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.ok(prospectiveWorkflow.includes('default: "500"'));
   assert.match(prospectiveWorkflow,/all_eligible_candidates_included!==true/);
   assert.match(trainer,/expectedUniverseSelection/);
-  assert.match(trainer,/maximumCandidateSymbols>=10&&maximumCandidateSymbols<=500/);
+  assert.match(trainer,/maximumCandidateSymbols>=10&&maximumCandidateSymbols<=1000/);
   assert.match(trainer,/expandedUniverseSelection/);
   assert.match(trainer,/legacyCandidateUniverseValid/);
   assert.match(trainer,/expandedCandidateUniverseValid/);
@@ -105,10 +105,10 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.ok(workflow.includes('--epochs 36'));
   assert.ok(workflow.includes('--denseEpochs 150'));
   assert.ok(workflow.includes('--minimumWinRatePct 90'));
-  assert.ok(workflow.includes("MAX_SYMBOLS: ${{ inputs.max_symbols || '500' }}"),
-    'push-triggered collection must use the documented all-eligible 500-symbol cap when no manual input is supplied');
-  assert.ok(workflow.includes("default: '500'"),
-    'manual workflow dispatch must retain the documented 500-symbol safety cap');
+  assert.ok(workflow.includes("MAX_SYMBOLS: ${{ inputs.max_symbols || '1000' }}"),
+    'push-triggered collection must use the documented all-eligible 1,000-symbol cap when no manual input is supplied');
+  assert.ok(workflow.includes("default: '1000'"),
+    'manual workflow dispatch must retain the documented 1,000-symbol safety cap');
   assert.ok(workflow.includes('--maxSymbols "$MAX_SYMBOLS"'),
     'the selected workflow universe must be passed to the collector');
 });
