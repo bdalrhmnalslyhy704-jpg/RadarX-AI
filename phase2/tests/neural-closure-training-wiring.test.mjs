@@ -75,6 +75,7 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(universeHelper,/includeAllEligible/);
   assert.match(universeHelper,/ELIGIBLE_UNIVERSE_EXCEEDS_CONFIGURED_MAX_SYMBOLS/);
   assert.match(collector,/includeAllEligible:args\.includeAllEligible===true\|\|args\.prospectiveOnly===true/);
+  assert.match(collector,/historicalEligibilityOnly:args\.includeAllEligible===true\|\|args\.prospectiveOnly===true/,\n    'the all-eligible backfill must not filter on current 24h ticker volume');
   assert.match(collector,/allowLeadingGaps:true/,
     'verified listing-history gaps must not exclude a symbol from an otherwise complete backfill');
   assert.match(collector,/const firstProspectiveEligibleAt=firstProspectiveDecisionWithFullHistory/);

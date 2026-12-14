@@ -10,6 +10,7 @@ on:
       - research/build224-neural-expanded-retrain-20261212
       - research/build224-neural-90pct-million-candle-retrain-20261213
       - research/build224-all-eligible-candle-expansion-20261214
+      - research/build224-all-eligible-trainer-compat-20261214
     paths:
       - '.github/workflows/neural-closure-data-collection.yml'
       - 'phase2/core/neural-closure-data-builder.mjs'

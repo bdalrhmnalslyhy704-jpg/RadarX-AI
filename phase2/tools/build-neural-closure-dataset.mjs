@@ -254,7 +254,7 @@ async function main(){
     minimumQuoteVolume:args.minQuoteVolumeUsdt,
     maxSymbols:args.maxSymbols,
     includeAllEligible:args.includeAllEligible===true||args.prospectiveOnly===true,
-    historicalEligibilityOnly:args.prospectiveOnly===true
+    historicalEligibilityOnly:args.includeAllEligible===true||args.prospectiveOnly===true
   });
   if(universe.selected.length<args.minSymbols)
     throw new Error('LIQUIDITY_UNIVERSE_BELOW_MIN_SYMBOLS:'+universe.selected.length);
