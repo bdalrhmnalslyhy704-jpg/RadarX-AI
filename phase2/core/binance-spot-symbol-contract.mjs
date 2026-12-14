@@ -5,7 +5,7 @@
  * alphabet aligned with the archive guardian, which permits underscore and
  * hyphen characters in official market identifiers.
  */
-export const BINANCE_SPOT_USDT_SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9_-]{0,31}USDT$/;
+export const BINANCE_SPOT_USDT_SYMBOL_PATTERN = /^[\\p{L}\\p{N}][\\p{L}\\p{N}_-]{0,31}USDT$/u/;
 
 export function normalizeBinanceSpotUsdtSymbol(value) {
   if (value === null || value === undefined) return null;
