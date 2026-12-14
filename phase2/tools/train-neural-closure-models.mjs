@@ -345,8 +345,7 @@ async function main(){
   };
   const historicalPolicy=input.universe?.historical_eligibility??{};
   const historicalMinimum=Number(input.universe?.minimum_quote_volume_24h_usdt);
-  if(input.universe?.selection!==expectedUniverseSelection||
-    !validCandidateUniverse||
+  if(!validCandidateUniverse||
     historicalPolicy.method!==
       'SUM_OF_96_CLOSED_15M_KLINE_QUOTE_VOLUME_AT_EACH_DECISION_CLOSE'||
     historicalPolicy.interval!=='15m'||
