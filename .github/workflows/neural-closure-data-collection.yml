@@ -9,6 +9,7 @@ on:
       - research/build224-neural-universe-expansion-20261119
       - research/build224-neural-expanded-retrain-20261212
       - research/build224-neural-90pct-million-candle-retrain-20261213
+      - research/build224-all-eligible-candle-expansion-20261214
     paths:
       - '.github/workflows/neural-closure-data-collection.yml'
       - 'phase2/core/neural-closure-data-builder.mjs'
@@ -18,9 +19,12 @@ on:
       - 'phase2/tools/build-neural-closure-dataset.mjs'
       - 'phase2/core/neural-closure-json-writer.mjs'
       - 'phase2/core/neural-closure-raw-archive.mjs'
+      - 'phase2/core/neural-closure-universe.mjs'
+      - 'phase2/core/binance-spot-symbol-contract.mjs'
       - 'phase2/core/binance-server-retry-policy.mjs'
       - 'phase2/tests/neural-closure-contracts.test.mjs'
       - 'phase2/tests/neural-closure-data-builder.test.mjs'
+      - 'phase2/tests/binance-spot-symbol-contract.test.mjs'
   pull_request:
     branches:
       - research/build224-point-in-time-liquidity-20261117
@@ -41,9 +45,9 @@ on:
         default: '180'
         type: string
       max_symbols:
-        description: 'Maximum USDT Spot symbols (10–100; default 100)'
+        description: 'Maximum eligible USDT Spot symbols (10–200; default 200; all eligible included)'
         required: true
-        default: '100'
+        default: '200'
         type: string
 
 permissions:
@@ -77,11 +81,11 @@ jobs:
           node --check phase2/core/neural-closure-data-builder.mjs
           node --check phase2/tools/build-neural-closure-dataset.mjs
           node --check phase2/tools/train-neural-closure-models.mjs
-          node --test phase2/tests/neural-closure-data-builder.test.mjs
+          node --test phase2/tests/binance-spot-symbol-contract.test.mjs phase2/tests/neural-closure-data-builder.test.mjs
       - name: Build a 180-day first-touch cohort from the official public Spot API
         env:
           DAYS: ${{ inputs.days || '180' }}
-          MAX_SYMBOLS: ${{ inputs.max_symbols || '100' }}
+          MAX_SYMBOLS: ${{ inputs.max_symbols || '200' }}
         run: |
           node --expose-gc --max-old-space-size=3072 phase2/tools/build-neural-closure-dataset.mjs \
             --days "$DAYS" \
@@ -92,7 +96,7 @@ jobs:
             --archiveDir artifacts/neural-closure/raw
       - name: Train neural challengers on one fixed-SHA first-touch cohort
         env:
-          NODE_OPTIONS: --max-old-space-size=3072
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           node --expose-gc phase2/tools/train-neural-closure-models.mjs \
             --input artifacts/neural-closure/dataset.json \
