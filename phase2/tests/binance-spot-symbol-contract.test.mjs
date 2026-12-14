@@ -9,7 +9,7 @@ import {writeRawSpotKlineArchive} from '../core/neural-closure-raw-archive.mjs';
 import {verifyBinanceRawArchives} from '../core/neural-closure-archive-guardian.mjs';
 
 test('Binance Spot USDT symbol contract normalizes official pair identifiers consistently',()=>{
-  for(const symbol of ['BTCUSDT','1000SATSUSDT','AB-CDUSDT','AB_CDUSDT']){
+  for(const symbol of ['BTCUSDT','1000SATSUSDT','AB-CDUSDT','AB_CDUSDT','币安人生USDT','牛来USDT']){
     assert.equal(normalizeBinanceSpotUsdtSymbol(symbol),symbol);
     assert.equal(normalizeBinanceSpotUsdtSymbol(symbol.toLowerCase()),symbol);
   }
@@ -24,7 +24,7 @@ test('Binance Spot USDT symbol contract rejects malformed or non-USDT identifier
 test('raw archive writer and archive guardian accept the same official symbol alphabet',async()=>{
   const archiveDirectory=await mkdtemp(join(tmpdir(),'radarx-raw-symbol-contract-'));
   try{
-    for(const symbol of ['BTCUSDT','AB-CDUSDT','AB_CDUSDT']){
+    for(const symbol of ['BTCUSDT','AB-CDUSDT','AB_CDUSDT','币安人生USDT','牛来USDT']){
       const record=await writeRawSpotKlineArchive({
         symbol,interval:'1m',rawRows:[],archiveDir:archiveDirectory
       });
