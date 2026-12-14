@@ -35,6 +35,7 @@ on:
       - 'phase2/core/neural-closure-data-builder.mjs'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
       - 'phase2/tools/train-neural-closure-models.mjs'
+      - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - 'phase2/tests/neural-closure-data-builder.test.mjs'
       - 'phase2/tests/neural-closure-contracts.test.mjs'
       - 'phase2/tests/neural-closure-training-wiring.test.mjs'
