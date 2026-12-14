@@ -286,26 +286,57 @@ async function main(){
     ?input.universe.symbol_results.filter(item=>item?.status==='INCLUDED')
       .map(item=>String(item.symbol??'').toUpperCase()).filter(Boolean)
     :[];
-  // Preserve the frozen top-50 cohort while admitting new point-in-time cohorts up to 100 candidates.
+  // Accept the frozen legacy top-N contract and the expanded all-eligible Spot contract.
+  // The latter must prove that the collector did not silently truncate the eligible universe.
   const maximumCandidateSymbols=Number(input.universe?.maximum_symbols);
   const expectedUniverseSelection=`CURRENT_TOP_${maximumCandidateSymbols}_CANDIDATE_PREFILTER_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V1`;
-  const validCandidateUniverse=Number.isInteger(maximumCandidateSymbols)&&
-    maximumCandidateSymbols>=10&&maximumCandidateSymbols<=100&&
-    Number(input.universe?.candidate_prefilter?.maximum_symbols)===maximumCandidateSymbols;
+  const expandedUniverseSelection=
+    'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3';
+  const candidatePrefilter=input.universe?.candidate_prefilter??{};
+  const sharedCandidateUniverseValid=Number.isInteger(maximumCandidateSymbols)&&
+    maximumCandidateSymbols>=10&&maximumCandidateSymbols<=500&&
+    Number(candidatePrefilter.maximum_symbols)===maximumCandidateSymbols;
+  const legacyCandidateUniverseValid=input.universe?.selection===expectedUniverseSelection&&
+    maximumCandidateSymbols<=100&&sharedCandidateUniverseValid;
+  const expandedCandidateUniverseValid=input.universe?.selection===expandedUniverseSelection&&
+    sharedCandidateUniverseValid&&
+    candidatePrefilter.method==='CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_STATUS_ONLY'&&
+    candidatePrefilter.exclusion_policy===
+      'EXCLUDES_STABLE_BASE_ASSETS_AND_LEVERAGED_SUFFIXES'&&
+    candidatePrefilter.current_24h_ticker_used_for_eligibility===false&&
+    candidatePrefilter.current_24h_ticker_used_for_ordering===false&&
+    candidatePrefilter.all_eligible_candidates_included===true&&
+    input.universe?.all_eligible_candidates_included===true&&
+    Number(candidatePrefilter.eligible_candidate_count)===
+      Number(candidatePrefilter.selected_candidate_count)&&
+    Number(candidatePrefilter.selected_candidate_count)===selectedSymbols.length&&
+    Number(input.universe?.eligible_candidate_count)===selectedSymbols.length&&
+    Number(input.universe?.selected_candidate_count)===selectedSymbols.length&&
+    candidatePrefilter.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
+    input.universe?.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
+    selectedSymbols.length<=maximumCandidateSymbols;
+  const validCandidateUniverse=legacyCandidateUniverseValid||expandedCandidateUniverseValid;
+  const isExpandedUniverse=expandedCandidateUniverseValid;
   const datasetScope={
     market_data_source:input.data_quality?.source??null,
     market_data_endpoint:input.market_data_endpoint??null,
     universe_selection:input.universe?.selection??null,
     candidate_prefilter:input.universe?.candidate_prefilter??null,
+    candidate_selection_mode:isExpandedUniverse?'ALL_ELIGIBLE_CURRENT_BINANCE_SPOT_USDT':'LEGACY_TOP_N_PREFILTER',
     historical_liquidity_eligibility:input.universe?.historical_eligibility??null,
     minimum_quote_volume_24h_usdt:input.universe?.minimum_quote_volume_24h_usdt??null,
+    eligible_candidate_count:input.universe?.eligible_candidate_count??null,
+    selected_candidate_count:input.universe?.selected_candidate_count??selectedSymbols.length,
+    all_eligible_candidates_included:input.universe?.all_eligible_candidates_included===true,
     selected_symbol_count:selectedSymbols.length,
     included_symbol_count:includedSymbols.length,
     selected_symbols:selectedSymbols,
     included_symbols:includedSymbols,
     survivorship_bias_warning:input.universe?.survivorship_bias_warning===true,
     historical_delisted_asset_coverage:false,
-    interpretation:`POINT_IN_TIME_24H_LIQUIDITY_WITHIN_CURRENT_TOP_${maximumCandidateSymbols}_CANDIDATE_PREFILTER; HISTORICAL_DELISTED_PAIRS_NOT_COVERED`
+    interpretation:isExpandedUniverse
+      ?'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_CANDIDATES_WITH_POINT_IN_TIME_24H_LIQUIDITY_GATE; HISTORICAL_DELISTED_PAIRS_NOT_COVERED'
+      :`POINT_IN_TIME_24H_LIQUIDITY_WITHIN_CURRENT_TOP_${maximumCandidateSymbols}_CANDIDATE_PREFILTER; HISTORICAL_DELISTED_PAIRS_NOT_COVERED`
   };
   const historicalPolicy=input.universe?.historical_eligibility??{};
   const historicalMinimum=Number(input.universe?.minimum_quote_volume_24h_usdt);
