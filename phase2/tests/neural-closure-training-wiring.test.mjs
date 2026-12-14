@@ -64,7 +64,7 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   const policy=await readFile(new URL('../core/neural-closure-data-builder.mjs',import.meta.url),'utf8');
   const workflow=await readFile(new URL('../../.github/workflows/neural-closure-data-collection.yml',import.meta.url),'utf8');
   assert.match(collector,/maxSymbols:200,minSymbols:40/);
-  assert.match(collector,/result\.maxSymbols>500/);
+  assert.match(collector,/result\.maxSymbols>1000/);
   assert.match(collector,/VALIDATED_SYMBOL_COUNT_BELOW_MINIMUM/);
   assert.match(collector,/REJECTED_INCOMPLETE_RAW_ARCHIVE/);
   assert.match(collector,/REJECTED_LOW_VALID_EVENT_COVERAGE/);
@@ -75,7 +75,8 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(universeHelper,/includeAllEligible/);
   assert.match(universeHelper,/ELIGIBLE_UNIVERSE_EXCEEDS_CONFIGURED_MAX_SYMBOLS/);
   assert.match(collector,/includeAllEligible:args\.includeAllEligible===true\|\|args\.prospectiveOnly===true/);
-  assert.match(collector,/historicalEligibilityOnly:args\.includeAllEligible===true\|\|args\.prospectiveOnly===true/,\n    'the all-eligible backfill must not filter on current 24h ticker volume');
+  assert.match(collector,/historicalEligibilityOnly:args\.includeAllEligible===true\|\|args\.prospectiveOnly===true/,
+    'the all-eligible backfill must not filter on current 24h ticker volume');
   assert.match(collector,/allowLeadingGaps:true/,
     'verified listing-history gaps must not exclude a symbol from an otherwise complete backfill');
   assert.match(collector,/const firstProspectiveEligibleAt=firstProspectiveDecisionWithFullHistory/);
