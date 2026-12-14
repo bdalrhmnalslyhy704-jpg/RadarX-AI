@@ -15,6 +15,7 @@ on:
       - research/build224-tcn-lstm-shared-loss-20261120
       - research/build224-neural-inner-gate-outer-isolation-20261121
       - research/build224-all-eligible-candle-expansion-20261214
+      - research/build224-all-eligible-trainer-compat-20261214
     paths:
       - '.github/workflows/neural-closure-regression.yml'
       - 'phase2/core/neural-closure-contracts.mjs'
