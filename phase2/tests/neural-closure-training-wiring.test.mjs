@@ -92,7 +92,8 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(trainer,/expandedUniverseSelection/);
   assert.match(trainer,/legacyCandidateUniverseValid/);
   assert.match(trainer,/expandedCandidateUniverseValid/);
-  assert.match(trainer,/if\\(!validCandidateUniverse\\|\\|/);
+  assert.ok(trainer.includes('if(!validCandidateUniverse||'),
+    'the trainer must accept either explicitly validated universe contract');
   assert.match(trainer,/all_eligible_candidates_included===true/);
   assert.match(trainer,/FAIL_CLOSED_NO_TOP_N_TRUNCATION/);
   assert.match(trainer,/current_24h_ticker_volume_is_diagnostic_only===true/);
