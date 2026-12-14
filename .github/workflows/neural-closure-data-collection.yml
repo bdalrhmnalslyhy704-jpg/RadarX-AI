@@ -19,6 +19,7 @@ on:
       - 'phase2/tools/build-neural-closure-dataset.mjs'
       - 'phase2/core/neural-closure-json-writer.mjs'
       - 'phase2/core/neural-closure-raw-archive.mjs'
+      - 'phase2/core/neural-closure-archive-guardian.mjs'
       - 'phase2/core/neural-closure-universe.mjs'
       - 'phase2/core/binance-spot-symbol-contract.mjs'
       - 'phase2/core/binance-server-retry-policy.mjs'
