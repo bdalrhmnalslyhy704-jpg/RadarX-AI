@@ -1,3 +1,5 @@
+import {normalizeBinanceSpotUsdtSymbol} from './binance-spot-symbol-contract.mjs';
+
 const STABLE_BASE_ASSETS=new Set([
   'USDC','BUSD','TUSD','FDUSD','USDP','DAI','USDE','EUR','AEUR',
   'EURI','TRY','BRL','BIDR','IDRT','UST','USTC','PAXG'
@@ -22,9 +24,16 @@ export function selectBinanceSpotUsdtUniverse(exchangeInfo,tickers,{
     typeof historicalEligibilityOnly!=='boolean')
     throw new TypeError('BINANCE_SPOT_USDT_UNIVERSE_ARGUMENTS_INVALID');
   const tickerMap=new Map(tickers.map(item=>[String(item?.symbol??''),item]));
-  const allowed=exchangeInfo.symbols.filter(item=>
+  const spotUsdtCandidates=exchangeInfo.symbols.filter(item=>
     item?.status==='TRADING'&&item?.quoteAsset==='USDT'&&
-    item?.isSpotTradingAllowed===true&&
+    item?.isSpotTradingAllowed===true);
+  const malformedSymbols=spotUsdtCandidates
+    .map(item=>String(item?.symbol??'').trim())
+    .filter(symbol=>normalizeBinanceSpotUsdtSymbol(symbol)===null);
+  if(malformedSymbols.length)
+    throw new Error('BINANCE_SPOT_USDT_UNIVERSE_SYMBOL_FORMAT_INVALID:'+
+      JSON.stringify(malformedSymbols.slice(0,10)));
+  const allowed=spotUsdtCandidates.filter(item=>
     !STABLE_BASE_ASSETS.has(String(item?.baseAsset||'').toUpperCase())&&
     !/(UP|DOWN|BULL|BEAR)$/.test(String(item?.baseAsset||'').toUpperCase()));
   const eligible=allowed.map(symbol=>{
@@ -33,7 +42,7 @@ export function selectBinanceSpotUsdtUniverse(exchangeInfo,tickers,{
     if(!historicalEligibilityOnly&&
       (quoteVolume===null||quoteVolume<Number(minimumQuoteVolume)))return null;
     return {
-      symbol:symbol.symbol,base_asset:symbol.baseAsset,
+      symbol:normalizeBinanceSpotUsdtSymbol(symbol.symbol),base_asset:symbol.baseAsset,
       quote_asset:symbol.quoteAsset,quote_volume_24h:quoteVolume,
       last_price:num(ticker?.lastPrice),price_change_pct:num(ticker?.priceChangePercent)
     };
