@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {verifyVersionedModelArtifact} from './model-artifact-guardian.mjs';
+import {normalizeBinanceSpotUsdtSymbol} from './binance-spot-symbol-contract.mjs';
 
 export const NEURAL_CLOSURE_TARGET_DEFINITION =
   'FIRST_TOUCH_PLUS_3_PCT_BEFORE_MINUS_2_PCT_WITHIN_4H_1M_V1';
@@ -224,8 +225,8 @@ export function buildFourHourFirstTouchOutcome({
     reason,id:id??null,symbol:symbol??null,...extra});
   if(typeof id!=='string'||!id.trim()||typeof symbol!=='string'||!symbol.trim())
     return fail('IDENTITY_MISSING');
-  const normalizedSymbol=String(symbol).trim().toUpperCase();
-  if(!/^[A-Z0-9]{1,26}USDT$/.test(normalizedSymbol))
+  const normalizedSymbol=normalizeBinanceSpotUsdtSymbol(symbol);
+  if(!normalizedSymbol)
     return fail('BINANCE_SPOT_USDT_SYMBOL_REQUIRED');
   if(!sourceEvidence||sourceEvidence.exchange!=='BINANCE'||
     sourceEvidence.market!=='SPOT'||sourceEvidence.interval!=='1m'||
