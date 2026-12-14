@@ -551,11 +551,11 @@ async function main(){
   // matured first-touch cohort. The inner selection blocks remain chronological.
   const cognitiveProfile=buildFourHourCognitiveLearningProfile(split.train,{
     sourceCommitSha,
-    maxNeuralTrainingSamples:16384,
+    maxNeuralTrainingSamples:32768,
     neuralTrainingHistoryFraction:1,
     temporalOptions:{
       minTrainingSamples:240,
-      maxTrainingSamples:16384,
+      maxTrainingSamples:32768,
       minimumValidationSamples:80,
       minimumHoldoutSamples:80,
       liveHoldoutSamples:100,
@@ -567,13 +567,13 @@ async function main(){
       // monitors training loss only, while the disjoint selection block decides
       // whether any non-zero neural residual is allowed through.
       enableRegimeLocalTcnPyramid:true,
-      regimeLocalTcnPyramidMaxTrainingSamples:16384,
+      regimeLocalTcnPyramidMaxTrainingSamples:32768,
       regimeLocalTcnPyramidEpochs:Math.max(18,Math.min(36,args.epochs)),
       enableRegimeLocalTcnMultiscale:true,
-      regimeLocalTcnMultiscaleMaxTrainingSamples:16384,
+      regimeLocalTcnMultiscaleMaxTrainingSamples:32768,
       regimeLocalTcnMultiscaleEpochs:Math.max(18,Math.min(36,args.epochs)),
       enableRegimeLocalTcnAttention:true,
-      regimeLocalTcnAttentionMaxTrainingSamples:16384,
+      regimeLocalTcnAttentionMaxTrainingSamples:32768,
       regimeLocalTcnAttentionEpochs:Math.max(18,Math.min(36,args.epochs))
     }
   });
@@ -707,7 +707,7 @@ async function main(){
     inner_selection_required_brier_margin:temporalProfile?.inner_selection_required_brier_margin??null,
     outer_validation_required_brier_margin:temporalProfile?.outer_validation_required_brier_margin??null,
     temporal_pooling:temporalProfile?.temporal_pooling??null,
-    requested_max_training_samples:16384,
+    requested_max_training_samples:32768,
     status:temporalProfile?.status??null,
     probability_ready:temporalProfile?.probability_ready===true,
     supported_regimes:temporalProfile?.supported_regimes??[],
@@ -1404,7 +1404,7 @@ async function main(){
         const selection=selectTcnLstmHybridHyperparameters(
           trainingRowsWithExecutionEvidence,selectionRowsWithExecutionEvidence,{
           requiredImprovement:0.00025,
-          maxTrainingSamples:16384,
+          maxTrainingSamples:32768,
           seed:22429,
           roundTripCostBps:args.roundTripCostBps,
           minimumReturnTrades:20,
@@ -1658,7 +1658,7 @@ async function main(){
           chronology_valid:internalChronologyValid,
           internal_split_schema:internalSplit.schema??null,
           internal_split_boundaries:internalSplit.split_boundaries??null,
-          max_training_samples:16384,
+          max_training_samples:32768,
           effective_training_rows:selection.effective_training_rows??null,
           training_sample_selection:selection.training_sample_selection??null,
           diagnostic_fit_available:selection.diagnostic_fit!==null&&selection.diagnostic_fit!==undefined,
