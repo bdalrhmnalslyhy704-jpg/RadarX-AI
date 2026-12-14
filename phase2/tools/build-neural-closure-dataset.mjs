@@ -32,8 +32,8 @@ const LEGACY_COHORT_LAST_DECISION_AT=Date.parse('2026-11-17T16:14:59.999Z');
 const LEGACY_COHORT_LAST_LABEL_RESOLVED_AT=
   LEGACY_COHORT_LAST_DECISION_AT+4*60*60_000;
 function parseArgs(argv){
-  const result={days:180,maxSymbols:100,minSymbols:40,
-    minQuoteVolumeUsdt:750_000,prospectiveOnly:false,startAt:null,
+  const result={days:180,maxSymbols:200,minSymbols:40,
+    minQuoteVolumeUsdt:750_000,prospectiveOnly:false,includeAllEligible:false,startAt:null,
     output:'artifacts/neural-closure/dataset.json',
     archiveDir:'artifacts/neural-closure/raw'};
   for(let index=2;index<argv.length;index++){
@@ -48,6 +48,9 @@ function parseArgs(argv){
     }else if(name==='prospectiveOnly'){
       if(!['true','false'].includes(value))throw new Error('PROSPECTIVE_ONLY_BOOLEAN_INVALID');
       result.prospectiveOnly=value==='true';
+    }else if(name==='includeAllEligible'){
+      if(!['true','false'].includes(value))throw new Error('INCLUDE_ALL_ELIGIBLE_BOOLEAN_INVALID');
+      result.includeAllEligible=value==='true';
     }else if(name==='startAt'){
       const parsed=Date.parse(value);
       if(!Number.isSafeInteger(parsed)||new Date(parsed).toISOString()!==value)
@@ -59,12 +62,8 @@ function parseArgs(argv){
   }
   if(!Number.isInteger(result.days)||result.days<60||result.days>180)
     throw new Error('DAYS_MUST_BE_AN_INTEGER_FROM_60_TO_180');
-  if(!Number.isInteger(result.maxSymbols)||result.maxSymbols<10)
-    throw new Error('MAX_SYMBOLS_MUST_BE_AN_INTEGER_AT_LEAST_10');
-  if(!result.prospectiveOnly&&result.maxSymbols>100)
-    throw new Error('LEGACY_MAX_SYMBOLS_MUST_NOT_EXCEED_100');
-  if(result.prospectiveOnly&&result.maxSymbols>500)
-    throw new Error('PROSPECTIVE_MAX_SYMBOLS_MUST_NOT_EXCEED_500');
+  if(!Number.isInteger(result.maxSymbols)||result.maxSymbols<10||result.maxSymbols>500)
+    throw new Error('MAX_SYMBOLS_MUST_BE_AN_INTEGER_FROM_10_TO_500');
   if(!Number.isInteger(result.minSymbols)||result.minSymbols<10||
     result.minSymbols>result.maxSymbols)
     throw new Error('MIN_SYMBOLS_MUST_BE_AT_LEAST_10_AND_NOT_EXCEED_MAX_SYMBOLS');
@@ -254,7 +253,7 @@ async function main(){
   const universe=selectBinanceSpotUsdtUniverse(exchangeInfo,tickers,{
     minimumQuoteVolume:args.minQuoteVolumeUsdt,
     maxSymbols:args.maxSymbols,
-    includeAllEligible:args.prospectiveOnly===true,
+    includeAllEligible:args.includeAllEligible===true||args.prospectiveOnly===true,
     historicalEligibilityOnly:args.prospectiveOnly===true
   });
   if(universe.selected.length<args.minSymbols)
@@ -798,6 +797,15 @@ async function main(){
     },
     policy:{
       ...NEURAL_CLOSURE_MARKET_DATA_POLICY,
+      candidate_universe_prefilter:args.prospectiveOnly
+        ?'CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_ALL_CANDIDATES_NO_CURRENT_TICKER_FILTER'
+        :args.includeAllEligible
+          ?'CURRENT_BINANCE_SPOT_24H_TICKER_ALL_ELIGIBLE_USDT_PAIRS_NO_TOP_N_TRUNCATION_V1'
+          :'CURRENT_BINANCE_SPOT_24H_TICKER_TOP_N_AT_COLLECTION_TIME',
+      candidate_universe_max_symbols:args.maxSymbols,
+      all_currently_eligible_pairs_included:args.includeAllEligible||args.prospectiveOnly,
+      current_24h_ticker_used_for_eligibility:!args.prospectiveOnly,
+      current_24h_ticker_used_for_ordering:!args.prospectiveOnly,
       paper_trading:true,real_order_execution:false
     },
     models_expected:[...NEURAL_CLOSURE_MODEL_FAMILIES]
