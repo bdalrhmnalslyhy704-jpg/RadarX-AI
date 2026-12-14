@@ -87,9 +87,10 @@ jobs:
           DAYS: ${{ inputs.days || '180' }}
           MAX_SYMBOLS: ${{ inputs.max_symbols || '200' }}
         run: |
-          node --expose-gc --max-old-space-size=3072 phase2/tools/build-neural-closure-dataset.mjs \
+          node --expose-gc --max-old-space-size=4096 phase2/tools/build-neural-closure-dataset.mjs \
             --days "$DAYS" \
             --maxSymbols "$MAX_SYMBOLS" \
+            --includeAllEligible true \
             --minSymbols 40 \
             --minQuoteVolumeUsdt 750000 \
             --output artifacts/neural-closure/dataset.json \
@@ -101,8 +102,8 @@ jobs:
           node --expose-gc phase2/tools/train-neural-closure-models.mjs \
             --input artifacts/neural-closure/dataset.json \
             --output artifacts/neural-closure/fixed-sha-neural-benchmark.json \
-            --epochs 24 \
-            --denseEpochs 100 \
+            --epochs 36 \
+            --denseEpochs 150 \
             --minimumHoldoutTrades 100 \
             --minimumWinRatePct 90 \
             --maximumDrawdownPct 8 \
