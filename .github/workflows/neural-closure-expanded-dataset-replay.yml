@@ -3,21 +3,11 @@ name: Build 224 Neural Closure — Expanded Dataset Rebenchmark
 on:
   push:
     branches:
-      - research/build224-all-eligible-trainer-compat-20261214
+      - research/build224-all-eligible-candle-expansion-20261214
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
-  workflow_dispatch:
-    inputs:
-      source_run_id:
-        description: "Completed Binance Spot collection workflow run ID"
-        required: true
-        default: "49348357312"
-        type: string
-      artifact_name:
-        description: "Exact immutable dataset artifact name"
-        required: true
-        default: "radarx-build224-neural-closure-dataset-8af8bba3a3c6718150b94238660c4147d1196792"
-        type: string
+      - 'phase2/tools/build-neural-closure-dataset.mjs'
+      - 'phase2/tools/train-neural-closure-models.mjs'
 
 permissions:
   actions: read
@@ -48,56 +38,65 @@ jobs:
         run: npm ci
 
       - name: Wait for the exact Binance collection run and verify its artifact
+        id: collection
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: "49348357312"
+          SOURCE_WORKFLOW_ID: "418369641"
           EXPECTED_SOURCE_BRANCH: "research/build224-all-eligible-candle-expansion-20261214"
-          EXPECTED_SOURCE_SHA: "8af8bba3a3c6718150b94238660c4147d1196792"
-          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-8af8bba3a3c6718150b94238660c4147d1196792"
+          EXPECTED_SOURCE_SHA: ${{ github.sha }}
+          SOURCE_ARTIFACT_NAME: radarx-build224-neural-closure-dataset-${{ github.sha }}
         run: |
           set -euo pipefail
+          source_run_id=""
           completed=false
-          for attempt in $(seq 1 240); do
-            response=$(curl --retry 3 --retry-delay 2 --fail --silent --show-error \
+          for attempt in $(seq 1 350); do
+            response=$(curl --get --retry 3 --retry-delay 2 --fail --silent --show-error \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}")
-            status=$(jq -r '.status' <<<"$response")
-            branch=$(jq -r '.head_branch' <<<"$response")
-            sha=$(jq -r '.head_sha' <<<"$response")
-            if [ "$branch" != "$EXPECTED_SOURCE_BRANCH" ] || [ "$sha" != "$EXPECTED_SOURCE_SHA" ]; then
-              echo "::error::SOURCE_RUN_IDENTITY_MISMATCH branch=$branch sha=$sha"
-              exit 1
+              --data-urlencode "branch=$EXPECTED_SOURCE_BRANCH" \
+              --data-urlencode "per_page=100" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/${SOURCE_WORKFLOW_ID}/runs")
+            match=$(jq -c --arg sha "$EXPECTED_SOURCE_SHA" --arg branch "$EXPECTED_SOURCE_BRANCH" \
+              '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch)] | sort_by(.created_at) | last // empty' \
+              <<<"$response")
+            if [ -n "$match" ]; then
+              source_run_id=$(jq -r '.id' <<<"$match")
+              status=$(jq -r '.status' <<<"$match")
+              conclusion=$(jq -r '.conclusion // "pending"' <<<"$match")
+              if [ "$status" = "completed" ]; then
+                echo "COLLECTION_COMPLETED run_id=$source_run_id conclusion=$conclusion sha=$EXPECTED_SOURCE_SHA"
+                completed=true
+                break
+              fi
+              echo "Waiting for collection run $source_run_id (attempt $attempt/350; status=$status)"
+            else
+              echo "Waiting for the exact collection run to register for SHA $EXPECTED_SOURCE_SHA (attempt $attempt/350)"
             fi
-            if [ "$status" = "completed" ]; then
-              echo "COLLECTION_COMPLETED conclusion=$(jq -r '.conclusion' <<<"$response")"
-              completed=true
-              break
-            fi
-            echo "Waiting for collection run $SOURCE_RUN_ID (attempt $attempt/240; status=$status)"
             sleep 60
           done
           if [ "$completed" != "true" ]; then
-            echo "::error::COLLECTION_RUN_DID_NOT_FINISH_WITHIN_240_MINUTES"
+            echo "::error::COLLECTION_RUN_DID_NOT_FINISH_WITHIN_350_MINUTES"
             exit 1
           fi
           artifact_response=$(curl --retry 3 --retry-delay 2 --fail --silent --show-error \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}/artifacts?per_page=100")
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${source_run_id}/artifacts?per_page=100")
           jq -e --arg name "$SOURCE_ARTIFACT_NAME" \
             '.artifacts[] | select(.name == $name and .expired == false)' \
             <<<"$artifact_response" >/dev/null
+          echo "source_run_id=$source_run_id" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$SOURCE_ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
           echo "EXACT_SOURCE_ARTIFACT_CONFIRMED"
           echo "The collector job may have a training-step failure; this replay consumes only the verified raw dataset artifact."
       
       - name: Download immutable source dataset artifact
         uses: actions/download-artifact@v4
         with:
-          name: ${{ github.event.inputs.artifact_name || 'radarx-build224-neural-closure-dataset-8af8bba3a3c6718150b94238660c4147d1196792' }}
+          name: ${{ steps.collection.outputs.artifact_name }}
           path: artifacts/neural-closure
           repository: ${{ github.repository }}
-          run-id: ${{ github.event.inputs.source_run_id || '49348357312' }}
+          run-id: ${{ steps.collection.outputs.source_run_id }}
           github-token: ${{ github.token }}
 
       - name: Verify source dataset is present
