@@ -250,6 +250,8 @@ async function main(){
   const exchangeInfo=await getExchangeInfo();
   const {payload:tickers}=await getJson('ticker/24hr',{},REQUEST_WEIGHT.TICKER_24HR_ALL);
   if(!Array.isArray(tickers))throw new Error('BINANCE_24H_TICKERS_INVALID');
+  // All-eligible backfills must include every current Spot USDT candidate first;
+  // the 96-closed-15m point-in-time gate decides historical eligibility per event.
   const universe=selectBinanceSpotUsdtUniverse(exchangeInfo,tickers,{
     minimumQuoteVolume:args.minQuoteVolumeUsdt,
     maxSymbols:args.maxSymbols,
