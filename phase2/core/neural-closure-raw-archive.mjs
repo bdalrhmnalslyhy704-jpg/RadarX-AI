@@ -6,6 +6,8 @@ import {Readable,Transform} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {createGzip} from 'node:zlib';
 
+import {normalizeBinanceSpotUsdtSymbol} from './binance-spot-symbol-contract.mjs';
+
 const ARCHIVE_SCHEMA='BINANCE_SPOT_RAW_KLINE_ARCHIVE_V1';
 
 /**
@@ -19,10 +21,10 @@ const ARCHIVE_SCHEMA='BINANCE_SPOT_RAW_KLINE_ARCHIVE_V1';
 export async function writeRawSpotKlineArchive({
   symbol,interval,rawRows,archiveDir
 }={}){
-  const normalizedSymbol=String(symbol||'').trim().toUpperCase();
+  const normalizedSymbol=normalizeBinanceSpotUsdtSymbol(symbol);
   const normalizedInterval=String(interval||'').trim();
-  if(!/^[A-Z0-9]+USDT$/.test(normalizedSymbol))
-    throw new TypeError('NEURAL_RAW_ARCHIVE_SYMBOL_INVALID');
+  if(!normalizedSymbol)
+    throw new TypeError('NEURAL_RAW_ARCHIVE_SYMBOL_INVALID:'+JSON.stringify(symbol));
   if(!['1m','5m','15m'].includes(normalizedInterval))
     throw new TypeError('NEURAL_RAW_ARCHIVE_INTERVAL_INVALID');
   if(!Array.isArray(rawRows)||rawRows.some(row=>!Array.isArray(row)))
