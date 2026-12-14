@@ -1,0 +1,116 @@
+name: Build 224 Neural Closure — Expanded Dataset Rebenchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Completed Binance Spot collection workflow run ID"
+        required: true
+        default: "49348357312"
+        type: string
+      artifact_name:
+        description: "Exact immutable dataset artifact name"
+        required: true
+        default: "radarx-build224-neural-closure-dataset-8af8bba3a3c6718150b94238660c4147d1196792"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: build224-expanded-dataset-replay-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Retrain on the expanded, immutable Binance Spot cohort
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout exact candidate code SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Download immutable source dataset artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ github.event.inputs.artifact_name || 'radarx-build224-neural-closure-dataset-8af8bba3a3c6718150b94238660c4147d1196792' }}
+          path: artifacts/neural-closure
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.inputs.source_run_id || '49348357312' }}
+          github-token: ${{ github.token }}
+
+      - name: Verify source dataset is present
+        run: |
+          set -euo pipefail
+          test -s artifacts/neural-closure/dataset.json
+          echo "SOURCE_DATASET_PRESENT"
+          stat -c 'dataset_bytes=%s' artifacts/neural-closure/dataset.json
+          sha256sum artifacts/neural-closure/dataset.json
+
+      - name: Train neural, hybrid and Logistic challengers on the expanded cohort
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          node --expose-gc phase2/tools/train-neural-closure-models.mjs \
+            --input artifacts/neural-closure/dataset.json \
+            --output artifacts/neural-closure-replay/expanded-fixed-sha-neural-benchmark.json \
+            --epochs 36 \
+            --denseEpochs 150 \
+            --minimumHoldoutTrades 100 \
+            --minimumWinRatePct 90 \
+            --maximumDrawdownPct 8 \
+            --roundTripCostBps 30
+
+      - name: Verify code lineage and locked holdout status
+        env:
+          EXPECTED_MODEL_SOURCE_SHA: ${{ github.sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path='artifacts/neural-closure-replay/expanded-fixed-sha-neural-benchmark.json';
+          const report=JSON.parse(fs.readFileSync(path,'utf8'));
+          const benchmark=report.benchmark;
+          const manifest=report.experiment_manifest;
+          const holdout=benchmark?.holdout_access;
+          const failures=[];
+          if(report.integrity?.model_source_commit_sha!==process.env.EXPECTED_MODEL_SOURCE_SHA) failures.push('MODEL_SOURCE_SHA_MISMATCH');
+          if(!/^[a-f0-9]{64}$/.test(String(report.integrity?.dataset_sha256||''))) failures.push('CANONICAL_DATASET_SHA_MISSING');
+          if(!Number.isInteger(Number(report.integrity?.row_count))||Number(report.integrity.row_count)<600) failures.push('DATASET_ROW_COUNT_INVALID');
+          if(manifest?.code_commit_sha!==process.env.EXPECTED_MODEL_SOURCE_SHA) failures.push('MANIFEST_CODE_SHA_MISMATCH');
+          if(manifest?.dataset_sha256!==report.integrity?.dataset_sha256) failures.push('MANIFEST_DATASET_SHA_MISMATCH');
+          if(holdout?.opened!==false) failures.push('HOLDOUT_WAS_OPENED');
+          if(holdout?.opening_protocol?.status!=='LOCKED') failures.push('HOLDOUT_NOT_LOCKED');
+          if(holdout?.opening_protocol?.holdout_metrics_read!==false) failures.push('HOLDOUT_METRICS_READ_FLAG_INVALID');
+          const result={
+            status:report.status??null,
+            rows:report.integrity?.row_count??null,
+            dataset_sha256:report.integrity?.dataset_sha256??null,
+            model_source_commit_sha:report.integrity?.model_source_commit_sha??null,
+            holdout_status:holdout?.opening_protocol?.status??null,
+            holdout_opened:holdout?.opened??null,
+            failures
+          };
+          console.log(JSON.stringify(result,null,2));
+          if(failures.length) process.exitCode=1;
+          NODE
+
+      - name: Upload expanded dataset rebenchmark report and model artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radarx-build224-neural-closure-expanded-replay-${{ github.sha }}
+          path: artifacts/neural-closure-replay/
+          if-no-files-found: ignore
+          retention-days: 30
