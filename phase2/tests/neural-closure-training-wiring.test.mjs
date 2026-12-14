@@ -94,10 +94,10 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.ok(workflow.includes('--epochs 36'));
   assert.ok(workflow.includes('--denseEpochs 150'));
   assert.ok(workflow.includes('--minimumWinRatePct 90'));
-  assert.ok(workflow.includes("MAX_SYMBOLS: ${{ inputs.max_symbols || '100' }}"),
-    'push-triggered collection must use the documented top-100 default when no manual input is supplied');
+  assert.ok(workflow.includes("MAX_SYMBOLS: ${{ inputs.max_symbols || '500' }}"),
+    'push-triggered collection must use the documented all-eligible 500-symbol cap when no manual input is supplied');
   assert.ok(workflow.includes("default: '500'"),
-    'manual workflow dispatch must retain the documented top-100 default');
+    'manual workflow dispatch must retain the documented 500-symbol safety cap');
   assert.ok(workflow.includes('--maxSymbols "$MAX_SYMBOLS"'),
     'the selected workflow universe must be passed to the collector');
 });
@@ -120,7 +120,7 @@ test('fixed-SHA trainer opts into the separate regime-local TCN V11 attention ch
   assert.match(trainer,/enableRegimeLocalTcnAttention:true/,
     'the four-hour fixed-SHA workflow must actually train attention specialists');
   assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:32768/,
-    'the V11 training budget must use the expanded 16,384-row research cap');
+    'the V11 training budget must use the expanded 32,768-row research cap');
   assert.match(trainer,/TEMPORAL_ATTENTION_MODEL_ARCHITECTURE/,
     'the saved model identity must use the V11 attention architecture');
 });
