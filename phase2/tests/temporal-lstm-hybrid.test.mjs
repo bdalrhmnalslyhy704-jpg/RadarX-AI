@@ -2317,16 +2317,16 @@ test('TCN receptive field covers all two-tap causal dilations',()=>{
 });
 
 
-test('recurrent training budget uses up to 16,384 available training rows without touching later partitions',()=>{
-  assert.equal(TCN_LSTM_MAX_TRAINING_SAMPLES,16384);
-  assert.equal(effectiveTcnLstmTrainingSampleBudget(16384,36102),16384);
+test('recurrent training budget uses up to 32,768 available training rows without touching later partitions',()=>{
+  assert.equal(TCN_LSTM_MAX_TRAINING_SAMPLES,32768);
+  assert.equal(effectiveTcnLstmTrainingSampleBudget(32768,36102),32768);
   assert.equal(effectiveTcnLstmTrainingSampleBudget(8192,36102),8192);
   assert.equal(effectiveTcnLstmTrainingSampleBudget(6144,36102),6144);
-  assert.equal(effectiveTcnLstmTrainingSampleBudget(16384,1200),1200);
+  assert.equal(effectiveTcnLstmTrainingSampleBudget(32768,1200),1200);
   assert.equal(effectiveTcnLstmTrainingSampleBudget(512,36102),512);
   assert.equal(effectiveTcnLstmTrainingSampleBudget(12288,36102),12288);
   assert.equal(effectiveTcnLstmTrainingSampleBudget(8192,20),20);
-  assert.equal(effectiveTcnLstmTrainingSampleBudget(undefined,36102),16384);
+  assert.equal(effectiveTcnLstmTrainingSampleBudget(undefined,36102),32768);
 });
 
 test('expanded recurrent budget uses every available complete decision group when all rows fit',()=>{
@@ -2339,7 +2339,7 @@ test('expanded recurrent budget uses every available complete decision group whe
       at
     }));
   }).flat();
-  const selected=selectChronologicalTcnLstmTrainingRows(rows,16384);
+  const selected=selectChronologicalTcnLstmTrainingRows(rows,32768);
   assert.equal(selected.rows.length,11700);
   assert.equal(selected.diagnostics.effective_budget,11700);
   assert.equal(selected.diagnostics.available_decision_groups,390);
