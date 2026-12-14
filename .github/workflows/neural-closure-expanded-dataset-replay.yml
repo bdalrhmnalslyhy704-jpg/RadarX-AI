@@ -43,8 +43,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_WORKFLOW_ID: "418369641"
           EXPECTED_SOURCE_BRANCH: "research/build224-all-eligible-candle-expansion-20261214"
-          EXPECTED_SOURCE_SHA: ${{ github.sha }}
-          SOURCE_ARTIFACT_NAME: radarx-build224-neural-closure-dataset-${{ github.sha }}
+          EXPECTED_SOURCE_SHA: "e5f65ed0c07aecf4062c65122d1d89c747bc66bd"
+          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-e5f65ed0c07aecf4062c65122d1d89c747bc66bd"
         run: |
           set -euo pipefail
           source_run_id=""
