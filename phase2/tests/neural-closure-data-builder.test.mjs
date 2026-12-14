@@ -76,6 +76,11 @@ test('candidate prefilter includes every currently eligible Spot USDT pair above
     status:'TRADING',isSpotTradingAllowed:true});
   tickers.push({symbol:'BTCUSDT',quoteVolume:'1000000000',lastPrice:'90000',
     priceChangePercent:'0'});
+  const specialBase='AS-SET_126';
+  symbols.push({symbol:specialBase+'USDT',baseAsset:specialBase,quoteAsset:'USDT',
+    status:'TRADING',isSpotTradingAllowed:true});
+  tickers.push({symbol:specialBase+'USDT',quoteVolume:'950000',lastPrice:'1',
+    priceChangePercent:'0'});
   symbols.push({symbol:'LOWUSDT',baseAsset:'LOW',quoteAsset:'USDT',
     status:'TRADING',isSpotTradingAllowed:true});
   tickers.push({symbol:'LOWUSDT',quoteVolume:'749999',lastPrice:'1',
@@ -91,16 +96,17 @@ test('candidate prefilter includes every currently eligible Spot USDT pair above
   const result=selectBinanceSpotUsdtUniverse({symbols},tickers,{
     minimumQuoteVolume:750_000,maxSymbols:200,includeAllEligible:true
   });
-  assert.equal(result.eligible.length,126);
-  assert.equal(result.selected.length,126);
+  assert.equal(result.eligible.length,127);
+  assert.equal(result.selected.length,127);
   assert.equal(result.selected.length,result.eligible.length);
   assert.equal(result.selected.some(item=>item.symbol==='BTCUSDT'),true);
+  assert.equal(result.selected.some(item=>item.symbol==='AS-SET_126USDT'),true);
   assert.equal(result.selected.some(item=>item.symbol==='LOWUSDT'),false);
   assert.equal(result.selected.some(item=>item.symbol==='USDCUSDT'),false);
   assert.equal(result.selected.some(item=>item.symbol==='OFFUSDT'),false);
   assert.throws(()=>selectBinanceSpotUsdtUniverse({symbols},tickers,{
     minimumQuoteVolume:750_000,maxSymbols:100,includeAllEligible:true
-  }),/ELIGIBLE_UNIVERSE_EXCEEDS_CONFIGURED_MAX_SYMBOLS:126:100/);
+  }),/ELIGIBLE_UNIVERSE_EXCEEDS_CONFIGURED_MAX_SYMBOLS:127:100/);
   const legacy=selectBinanceSpotUsdtUniverse({symbols},tickers,{
     minimumQuoteVolume:750_000,maxSymbols:100,includeAllEligible:false
   });
