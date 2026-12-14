@@ -92,6 +92,10 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(trainer,/expandedCandidateUniverseValid/);
   assert.match(trainer,/all_eligible_candidates_included===true/);
   assert.match(trainer,/FAIL_CLOSED_NO_TOP_N_TRUNCATION/);
+  assert.match(trainer,/current_24h_ticker_volume_is_diagnostic_only===true/);
+  assert.match(trainer,/scope==='CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_ONLY'/);
+  assert.match(trainer,/new Set\\(selectedSymbols\\)\\.size===selectedSymbols\\.length/);
+  assert.match(trainer,/includedSymbols\\.every\\(symbol=>selectedSymbols\\.includes\\(symbol\\)\\)/);
   assert.match(trainer,/selected_candidate_count\)===selectedSymbols\.length/);
   assert.match(trainer,/Number\(candidatePrefilter\.maximum_symbols\)===maximumCandidateSymbols/);
   assert.match(trainer,/historicalMinimum<750_000/);
