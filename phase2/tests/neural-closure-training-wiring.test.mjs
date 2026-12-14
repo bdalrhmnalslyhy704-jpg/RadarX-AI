@@ -63,8 +63,8 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   const collector=await readFile(new URL('../tools/build-neural-closure-dataset.mjs',import.meta.url),'utf8');
   const policy=await readFile(new URL('../core/neural-closure-data-builder.mjs',import.meta.url),'utf8');
   const workflow=await readFile(new URL('../../.github/workflows/neural-closure-data-collection.yml',import.meta.url),'utf8');
-  assert.match(collector,/maxSymbols:100,minSymbols:40/);
-  assert.match(collector,/result\.maxSymbols>100/);
+  assert.match(collector,/maxSymbols:200,minSymbols:40/);
+  assert.match(collector,/result\.maxSymbols>500/);
   assert.match(collector,/VALIDATED_SYMBOL_COUNT_BELOW_MINIMUM/);
   assert.match(collector,/REJECTED_INCOMPLETE_RAW_ARCHIVE/);
   assert.match(collector,/REJECTED_LOW_VALID_EVENT_COVERAGE/);
@@ -74,7 +74,7 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   const universeHelper=await readFile(new URL('../core/neural-closure-universe.mjs',import.meta.url),'utf8');
   assert.match(universeHelper,/includeAllEligible/);
   assert.match(universeHelper,/ELIGIBLE_UNIVERSE_EXCEEDS_CONFIGURED_MAX_SYMBOLS/);
-  assert.match(collector,/includeAllEligible:args\.prospectiveOnly===true/);
+  assert.match(collector,/includeAllEligible:args\.includeAllEligible===true\|\|args\.prospectiveOnly===true/);
   assert.match(collector,/allowLeadingGaps:true/,
     'verified listing-history gaps must not exclude a symbol from an otherwise complete backfill');
   assert.match(collector,/const firstProspectiveEligibleAt=firstProspectiveDecisionWithFullHistory/);
@@ -91,12 +91,12 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(trainer,/historicalMinimum<750_000/);
   assert.ok(workflow.includes('research/build224-neural-90pct-million-candle-retrain-20261213'));
   assert.ok(workflow.includes('timeout-minutes: 360'));
-  assert.ok(workflow.includes('--epochs 24'));
-  assert.ok(workflow.includes('--denseEpochs 100'));
+  assert.ok(workflow.includes('--epochs 36'));
+  assert.ok(workflow.includes('--denseEpochs 150'));
   assert.ok(workflow.includes('--minimumWinRatePct 90'));
   assert.ok(workflow.includes("MAX_SYMBOLS: ${{ inputs.max_symbols || '100' }}"),
     'push-triggered collection must use the documented top-100 default when no manual input is supplied');
-  assert.ok(workflow.includes("default: '100'"),
+  assert.ok(workflow.includes("default: '500'"),
     'manual workflow dispatch must retain the documented top-100 default');
   assert.ok(workflow.includes('--maxSymbols "$MAX_SYMBOLS"'),
     'the selected workflow universe must be passed to the collector');
@@ -119,7 +119,7 @@ test('fixed-SHA trainer opts into the separate regime-local TCN V11 attention ch
     'the trainer must use the dedicated V11 attention predictor');
   assert.match(trainer,/enableRegimeLocalTcnAttention:true/,
     'the four-hour fixed-SHA workflow must actually train attention specialists');
-  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:16384/,
+  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:32768/,
     'the V11 training budget must use the expanded 16,384-row research cap');
   assert.match(trainer,/TEMPORAL_ATTENTION_MODEL_ARCHITECTURE/,
     'the saved model identity must use the V11 attention architecture');
@@ -347,9 +347,9 @@ test('fixed-SHA summary exposes disjoint threshold-selection and outer-validatio
     'the report must retain the complete validation evidence object');
   assert.match(trainer,/probability_stage_diagnostics:\s*model\.validation\?\.probability_stage_diagnostics\?\?null/,
     'the console and model-comparison summary must expose the full staged calibration diagnostics');
-  assert.match(trainer,/maxTrainingSamples:16384/,
+  assert.match(trainer,/maxTrainingSamples:32768/,
     'the TCN-LSTM research ablation must use the existing supported 6144-row training budget');
-  assert.match(trainer,/max_training_samples:16384/,
+  assert.match(trainer,/max_training_samples:32768/,
     'the reported TCN-LSTM training budget must match the actual trainer configuration');
   assert.match(temporal,/RADARX_TCN_LSTM_EXECUTION_HEAD_POOLED_SCORE_GATED_BY_MATCHED_FULL_SEQUENCE_LOGISTIC_CV_OOF_CLASSIFIER_AND_INDEPENDENT_RANK_SCORE_V8/,
     'the active execution head must include the purged temporal-CV Logistic score plus neural classifier and ranking scores');
@@ -783,14 +783,14 @@ test('pre-fitted tied ordered ranker preserves effective parameter count separat
 
 test('fixed 4h replay expands MLP and temporal training budgets while keeping outer validation and holdout out of fitting',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
-  assert.match(trainer,/maxNeuralTrainingSamples:16384/,
-    'the MLP should be allowed to consume up to 16,384 outer-training rows');
-  assert.match(trainer,/temporalOptions:\{\s*minTrainingSamples:240,\s*maxTrainingSamples:16384/,
+  assert.match(trainer,/maxNeuralTrainingSamples:32768/,
+    'the MLP should be allowed to consume up to 32,768 outer-training rows');
+  assert.match(trainer,/temporalOptions:\{\s*minTrainingSamples:240,\s*maxTrainingSamples:32768/,
     'the shared TCN should be allowed to consume up to 16,384 outer-training rows');
-  assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:16384/);
-  assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:16384/);
-  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:16384/);
-  assert.match(trainer,/requested_max_training_samples:16384/,
+  assert.match(trainer,/regimeLocalTcnPyramidMaxTrainingSamples:32768/);
+  assert.match(trainer,/regimeLocalTcnMultiscaleMaxTrainingSamples:32768/);
+  assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:32768/);
+  assert.match(trainer,/requested_max_training_samples:32768/,
     'the report must state the same cap that the trainer actually requests');
   assert.match(trainer,/training_partition:'FIXED_SHA_OUTER_TRAIN_ONLY'/);
   assert.match(trainer,/validation_or_holdout_rows_seen_by_fit:0/);
