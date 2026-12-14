@@ -2334,7 +2334,7 @@ function fitEnsemble(rows, options = {}) {
  * Unlike the pooled TCN control above, this model fits one ensemble and one
  * logistic anchor per regime. Training, member selection, calibration,
  * validation and holdout are all regime-local and chronologically disjoint.
- * The training window is capped to its newest 16,384 eligible rows to limit
+ * The training window is capped to its newest 32,768 eligible rows to limit
  * regime drift; its logistic comparator is fitted on exactly the same rows.
  * This remains research-only and never relaxes the 0.003 Brier gates.
  */
