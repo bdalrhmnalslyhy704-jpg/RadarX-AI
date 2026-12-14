@@ -90,6 +90,11 @@ jobs:
           if(!Number.isInteger(Number(report.integrity?.row_count))||Number(report.integrity.row_count)<600) failures.push('DATASET_ROW_COUNT_INVALID');
           if(manifest?.code_commit_sha!==process.env.EXPECTED_MODEL_SOURCE_SHA) failures.push('MANIFEST_CODE_SHA_MISMATCH');
           if(manifest?.dataset_sha256!==report.integrity?.dataset_sha256) failures.push('MANIFEST_DATASET_SHA_MISMATCH');
+          const scope=report.training?.dataset_scope;
+          if(scope?.candidate_selection_mode!=='ALL_ELIGIBLE_CURRENT_BINANCE_SPOT_USDT') failures.push('ALL_ELIGIBLE_UNIVERSE_SCOPE_MISSING');
+          if(scope?.all_eligible_candidates_included!==true) failures.push('ALL_ELIGIBLE_UNIVERSE_NOT_PROVEN');
+          if(Number(scope?.eligible_candidate_count)!==Number(scope?.selected_candidate_count)) failures.push('ELIGIBLE_CANDIDATE_TRUNCATION_DETECTED');
+          if(Number(scope?.selected_symbol_count)!==Number(scope?.eligible_candidate_count)) failures.push('SELECTED_SYMBOL_COUNT_MISMATCH');
           if(holdout?.opened!==false) failures.push('HOLDOUT_WAS_OPENED');
           if(holdout?.opening_protocol?.status!=='LOCKED') failures.push('HOLDOUT_NOT_LOCKED');
           if(holdout?.opening_protocol?.holdout_metrics_read!==false) failures.push('HOLDOUT_METRICS_READ_FLAG_INVALID');
