@@ -305,6 +305,8 @@ async function main(){
       'EXCLUDES_STABLE_BASE_ASSETS_AND_LEVERAGED_SUFFIXES'&&
     candidatePrefilter.current_24h_ticker_used_for_eligibility===false&&
     candidatePrefilter.current_24h_ticker_used_for_ordering===false&&
+    candidatePrefilter.current_24h_ticker_volume_is_diagnostic_only===true&&
+    candidatePrefilter.scope==='CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_ONLY'&&
     candidatePrefilter.all_eligible_candidates_included===true&&
     input.universe?.all_eligible_candidates_included===true&&
     Number(candidatePrefilter.eligible_candidate_count)===
@@ -312,6 +314,9 @@ async function main(){
     Number(candidatePrefilter.selected_candidate_count)===selectedSymbols.length&&
     Number(input.universe?.eligible_candidate_count)===selectedSymbols.length&&
     Number(input.universe?.selected_candidate_count)===selectedSymbols.length&&
+    new Set(selectedSymbols).size===selectedSymbols.length&&
+    new Set(includedSymbols).size===includedSymbols.length&&
+    includedSymbols.every(symbol=>selectedSymbols.includes(symbol))&&
     candidatePrefilter.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
     input.universe?.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
     selectedSymbols.length<=maximumCandidateSymbols;
