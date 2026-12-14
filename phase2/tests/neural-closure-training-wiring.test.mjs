@@ -93,7 +93,7 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(trainer,/all_eligible_candidates_included===true/);
   assert.match(trainer,/FAIL_CLOSED_NO_TOP_N_TRUNCATION/);
   assert.match(trainer,/selected_candidate_count\)===selectedSymbols\.length/);
-  assert.match(trainer,/Number\\(candidatePrefilter\\.maximum_symbols\\)===maximumCandidateSymbols/);
+  assert.match(trainer,/Number\(candidatePrefilter\.maximum_symbols\)===maximumCandidateSymbols/);
   assert.match(trainer,/historicalMinimum<750_000/);
   assert.ok(workflow.includes('research/build224-neural-90pct-million-candle-retrain-20261213'));
   assert.ok(workflow.includes('timeout-minutes: 360'));
