@@ -14,11 +14,15 @@ on:
       - research/build224-tcn-lstm-fine-threshold-diagnostic-20261117
       - research/build224-tcn-lstm-shared-loss-20261120
       - research/build224-neural-inner-gate-outer-isolation-20261121
+      - research/build224-all-eligible-candle-expansion-20261214
     paths:
       - '.github/workflows/neural-closure-regression.yml'
       - 'phase2/core/neural-closure-contracts.mjs'
       - 'phase2/core/neural-closure-archive-guardian.mjs'
+      - 'phase2/core/binance-spot-symbol-contract.mjs'
+      - 'phase2/core/neural-closure-raw-archive.mjs'
       - 'phase2/tests/neural-closure-archive-guardian.test.mjs'
+      - 'phase2/tests/binance-spot-symbol-contract.test.mjs'
       - 'phase2/core/model-artifact-guardian.mjs'
       - 'phase2/core/feature-parity-guardian.mjs'
       - 'phase2/core/cognitive-brain.mjs'
@@ -103,6 +107,8 @@ jobs:
         run: |
           node --check phase2/core/neural-closure-contracts.mjs
           node --check phase2/core/neural-closure-archive-guardian.mjs
+          node --check phase2/core/binance-spot-symbol-contract.mjs
+          node --check phase2/core/neural-closure-raw-archive.mjs
           node --check phase2/core/model-artifact-guardian.mjs
           node --check phase2/core/feature-parity-guardian.mjs
           node --check phase2/core/neural-shadow-observation.mjs
@@ -117,6 +123,8 @@ jobs:
           node --check phase2/tools/train-neural-closure-models.mjs
       - name: Test Binance Spot closure dataset builder and shared event features
         run: node --test --test-timeout=180000 phase2/tests/neural-closure-data-builder.test.mjs
+      - name: Test shared Binance Spot symbol contract and archive compatibility
+        run: node --test --test-timeout=180000 phase2/tests/binance-spot-symbol-contract.test.mjs
       - name: Test Binance raw archive integrity and fail-closed verification
         run: node --test --test-timeout=180000 phase2/tests/neural-closure-archive-guardian.test.mjs
       - name: Test focal-asymmetric Brier, calibration support and purged splits
