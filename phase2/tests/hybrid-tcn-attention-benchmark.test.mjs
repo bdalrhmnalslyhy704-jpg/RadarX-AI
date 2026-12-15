@@ -764,6 +764,28 @@ test('zero-trade abstention cannot count as risk-adjusted neural superiority', (
   }), true);
 });
 
+test('hybrid acceptance uses the declared 55 percent win-rate floor, not an accidental 90 percent gate',()=>{
+  const eligible={
+    trade_count:120,win_rate_pct:55,net_pnl_pct:2.1,
+    max_drawdown_pct:5,sharpe_per_trade:0.8
+  };
+  const classic={
+    trade_count:120,win_rate_pct:51,net_pnl_pct:0.8,
+    max_drawdown_pct:6,sharpe_per_trade:0.4
+  };
+  assert.equal(hasRiskAdjustedNeuralSuperiority(eligible,classic,{
+    validationThresholdsReady:true
+  }),true);
+  assert.equal(hasRiskAdjustedNeuralSuperiority({
+    ...eligible,win_rate_pct:54.99
+  },classic,{validationThresholdsReady:true}),false);
+  const insufficient=runFixedShaBenchmark(makeRows(100),{
+    sourceCommitSha:SOURCE_SHA
+  });
+  assert.equal(insufficient.status,'INSUFFICIENT_WALK_FORWARD_COVERAGE');
+  assert.equal(insufficient.acceptance_gates.min_win_rate_pct,55);
+});
+
 test('threshold selection abstains when positive validation PnL has negative risk-adjusted utility', () => {
   const rows = makeRows().map(row => ({
     ...row,
