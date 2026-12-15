@@ -87,8 +87,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_WORKFLOW_ID: "418369641"
           EXPECTED_SOURCE_BRANCH: "research/build224-neural-expanded-contract-and-scale-20261215"
-          EXPECTED_SOURCE_SHA: "27bbbb688fb61f4672cef93ea479ce8031d63257"
-          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-27bbbb688fb61f4672cef93ea479ce8031d63257"
+          EXPECTED_SOURCE_SHA: "5eba282fc82258fc68190c9d0439167f76efa03c"
+          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-5eba282fc82258fc68190c9d0439167f76efa03c"
         run: |
           set -euo pipefail
           source_run_id=""
