@@ -6,10 +6,14 @@ on:
       - research/build224-all-eligible-candle-expansion-20261214
       - research/build224-neural-all-eligible-verified-20261215
       - research/build224-neural-profitability-selection-55pct-20261215
+      - research/build224-neural-expanded-contract-and-scale-20261215
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
       - 'phase2/tools/train-neural-closure-models.mjs'
+      - 'phase2/core/neural-closure-collection-plan.mjs'
+      - 'phase2/tests/neural-closure-collection-plan.test.mjs'
+      - 'phase2/tests/neural-closure-training-wiring.test.mjs'
 
 permissions:
   actions: read
@@ -42,7 +46,8 @@ jobs:
           node --check phase2/tools/train-neural-closure-models.mjs
           node --check phase2/core/temporal-lstm-hybrid.mjs
           node --check phase2/core/neural-closure-contracts.mjs
-          node --test --test-timeout=180000 phase2/tests/neural-closure-training-wiring.test.mjs
+          node --check phase2/core/neural-closure-collection-plan.mjs
+          node --test --test-timeout=180000 phase2/tests/neural-closure-collection-plan.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs
 
       - name: Capture dependency vulnerability inventory
         if: always()
@@ -75,9 +80,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_WORKFLOW_ID: "418369641"
-          EXPECTED_SOURCE_BRANCH: "research/build224-neural-all-eligible-verified-20261215"
-          EXPECTED_SOURCE_SHA: "f8e025b545eed8dc6871847f5e71550758b367ae"
-          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-f8e025b545eed8dc6871847f5e71550758b367ae"
+          EXPECTED_SOURCE_BRANCH: "research/build224-neural-expanded-contract-and-scale-20261215"
+          EXPECTED_SOURCE_SHA: "dcfa84ec4406caf8d5811d7b583a318a763a4891"
+          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-dcfa84ec4406caf8d5811d7b583a318a763a4891"
         run: |
           set -euo pipefail
           source_run_id=""
@@ -142,7 +147,7 @@ jobs:
 
       - name: Train neural, hybrid and Logistic challengers on the expanded cohort
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           node --expose-gc phase2/tools/train-neural-closure-models.mjs \
             --input artifacts/neural-closure/dataset.json \
@@ -176,6 +181,9 @@ jobs:
           if(scope?.all_eligible_candidates_included!==true) failures.push('ALL_ELIGIBLE_UNIVERSE_NOT_PROVEN');
           if(Number(scope?.eligible_candidate_count)!==Number(scope?.selected_candidate_count)) failures.push('ELIGIBLE_CANDIDATE_TRUNCATION_DETECTED');
           if(Number(scope?.selected_symbol_count)!==Number(scope?.eligible_candidate_count)) failures.push('SELECTED_SYMBOL_COUNT_MISMATCH');
+          if(scope?.cohort_sampling?.schema!=='RADARX_SYMBOL_DAY_STRATIFIED_4H_COHORT_SAMPLING_V1') failures.push('COHORT_SAMPLING_PROVENANCE_MISSING');
+          if(Number(scope?.cohort_sampling?.decisions_per_symbol_per_utc_day)!==2) failures.push('COHORT_SAMPLING_RATE_MISMATCH');
+          if(Number(scope?.page_fetch_concurrency)!==4) failures.push('KLINE_PAGE_CONCURRENCY_PROVENANCE_MISSING');
           if(holdout?.opened!==false) failures.push('HOLDOUT_WAS_OPENED');
           if(holdout?.opening_protocol?.status!=='LOCKED') failures.push('HOLDOUT_NOT_LOCKED');
           if(holdout?.opening_protocol?.holdout_metrics_read!==false) failures.push('HOLDOUT_METRICS_READ_FLAG_INVALID');
