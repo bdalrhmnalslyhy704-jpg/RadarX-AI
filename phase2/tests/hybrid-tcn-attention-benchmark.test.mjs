@@ -122,7 +122,7 @@ test('hybrid feature contract includes order flow, depth, volume profile, adapti
   assert.equal(HYBRID_SEQUENCE_CHANNELS, 29);
   assert.equal(HYBRID_FEATURE_NAMES.at(-1), 'kama_efficiency_ratio');
   for (const name of [
-    'taker_buy_imbalance', 'agg_trade_imbalance', 'depth_imbalance',
+    'taker_buy_imbalance', 'aggregate_trade_imbalance_optional', 'depth_imbalance',
     'volume_profile_poc_distance', 'volume_profile_value_area_position',
     'volume_profile_available', 'taker_buy_flow_available', 'adaptive_volatility_ratio', 'relative_btc_available',
     'btc_trend_return_12bar',
@@ -738,6 +738,9 @@ test('fixed-SHA benchmark keeps both models on the same OOS events and fails clo
   assert.ok(Object.values(report.integrity.out_of_sample_market_regime_counts).every(count => count >= 30));
   assert.equal(report.acceptance_gates.same_fixed_sha_and_oos_event_rows, 'PASS');
   assert.equal(report.acceptance_gates.no_future_features_and_purged_boundaries, 'PASS');
+  assert.equal(report.integrity.taker_buy_flow_coverage_pct,100);
+  assert.equal(report.integrity.volume_profile_coverage_pct,100);
+  assert.equal(report.feature_data_policy.trade_level_volume_profile_claimed,false);
   assert.equal(report.classic_baseline.trade_count > 0, true);
   assert.equal(report.status, 'NEURAL_SUPERIORITY_NOT_PROVEN');
   assert.equal(report.superiority, 'NOT_PROVEN');
