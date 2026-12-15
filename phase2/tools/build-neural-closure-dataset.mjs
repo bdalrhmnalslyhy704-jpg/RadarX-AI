@@ -241,6 +241,7 @@ const num=value=>value===null||value===undefined||value===''?null:Number(value);
 
 async function main(){
   const args=parseArgs(process.argv);
+  const allEligibleMode=args.includeAllEligible===true||args.prospectiveOnly===true;
   const outputPath=resolve(args.output);
   const archiveDir=resolve(args.archiveDir);
   await mkdir(dirname(outputPath),{recursive:true});
@@ -748,13 +749,31 @@ async function main(){
     },
     schedule,
     universe:{
-      selection:'CURRENT_TOP_100_CANDIDATE_PREFILTER_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V1',
+      selection:allEligibleMode
+        ?'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3'
+        :`CURRENT_TOP_${args.maxSymbols}_CANDIDATE_PREFILTER_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V1`,
       candidate_prefilter:{
-        method:'CURRENT_BINANCE_SPOT_24H_TICKER_AT_COLLECTION_TIME',
+        method:allEligibleMode
+          ?'CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_STATUS_ONLY'
+          :'CURRENT_BINANCE_SPOT_24H_TICKER_TOP_N_AT_COLLECTION_TIME',
+        exclusion_policy:'EXCLUDES_STABLE_BASE_ASSETS_AND_LEVERAGED_SUFFIXES',
+        current_24h_ticker_used_for_eligibility:!allEligibleMode,
+        current_24h_ticker_used_for_ordering:!allEligibleMode,
+        current_24h_ticker_volume_is_diagnostic_only:allEligibleMode,
         minimum_quote_volume_24h_usdt:args.minQuoteVolumeUsdt,
         maximum_symbols:args.maxSymbols,
+        eligible_candidate_count:universe.eligible.length,
+        selected_candidate_count:universe.selected.length,
+        all_eligible_candidates_included:
+          allEligibleMode&&universe.selected.length===universe.eligible.length,
+        hard_cap_failure_mode:'FAIL_CLOSED_NO_TOP_N_TRUNCATION',
         scope:'CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_ONLY'
       },
+      eligible_candidate_count:universe.eligible.length,
+      selected_candidate_count:universe.selected.length,
+      all_eligible_candidates_included:
+        allEligibleMode&&universe.selected.length===universe.eligible.length,
+      hard_cap_failure_mode:'FAIL_CLOSED_NO_TOP_N_TRUNCATION',
       historical_eligibility:{
         method:'SUM_OF_96_CLOSED_15M_KLINE_QUOTE_VOLUME_AT_EACH_DECISION_CLOSE',
         interval:'15m',lookback_candles:96,
