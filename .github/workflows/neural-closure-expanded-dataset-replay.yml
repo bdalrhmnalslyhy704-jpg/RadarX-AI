@@ -5,6 +5,7 @@ on:
     branches:
       - research/build224-all-eligible-candle-expansion-20261214
       - research/build224-neural-all-eligible-verified-20261215
+      - research/build224-neural-profitability-selection-55pct-20261215
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
