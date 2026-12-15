@@ -63,6 +63,7 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   const collector=await readFile(new URL('../tools/build-neural-closure-dataset.mjs',import.meta.url),'utf8');
   const policy=await readFile(new URL('../core/neural-closure-data-builder.mjs',import.meta.url),'utf8');
   const workflow=await readFile(new URL('../../.github/workflows/neural-closure-data-collection.yml',import.meta.url),'utf8');
+  const expandedReplayWorkflow=await readFile(new URL('../../.github/workflows/neural-closure-expanded-dataset-replay.yml',import.meta.url),'utf8');
   assert.match(collector,/maxSymbols:200,minSymbols:40/);
   assert.match(collector,/result\.maxSymbols>1000/);
   assert.match(collector,/VALIDATED_SYMBOL_COUNT_BELOW_MINIMUM/);
@@ -106,9 +107,9 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(trainer,/historicalMinimum<750_000/);
   assert.ok(workflow.includes('research/build224-neural-90pct-million-candle-retrain-20261213'));
   assert.ok(workflow.includes('timeout-minutes: 360'));
-  assert.ok(workflow.includes('--epochs 36'));
-  assert.ok(workflow.includes('--denseEpochs 150'));
-  assert.ok(workflow.includes('--minimumWinRatePct 55'));
+  assert.ok(expandedReplayWorkflow.includes('--epochs 36'));
+  assert.ok(expandedReplayWorkflow.includes('--denseEpochs 150'));
+  assert.ok(expandedReplayWorkflow.includes('--minimumWinRatePct 55'));
   assert.ok(workflow.includes("MAX_SYMBOLS: ${{ inputs.max_symbols || '1000' }}"),
     'push-triggered collection must use the documented all-eligible 1,000-symbol cap when no manual input is supplied');
   assert.ok(workflow.includes("default: '1000'"),
