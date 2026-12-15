@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - research/build224-all-eligible-candle-expansion-20261214
+      - research/build224-neural-all-eligible-verified-20261215
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
@@ -42,9 +43,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_WORKFLOW_ID: "418369641"
-          EXPECTED_SOURCE_BRANCH: "research/build224-all-eligible-candle-expansion-20261214"
-          EXPECTED_SOURCE_SHA: "e5f65ed0c07aecf4062c65122d1d89c747bc66bd"
-          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-e5f65ed0c07aecf4062c65122d1d89c747bc66bd"
+          EXPECTED_SOURCE_BRANCH: "research/build224-neural-all-eligible-verified-20261215"
+          EXPECTED_SOURCE_SHA: "f8e025b545eed8dc6871847f5e71550758b367ae"
+          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-f8e025b545eed8dc6871847f5e71550758b367ae"
         run: |
           set -euo pipefail
           source_run_id=""
