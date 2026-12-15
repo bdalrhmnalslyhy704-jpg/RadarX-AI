@@ -198,6 +198,7 @@ jobs:
           if(holdout?.opened!==false) failures.push('HOLDOUT_WAS_OPENED');
           if(holdout?.opening_protocol?.status!=='LOCKED') failures.push('HOLDOUT_NOT_LOCKED');
           if(holdout?.opening_protocol?.holdout_metrics_read!==false) failures.push('HOLDOUT_METRICS_READ_FLAG_INVALID');
+          if(Number(manifest?.split?.holdout_scored_rows)!==0) failures.push('HOLDOUT_PREDICTION_ROWS_NOT_ZERO');
           const result={
             status:report.status??null,
             rows:report.integrity?.row_count??null,
