@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - research/build224-neural-expanded-contract-and-scale-20261215
+      - research/build224-hybrid-candle-flow-coverage-20261215
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - '.github/workflows/neural-closure-expanded-replay-contract.yml'
@@ -11,6 +12,11 @@ on:
       - 'phase2/tests/neural-closure-dense-objective.test.mjs'
       - 'phase2/tests/neural-closure-full-universe-trainer.test.mjs'
       - 'phase2/tests/hybrid-tcn-attention-benchmark.test.mjs'
+      - 'phase2/core/hybrid-tcn-attention-benchmark.mjs'
+      - 'phase2/core/temporal-lstm-hybrid.mjs'
+      - 'phase2/tools/train-neural-closure-models.mjs'
+      - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
+      - 'phase2/tests/neural-closure-full-universe-trainer.test.mjs'
 
 permissions:
   contents: read
@@ -30,3 +36,5 @@ jobs:
           node --test phase2/tests/neural-closure-dense-objective.test.mjs
           node --test phase2/tests/neural-closure-full-universe-trainer.test.mjs
           node --test phase2/tests/hybrid-tcn-attention-benchmark.test.mjs
+          node --test phase2/tests/temporal-lstm-hybrid.test.mjs
+          node --test phase2/tests/neural-closure-full-universe-trainer.test.mjs
