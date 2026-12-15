@@ -1530,7 +1530,7 @@ test('ordered ranker selection fails closed unless the selected V6 candidate bea
     epoch_checkpoint_selected:true
   }));
   const rankHead={
-    schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1',
+    schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V2',
     representation:'RAW_ORDERED_696_V2',
     internal_training_validation:{
       schema:'RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6',
@@ -2570,7 +2570,7 @@ test('ordered 696-feature pairwise ranker fits training-only normalization and l
   });
   const ranker=profile.training.return_ranking.ranking_head;
   assert.equal(ranker.fitted,true);
-  assert.equal(ranker.schema,'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1');
+  assert.equal(ranker.schema,'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V2');
   assert.equal(ranker.representation,'RAW_ORDERED_696_V2');
   assert.equal(ranker.fit_boundary,'TRAINING_PARTITION_ONLY');
   assert.equal(ranker.feature_count,TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT);
@@ -2935,7 +2935,7 @@ test('ordered ranker fails closed when no nested Pareto epoch checkpoint is sele
       [false,false,false]);
   }
   const rankHead={
-    schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1',
+    schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V2',
     representation:'RAW_ORDERED_696_V2',
     internal_training_validation:tuning
   };
