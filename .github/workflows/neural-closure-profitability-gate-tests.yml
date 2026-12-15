@@ -1,0 +1,59 @@
+name: Build 224 — Profitability Gate Regression Tests
+
+on:
+  push:
+    branches:
+      - research/build224-neural-profitability-selection-55pct-20261215
+    paths:
+      - '.github/workflows/neural-closure-profitability-gate-tests.yml'
+      - 'phase2/tools/train-neural-closure-models.mjs'
+      - 'phase2/tests/neural-closure-training-wiring.test.mjs'
+      - '.github/workflows/neural-closure-data-collection.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify the frozen profitability-selection contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Syntax-check the revised trainer
+        run: |
+          node --check phase2/tools/train-neural-closure-models.mjs
+          node --check phase2/core/temporal-lstm-hybrid.mjs
+      - name: Run neural closure training contracts
+        run: node --test --test-timeout=180000 phase2/tests/neural-closure-training-wiring.test.mjs
+      - name: Capture dependency audit
+        if: always()
+        run: |
+          npm audit --json > dependency-audit.json || true
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const audit=JSON.parse(fs.readFileSync('dependency-audit.json','utf8'));
+          console.log(JSON.stringify({
+            metadata:audit.metadata?.vulnerabilities??null,
+            vulnerabilities:Object.entries(audit.vulnerabilities??{}).map(([name,v])=>({
+              name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable,
+              direct:v.isDirect,via:v.via
+            }))
+          },null,2));
+          NODE
+      - name: Upload dependency audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radarx-build224-dependency-audit-${{ github.sha }}
+          path: dependency-audit.json
+          if-no-files-found: ignore
+          retention-days: 14
