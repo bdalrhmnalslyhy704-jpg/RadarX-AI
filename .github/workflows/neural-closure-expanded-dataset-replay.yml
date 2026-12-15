@@ -97,8 +97,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_WORKFLOW_ID: "418369641"
           EXPECTED_SOURCE_BRANCH: "research/build224-hybrid-candle-flow-coverage-20261215"
-          EXPECTED_SOURCE_SHA: "d07ab6f0afa8c0de2542322231daebe72078b28c"
-          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-d07ab6f0afa8c0de2542322231daebe72078b28c"
+          EXPECTED_SOURCE_SHA: "c63a6775a3f1211dab4e5fea3a14c6d57e5d7e3a"
+          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-c63a6775a3f1211dab4e5fea3a14c6d57e5d7e3a"
         run: |
           set -euo pipefail
           source_run_id=""
