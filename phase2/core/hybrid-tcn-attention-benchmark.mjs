@@ -75,6 +75,13 @@ export const HYBRID_TCN_CONFIGURATION = Object.freeze({
   btc_countertrend_penalty: 'EXPONENTIAL_0_12_PER_NEGATIVE_1PCT_12_BAR_BTC_RETURN',
   training_objective: 'CUMULATIVE_EQUITY_SHARPE_WITH_BTC_COUNTERTREND_PENALTY_V5'
 });
+export const HYBRID_FEATURE_DATA_POLICY = Object.freeze({
+  taker_buy_flow:'OFFICIAL_BINANCE_SPOT_KLINE_TAKER_BUY_QUOTE_VOLUME',
+  aggregate_trade_imbalance:'OPTIONAL_AGG_TRADE_DATA_MASKED_WHEN_UNAVAILABLE',
+  order_book:'OPTIONAL_ORDER_BOOK_DATA_MASKED_WHEN_UNAVAILABLE',
+  volume_profile:'REAL_KLINE_QUOTE_VOLUME_WITH_CANDLE_TYPICAL_PRICE_PROXY',
+  trade_level_volume_profile_claimed:false
+});
 const EPS = 1e-8;
 const DEFAULT_COST_BPS = 30; // 10 bps fee + 5 bps slippage on each side.
 const DEFAULT_MAX_CONCURRENT_POSITIONS = 30;
@@ -1520,13 +1527,7 @@ export function trainHybridTcnAttention(trainingRows, {
   return {
     model, architecture: HYBRID_TCN_ARCHITECTURE,
     architecture_config: HYBRID_TCN_CONFIGURATION,
-    feature_data_policy:{
-      taker_buy_flow:'OFFICIAL_BINANCE_SPOT_KLINE_TAKER_BUY_QUOTE_VOLUME',
-      aggregate_trade_imbalance:'OPTIONAL_AGG_TRADE_DATA_MASKED_WHEN_UNAVAILABLE',
-      order_book:'OPTIONAL_ORDER_BOOK_DATA_MASKED_WHEN_UNAVAILABLE',
-      volume_profile:'REAL_KLINE_QUOTE_VOLUME_WITH_CANDLE_TYPICAL_PRICE_PROXY',
-      trade_level_volume_profile_claimed:false
-    },
+    feature_data_policy:HYBRID_FEATURE_DATA_POLICY,
     receptive_field_steps: TCN_RECEPTIVE_FIELD,
     normalization,
     activation: 'LEAKY_RELU_ALPHA_0_05',
@@ -2017,6 +2018,7 @@ export function runFixedShaBenchmark(inputRows, {
   };
   if (!marketRegimeCoverageComplete) return {
     status:'INSUFFICIENT_MARKET_REGIME_COVERAGE',
+    feature_data_policy:HYBRID_FEATURE_DATA_POLICY,
     integrity,walk_forward:walkForward,
     acceptance_gates:{
       all_three_observed_btc_regimes:'FAIL',
@@ -2026,6 +2028,7 @@ export function runFixedShaBenchmark(inputRows, {
   };
   if (walkForward.status !== 'READY') return {
     status: 'INSUFFICIENT_WALK_FORWARD_COVERAGE',
+    feature_data_policy:HYBRID_FEATURE_DATA_POLICY,
     integrity, walk_forward: walkForward,
     acceptance_gates: {
       min_test_trades: 100, min_win_rate_pct: 55, max_drawdown_pct: 8,
@@ -2152,6 +2155,7 @@ export function runFixedShaBenchmark(inputRows, {
   const accepted = Object.values(gates).every(value => value === 'PASS');
   return {
     status: accepted ? 'HYBRID_TCN_ATTENTION_ACCEPTED' : 'NEURAL_SUPERIORITY_NOT_PROVEN',
+    feature_data_policy:HYBRID_FEATURE_DATA_POLICY,
     integrity,
     architecture: HYBRID_TCN_ARCHITECTURE,
     architecture_config: HYBRID_TCN_CONFIGURATION,
