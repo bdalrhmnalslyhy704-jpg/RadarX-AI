@@ -123,7 +123,7 @@ test('expanded collector emits the exact candidate-universe contract required by
   const trainer=await readFile(trainerUrl,'utf8');
   assert.ok(collector.includes('const allEligibleMode=args.includeAllEligible===true||args.prospectiveOnly===true;'));
   assert.ok(collector.includes('selection:allEligibleMode'));
-  assert.ok(collector.includes('ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3'));
+  assert.ok(collector.includes('ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_AT_LEAST_ONE_VALID_POINT_IN_TIME_HISTORICAL_24H_EVENT_V4'));
   assert.ok(collector.includes('CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_STATUS_ONLY'));
   for(const field of [
     'exclusion_policy:',

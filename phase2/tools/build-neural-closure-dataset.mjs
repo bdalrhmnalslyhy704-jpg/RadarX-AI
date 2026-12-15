@@ -409,7 +409,7 @@ async function main(){
       });
       if(!built.ready){
         const key=built.reason||'UNKNOWN_EVENT_REJECTION';
-        if(args.prospectiveOnly&&key==='HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM'){
+        if(allEligibleMode&&key==='HISTORICAL_24H_QUOTE_VOLUME_BELOW_MINIMUM'){
           historicallyIneligibleEvents++;
           historicalIneligibilityReasons[key]=(historicalIneligibilityReasons[key]||0)+1;
         }else{
@@ -425,7 +425,31 @@ async function main(){
     }
     const availableDecisionCount=sampledDecisionTimes.filter(at=>
       firstProspectiveEligibleAt!==null&&at>=firstProspectiveEligibleAt).length;
-    const minimumValidEvents=Math.max(60,Math.ceil(availableDecisionCount*0.10));
+    const minimumValidEvents=allEligibleMode&&!args.prospectiveOnly
+      ?1:Math.max(60,Math.ceil(availableDecisionCount*0.10));
+    if(allEligibleMode&&!args.prospectiveOnly&&symbolRows.length===0){
+      const exclusionReason=historicallyIneligibleEvents===sampledDecisionTimes.length
+        ?'NO_POINT_IN_TIME_24H_LIQUIDITY_EVENTS'
+        :availableDecisionCount===0
+          ?'INSUFFICIENT_LISTING_HISTORY_FOR_FEATURE_AND_LABEL_WINDOWS'
+          :'NO_RESOLVED_TRAINABLE_FIRST_TOUCH_EVENT_ROWS';
+      const exclusion={
+        symbol,status:'EXCLUDED_NO_TRAINABLE_EVENT_ROWS',exclusion_reason:exclusionReason,
+        collection_time_quote_volume_24h_usdt:asset.quote_volume_24h,
+        valid_events:0,historically_ineligible_events:historicallyIneligibleEvents,
+        rejected_events:symbolRejected,sampled_decision_count:sampledDecisionTimes.length,
+        expected_events:sampledDecisionTimes.length,
+        historical_ineligibility_reasons:historicalIneligibilityReasons,
+        rejection_reasons:symbolRejectedReasons,
+        available_history_events:availableDecisionCount,
+        coverage:coverage.checks
+      };
+      symbolSummaries.push(exclusion);
+      console.log(JSON.stringify({
+        event:'NEURAL_CLOSURE_SYMBOL_PROGRESS',included:false,...exclusion
+      }));
+      continue;
+    }
     if(!args.prospectiveOnly&&symbolRows.length<minimumValidEvents){
       const rejection={
         symbol,status:'REJECTED_LOW_VALID_EVENT_COVERAGE',
@@ -497,6 +521,31 @@ async function main(){
 
   btcFifteenMinute=null;
   const included=symbolSummaries.filter(item=>item.status==='INCLUDED');
+  const excludedWithoutRows=symbolSummaries.filter(item=>
+    item.status==='EXCLUDED_NO_TRAINABLE_EVENT_ROWS');
+  const useHistoricalEventEligibleUniverse=allEligibleMode&&!args.prospectiveOnly;
+  const candidateUniverseCount=universe.selected.length;
+  const includedSymbolSet=new Set(included.map(item=>String(item.symbol).toUpperCase()));
+  const trainingUniverseSymbols=useHistoricalEventEligibleUniverse
+    ?universe.selected.filter(item=>includedSymbolSet.has(String(item.symbol).toUpperCase()))
+    :universe.selected;
+  const reportedEligibleCandidateCount=useHistoricalEventEligibleUniverse
+    ?trainingUniverseSymbols.length:universe.eligible.length;
+  const reportedSelectedCandidateCount=trainingUniverseSymbols.length;
+  const reportedAllEligibleCandidatesIncluded=useHistoricalEventEligibleUniverse
+    ?trainingUniverseSymbols.length+excludedWithoutRows.length===candidateUniverseCount
+    :universe.selected.length===universe.eligible.length;
+  if(useHistoricalEventEligibleUniverse){
+    const unresolved=symbolSummaries.filter(item=>
+      !['INCLUDED','EXCLUDED_NO_TRAINABLE_EVENT_ROWS'].includes(item.status));
+    if(unresolved.length)
+      throw new Error('EXPANDED_UNIVERSE_SYMBOL_DATA_REJECTIONS:'+JSON.stringify(
+        unresolved.map(item=>({symbol:item.symbol,status:item.status,
+          rejection_reasons:item.rejection_reasons??item.coverage??null}))
+      ));
+    if(!reportedAllEligibleCandidatesIncluded)
+      throw new Error('EXPANDED_UNIVERSE_CANDIDATE_ACCOUNTING_MISMATCH');
+  }
   const prospectiveCaptureAudit=args.prospectiveOnly
     ?verifyProspectiveUniverseCapture({
       eligible:universe.eligible,selected:universe.selected,
@@ -750,7 +799,9 @@ async function main(){
     down:validated.filter(row=>row.outcome==='DOWN').length,
     flat:validated.filter(row=>row.outcome==='FLAT').length,
     included_symbols:included.length,
-    requested_symbols:universe.selected.length
+    requested_symbols:universe.selected.length,
+    candidate_universe_symbols:candidateUniverseCount,
+    excluded_without_trainable_rows:excludedWithoutRows.length
   };
   const output={
     schema:NEURAL_CLOSURE_DATASET_SCHEMA,
@@ -778,9 +829,11 @@ async function main(){
       raw_candle_archives_retain_full_requested_history:true
     },
     universe:{
-      selection:allEligibleMode
-        ?'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3'
-        :`CURRENT_TOP_${args.maxSymbols}_CANDIDATE_PREFILTER_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V1`,
+      selection:useHistoricalEventEligibleUniverse
+        ?'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_AT_LEAST_ONE_VALID_POINT_IN_TIME_HISTORICAL_24H_EVENT_V4'
+        :allEligibleMode
+          ?'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3'
+          :`CURRENT_TOP_${args.maxSymbols}_CANDIDATE_PREFILTER_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V1`,
       candidate_prefilter:{
         method:allEligibleMode
           ?'CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_STATUS_ONLY'
@@ -791,31 +844,49 @@ async function main(){
         current_24h_ticker_volume_is_diagnostic_only:allEligibleMode,
         minimum_quote_volume_24h_usdt:args.minQuoteVolumeUsdt,
         maximum_symbols:args.maxSymbols,
-        eligible_candidate_count:universe.eligible.length,
-        selected_candidate_count:universe.selected.length,
-        all_eligible_candidates_included:
-          allEligibleMode&&universe.selected.length===universe.eligible.length,
+        candidate_universe_candidate_count:candidateUniverseCount,
+        eligible_candidate_count:reportedEligibleCandidateCount,
+        selected_candidate_count:reportedSelectedCandidateCount,
+        excluded_without_trainable_rows:excludedWithoutRows.length,
+        eligibility_basis:useHistoricalEventEligibleUniverse
+          ?'AT_LEAST_ONE_VALID_FIRST_TOUCH_EVENT_AFTER_96_CLOSED_15M_POINT_IN_TIME_750K_USDT_GATE'
+          :'POINT_IN_TIME_96_CLOSED_15M_750K_USDT_EVENT_GATE',
+        all_eligible_candidates_included:reportedAllEligibleCandidatesIncluded,
         hard_cap_failure_mode:'FAIL_CLOSED_NO_TOP_N_TRUNCATION',
         scope:'CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_ONLY'
       },
-      eligible_candidate_count:universe.eligible.length,
-      selected_candidate_count:universe.selected.length,
-      all_eligible_candidates_included:
-        allEligibleMode&&universe.selected.length===universe.eligible.length,
+      candidate_universe_candidate_count:candidateUniverseCount,
+      eligible_candidate_count:reportedEligibleCandidateCount,
+      selected_candidate_count:reportedSelectedCandidateCount,
+      excluded_without_trainable_rows:excludedWithoutRows.length,
+      all_eligible_candidates_included:reportedAllEligibleCandidatesIncluded,
       hard_cap_failure_mode:'FAIL_CLOSED_NO_TOP_N_TRUNCATION',
       historical_eligibility:{
         method:'SUM_OF_96_CLOSED_15M_KLINE_QUOTE_VOLUME_AT_EACH_DECISION_CLOSE',
         interval:'15m',lookback_candles:96,
         minimum_quote_volume_24h_usdt:args.minQuoteVolumeUsdt,
         future_or_unclosed_candles_used:false,
-        below_threshold_events_excluded:true
+        below_threshold_events_excluded:true,
+        all_current_candidates_audited:true,
+        training_pair_requires_at_least_one_valid_event:useHistoricalEventEligibleUniverse
       },
       quote_asset:'USDT',
       minimum_quote_volume_24h_usdt:args.minQuoteVolumeUsdt,
       maximum_symbols:args.maxSymbols,
       survivorship_bias_warning:true,
       historical_delisted_asset_coverage:false,
-      symbols:universe.selected.map(item=>({
+      candidate_symbols:universe.selected.map(item=>({
+        symbol:item.symbol,base_asset:item.base_asset,quote_asset:item.quote_asset,
+        collection_time_quote_volume_24h_usdt:item.quote_volume_24h
+      })),
+      excluded_symbols:excludedWithoutRows.map(item=>({
+        symbol:item.symbol,reason:item.exclusion_reason,valid_events:item.valid_events,
+        historically_ineligible_events:item.historically_ineligible_events,
+        rejected_events:item.rejected_events,
+        rejection_reasons:item.rejection_reasons??{},
+        historical_ineligibility_reasons:item.historical_ineligibility_reasons??{}
+      })),
+      symbols:trainingUniverseSymbols.map(item=>({
         symbol:item.symbol,base_asset:item.base_asset,quote_asset:item.quote_asset,
         collection_time_quote_volume_24h_usdt:item.quote_volume_24h
       })),
@@ -851,13 +922,18 @@ async function main(){
       ...NEURAL_CLOSURE_MARKET_DATA_POLICY,
       candidate_universe_prefilter:args.prospectiveOnly
         ?'CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_ALL_CANDIDATES_NO_CURRENT_TICKER_FILTER'
-        :args.includeAllEligible
-          ?'CURRENT_BINANCE_SPOT_24H_TICKER_ALL_ELIGIBLE_USDT_PAIRS_NO_TOP_N_TRUNCATION_V1'
-          :'CURRENT_BINANCE_SPOT_24H_TICKER_TOP_N_AT_COLLECTION_TIME',
+        :useHistoricalEventEligibleUniverse
+          ?'CURRENT_SPOT_CANDIDATES_WITH_AT_LEAST_ONE_VALID_POINT_IN_TIME_750K_USDT_EVENT_NO_TOP_N_TRUNCATION_V4'
+          :args.includeAllEligible
+            ?'CURRENT_SPOT_ALL_ELIGIBLE_USDT_PAIRS_NO_TOP_N_TRUNCATION_V3'
+            :'CURRENT_BINANCE_SPOT_24H_TICKER_TOP_N_AT_COLLECTION_TIME',
       candidate_universe_max_symbols:args.maxSymbols,
-      all_currently_eligible_pairs_included:args.includeAllEligible||args.prospectiveOnly,
-      current_24h_ticker_used_for_eligibility:!args.prospectiveOnly,
-      current_24h_ticker_used_for_ordering:!args.prospectiveOnly,
+      candidate_universe_candidate_count:candidateUniverseCount,
+      eligible_training_symbol_count:trainingUniverseSymbols.length,
+      excluded_without_trainable_rows:excludedWithoutRows.length,
+      all_currently_eligible_pairs_included:reportedAllEligibleCandidatesIncluded,
+      current_24h_ticker_used_for_eligibility:!allEligibleMode,
+      current_24h_ticker_used_for_ordering:!allEligibleMode,
       paper_trading:true,real_order_execution:false
     },
     models_expected:[...NEURAL_CLOSURE_MODEL_FAMILIES]

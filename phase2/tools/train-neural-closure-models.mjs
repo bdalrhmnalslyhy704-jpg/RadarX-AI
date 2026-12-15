@@ -286,20 +286,47 @@ async function main(){
     ?input.universe.symbol_results.filter(item=>item?.status==='INCLUDED')
       .map(item=>String(item.symbol??'').toUpperCase()).filter(Boolean)
     :[];
+  const candidateSymbols=Array.isArray(input.universe?.candidate_symbols)
+    ?input.universe.candidate_symbols.map(item=>String(item?.symbol??'').toUpperCase()).filter(Boolean)
+    :[];
+  const candidateResultSymbols=Array.isArray(input.universe?.symbol_results)
+    ?input.universe.symbol_results.map(item=>String(item?.symbol??'').toUpperCase()).filter(Boolean)
+    :[];
+  const excludedSymbols=Array.isArray(input.universe?.symbol_results)
+    ?input.universe.symbol_results.filter(item=>item?.status==='EXCLUDED_NO_TRAINABLE_EVENT_ROWS')
+      .map(item=>String(item.symbol??'').toUpperCase()).filter(Boolean)
+    :[];
+  const candidateResultsHaveOnlyKnownStatuses=Array.isArray(input.universe?.symbol_results)&&
+    input.universe.symbol_results.every(item=>
+      item?.status==='INCLUDED'||item?.status==='EXCLUDED_NO_TRAINABLE_EVENT_ROWS');
+  const sameSymbolSet=(left,right)=>Array.isArray(left)&&Array.isArray(right)&&
+    left.length===right.length&&[...left].sort().every((value,index)=>value===[...right].sort()[index]);
   // Accept the frozen legacy top-N contract and the expanded all-eligible Spot contract.
   // The latter must prove that the collector did not silently truncate the eligible universe.
   const maximumCandidateSymbols=Number(input.universe?.maximum_symbols);
   const expectedUniverseSelection=`CURRENT_TOP_${maximumCandidateSymbols}_CANDIDATE_PREFILTER_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V1`;
   const expandedUniverseSelection=
-    'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3';
+    'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_AT_LEAST_ONE_VALID_POINT_IN_TIME_HISTORICAL_24H_EVENT_V4';
   const candidatePrefilter=input.universe?.candidate_prefilter??{};
   const sharedCandidateUniverseValid=Number.isInteger(maximumCandidateSymbols)&&
     maximumCandidateSymbols>=10&&maximumCandidateSymbols<=1000&&
     Number(candidatePrefilter.maximum_symbols)===maximumCandidateSymbols;
   const legacyCandidateUniverseValid=input.universe?.selection===expectedUniverseSelection&&
     maximumCandidateSymbols<=100&&sharedCandidateUniverseValid;
+  const candidateUniverseAccountingValid=
+    Array.isArray(input.universe?.candidate_symbols)&&
+    Number(candidatePrefilter.candidate_universe_candidate_count)===candidateSymbols.length&&
+    Number(input.universe?.candidate_universe_candidate_count)===candidateSymbols.length&&
+    new Set(candidateSymbols).size===candidateSymbols.length&&
+    new Set(candidateResultSymbols).size===candidateResultSymbols.length&&
+    sameSymbolSet(candidateSymbols,candidateResultSymbols)&&
+    sameSymbolSet(selectedSymbols,includedSymbols)&&
+    sameSymbolSet(candidateSymbols,[...includedSymbols,...excludedSymbols])&&
+    candidateResultsHaveOnlyKnownStatuses&&
+    Number(candidatePrefilter.excluded_without_trainable_rows)===excludedSymbols.length&&
+    Number(input.universe?.excluded_without_trainable_rows)===excludedSymbols.length;
   const expandedCandidateUniverseValid=input.universe?.selection===expandedUniverseSelection&&
-    sharedCandidateUniverseValid&&
+    sharedCandidateUniverseValid&&candidateUniverseAccountingValid&&
     candidatePrefilter.method==='CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_STATUS_ONLY'&&
     candidatePrefilter.exclusion_policy===
       'EXCLUDES_STABLE_BASE_ASSETS_AND_LEVERAGED_SUFFIXES'&&
@@ -307,10 +334,11 @@ async function main(){
     candidatePrefilter.current_24h_ticker_used_for_ordering===false&&
     candidatePrefilter.current_24h_ticker_volume_is_diagnostic_only===true&&
     candidatePrefilter.scope==='CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_ONLY'&&
+    candidatePrefilter.eligibility_basis===
+      'AT_LEAST_ONE_VALID_FIRST_TOUCH_EVENT_AFTER_96_CLOSED_15M_POINT_IN_TIME_750K_USDT_GATE'&&
     candidatePrefilter.all_eligible_candidates_included===true&&
     input.universe?.all_eligible_candidates_included===true&&
-    Number(candidatePrefilter.eligible_candidate_count)===
-      Number(candidatePrefilter.selected_candidate_count)&&
+    Number(candidatePrefilter.eligible_candidate_count)===selectedSymbols.length&&
     Number(candidatePrefilter.selected_candidate_count)===selectedSymbols.length&&
     Number(input.universe?.eligible_candidate_count)===selectedSymbols.length&&
     Number(input.universe?.selected_candidate_count)===selectedSymbols.length&&
@@ -320,6 +348,7 @@ async function main(){
     includedSymbols.every(symbol=>selectedSymbols.includes(symbol))&&
     candidatePrefilter.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
     input.universe?.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
+    candidateSymbols.length<=maximumCandidateSymbols&&
     selectedSymbols.length<=maximumCandidateSymbols;
   const validCandidateUniverse=legacyCandidateUniverseValid||expandedCandidateUniverseValid;
   const cohortSamplingValid=!expandedCandidateUniverseValid||(
@@ -344,14 +373,18 @@ async function main(){
     eligible_candidate_count:input.universe?.eligible_candidate_count??null,
     selected_candidate_count:input.universe?.selected_candidate_count??selectedSymbols.length,
     all_eligible_candidates_included:input.universe?.all_eligible_candidates_included===true,
+    candidate_universe_candidate_count:candidateSymbols.length,
+    excluded_without_trainable_rows:excludedSymbols.length,
+    candidate_symbols:candidateSymbols,
     selected_symbol_count:selectedSymbols.length,
     included_symbol_count:includedSymbols.length,
     selected_symbols:selectedSymbols,
     included_symbols:includedSymbols,
+    excluded_symbols:excludedSymbols,
     survivorship_bias_warning:input.universe?.survivorship_bias_warning===true,
     historical_delisted_asset_coverage:false,
     interpretation:isExpandedUniverse
-      ?'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_CANDIDATES_WITH_POINT_IN_TIME_24H_LIQUIDITY_GATE; HISTORICAL_DELISTED_PAIRS_NOT_COVERED'
+      ?'ALL_CURRENTLY_TRADING_SPOT_USDT_CANDIDATES_AUDITED; ALL_PAIRS_WITH_AT_LEAST_ONE_VALID_750K_POINT_IN_TIME_EVENT_TRAINED; ZERO_TRAINABLE_EVENT_PAIRS_EXCLUDED_AND_RECORDED; HISTORICAL_DELISTED_PAIRS_NOT_COVERED'
       :`POINT_IN_TIME_24H_LIQUIDITY_WITHIN_CURRENT_TOP_${maximumCandidateSymbols}_CANDIDATE_PREFILTER; HISTORICAL_DELISTED_PAIRS_NOT_COVERED`
   };
   const historicalPolicy=input.universe?.historical_eligibility??{};
