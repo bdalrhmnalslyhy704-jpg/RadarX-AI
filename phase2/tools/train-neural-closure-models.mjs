@@ -84,7 +84,7 @@ const probabilityLogit=value=>{
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 const MODEL_SCHEMA='RADARX_BUILD224_NEURAL_MODEL_TRAINING_V3';
 const LOGISTIC_TEMPORAL_SEQUENCE_FEATURE_SCHEMA =
-  'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V1';
+  'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V2';
 const LOGISTIC_TEMPORAL_SEQUENCE_FEATURE_NAMES = Object.freeze(
   Array.from({length:TCN_LSTM_STEPS},(_,step)=>
     HYBRID_FEATURE_NAMES.map(name=>'STEP_'+String(step).padStart(2,'0')+'_'+name)
@@ -1458,7 +1458,7 @@ async function main(){
           rankingScoreWeight:0.01,
           rankingMinimumReturnGapPct:0.50,
           rankingPairStrategy:'PROFITABILITY_TOPK_V2',
-          rankingRepresentation:'RAW_ORDERED_696_V1',
+          rankingRepresentation:'RAW_ORDERED_696_V2',
           // Preserve the ordered 24x29 history in the independent rank sidecar.
           // Train positive-vs-non-positive separation and ordering among profitable
           // Top-1 candidates, using only the earlier purged training rows.
@@ -1568,7 +1568,7 @@ async function main(){
         ):{fitted:false,reason:'INNER_SELECTION_DID_NOT_QUALIFY'};
         const innerQualified=selection.status==='INNER_SELECTION_QUALIFIED_RESEARCH_ONLY'&&
           selectedFit!==null&&calibrator.fitted===true;
-        if(selectedFit?.model?.rankingRepresentation==='RAW_ORDERED_696_V1'){
+        if(selectedFit?.model?.rankingRepresentation==='RAW_ORDERED_696_V2'){
           orderedRankerArtifactObject=createOrderedTemporalRankerArtifact({
             profile:selectedFit,
             provenance:{
