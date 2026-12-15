@@ -7,12 +7,15 @@ on:
       - research/build224-neural-all-eligible-verified-20261215
       - research/build224-neural-profitability-selection-55pct-20261215
       - research/build224-neural-expanded-contract-and-scale-20261215
+      - research/build224-hybrid-candle-flow-coverage-20261215
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
       - 'phase2/tools/train-neural-closure-models.mjs'
       - 'phase2/core/dense-generalization-projection.mjs'
       - 'phase2/core/hybrid-tcn-attention-benchmark.mjs'
+      - 'phase2/core/temporal-lstm-hybrid.mjs'
+      - 'phase2/tests/neural-closure-full-universe-trainer.test.mjs'
       - 'phase2/tests/neural-closure-dense-objective.test.mjs'
       - 'phase2/tests/hybrid-tcn-attention-benchmark.test.mjs'
       - 'phase2/core/neural-closure-collection-plan.mjs'
@@ -54,7 +57,7 @@ jobs:
           node --check phase2/core/neural-closure-contracts.mjs
           node --check phase2/core/neural-closure-collection-plan.mjs
           node --test --test-timeout=180000 phase2/tests/neural-closure-collection-plan.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs phase2/tests/neural-closure-dense-objective.test.mjs phase2/tests/hybrid-tcn-attention-benchmark.test.mjs
-          node --test --test-timeout=180000 phase2/tests/temporal-lstm-hybrid.test.mjs phase2/tests/neural-closure-contracts.test.mjs
+          node --test --test-timeout=180000 phase2/tests/temporal-lstm-hybrid.test.mjs phase2/tests/neural-closure-contracts.test.mjs phase2/tests/neural-closure-full-universe-trainer.test.mjs
 
       - name: Enforce dependency vulnerability threshold
         run: npm audit --audit-level=high
