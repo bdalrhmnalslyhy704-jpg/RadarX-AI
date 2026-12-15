@@ -12,12 +12,16 @@ on:
       - research/build224-all-eligible-candle-expansion-20261214
       - research/build224-neural-all-eligible-verified-20261215
       - research/build224-neural-expanded-contract-and-scale-20261215
+      - research/build224-hybrid-candle-flow-coverage-20261215
       - research/build224-all-eligible-trainer-compat-20261214
     paths:
       - '.github/workflows/neural-closure-data-collection.yml'
       - 'phase2/core/neural-closure-data-builder.mjs'
       - 'phase2/core/neural-closure-contracts.mjs'
       - 'phase2/core/hybrid-tcn-attention-benchmark.mjs'
+      - 'phase2/core/temporal-lstm-hybrid.mjs'
+      - 'phase2/core/ordered-temporal-ranker-artifact.mjs'
+      - 'phase2/tests/ordered-temporal-ranker-artifact.test.mjs'
       - 'phase2/core/cognitive-brain.mjs'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
       - 'phase2/core/neural-closure-json-writer.mjs'
@@ -33,6 +37,7 @@ on:
       - 'phase2/tests/neural-closure-collection-plan.test.mjs'
       - 'phase2/tests/neural-closure-training-wiring.test.mjs'
       - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
+      - 'phase2/tests/hybrid-tcn-attention-benchmark.test.mjs'
   pull_request:
     branches:
       - research/build224-point-in-time-liquidity-20261117
