@@ -344,7 +344,7 @@ test('fresh TCN-LSTM classifier residual is exactly neutral to the matched full-
     model,baseline_fit:anchor,
     execution_logistic_context_model:externalLogisticModel,
     execution_logistic_context_metadata:{
-      logistic_feature_schema_id:'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V1'
+      logistic_feature_schema_id:'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V2'
     }
   };
   assert.ok(Math.abs(predictTcnLstmHybridProbability(sequence,profile)-
@@ -1531,7 +1531,7 @@ test('ordered ranker selection fails closed unless the selected V6 candidate bea
   }));
   const rankHead={
     schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1',
-    representation:'RAW_ORDERED_696_V1',
+    representation:'RAW_ORDERED_696_V2',
     internal_training_validation:{
       schema:'RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V6',
       method:'THREE_FOLD_NESTED_LOGISTIC_ANCHORED_MAX_MIN_DUAL_METRIC_SELECTION_V4',
@@ -1555,19 +1555,19 @@ test('ordered ranker selection fails closed unless the selected V6 candidate bea
     }
   };
 
-  assert.equal(hasFoldStableOrderedRankerQualification(rankHead,'RAW_ORDERED_696_V1'),true);
+  assert.equal(hasFoldStableOrderedRankerQualification(rankHead,'RAW_ORDERED_696_V2'),true);
 
   const unqualified=structuredClone(rankHead);
   unqualified.internal_training_validation.selected_candidate_qualified=false;
   unqualified.internal_training_validation.fold_stable_dual_metric_superiority=false;
   unqualified.internal_training_validation.robustness_status='ABSTAIN_NO_FOLD_STABLE_DUAL_SUPERIORITY';
   unqualified.internal_training_validation.fold_stable_dual_metric_candidate_count=0;
-  assert.equal(hasFoldStableOrderedRankerQualification(unqualified,'RAW_ORDERED_696_V1'),false);
+  assert.equal(hasFoldStableOrderedRankerQualification(unqualified,'RAW_ORDERED_696_V2'),false);
 
   const missingParetoPolicy=structuredClone(rankHead);
   missingParetoPolicy.internal_training_validation.epoch_checkpoint_selection_policy=
     'ACCURACY_FIRST_THEN_LOG_LOSS';
-  assert.equal(hasFoldStableOrderedRankerQualification(missingParetoPolicy,'RAW_ORDERED_696_V1'),false,
+  assert.equal(hasFoldStableOrderedRankerQualification(missingParetoPolicy,'RAW_ORDERED_696_V2'),false,
     'the runtime qualification gate must reject an undeclared checkpoint policy');
 
   const noParetoCheckpoint=structuredClone(rankHead);
@@ -1577,26 +1577,26 @@ test('ordered ranker selection fails closed unless the selected V6 candidate bea
     .epoch_checkpoint_selected_count=2;
   noParetoCheckpoint.internal_training_validation.candidate_grid[0]
     .fold_results[1].epoch_checkpoint_selected=false;
-  assert.equal(hasFoldStableOrderedRankerQualification(noParetoCheckpoint,'RAW_ORDERED_696_V1'),false,
+  assert.equal(hasFoldStableOrderedRankerQualification(noParetoCheckpoint,'RAW_ORDERED_696_V2'),false,
     'all three nested folds must select a genuine Pareto checkpoint before ranker qualification');
 
   const accuracyRegression=structuredClone(rankHead);
   accuracyRegression.internal_training_validation.candidate_grid[0]
     .fold_results[1].best_validation_pairwise_accuracy_pct=65;
-  assert.equal(hasFoldStableOrderedRankerQualification(accuracyRegression,'RAW_ORDERED_696_V1'),false,
+  assert.equal(hasFoldStableOrderedRankerQualification(accuracyRegression,'RAW_ORDERED_696_V2'),false,
     'one fold with no strict Logistic accuracy margin must force abstention');
 
   const lossRegression=structuredClone(rankHead);
   lossRegression.internal_training_validation.candidate_grid[0]
     .fold_results[2].best_validation_pairwise_log_loss=0.62;
-  assert.equal(hasFoldStableOrderedRankerQualification(lossRegression,'RAW_ORDERED_696_V1'),false,
+  assert.equal(hasFoldStableOrderedRankerQualification(lossRegression,'RAW_ORDERED_696_V2'),false,
     'one fold with no strict Logistic log-loss margin must force abstention');
 
   const legacyTwoFold=structuredClone(rankHead);
   legacyTwoFold.internal_training_validation.schema=
     'RADARX_TCN_LSTM_ORDERED_RANKER_INTERNAL_PURGED_EXPANDING_VALIDATION_V5';
   legacyTwoFold.internal_training_validation.fold_count=2;
-  assert.equal(hasFoldStableOrderedRankerQualification(legacyTwoFold,'RAW_ORDERED_696_V1'),false);
+  assert.equal(hasFoldStableOrderedRankerQualification(legacyTwoFold,'RAW_ORDERED_696_V2'),false);
 
   assert.equal(hasFoldStableOrderedRankerQualification(
     {representation:'LATENT_MULTI_SCALE_V2'},'LATENT_MULTI_SCALE_V2'
@@ -1618,7 +1618,7 @@ test('TCN-LSTM inner selector scores pairwise ranking on its own purged selectio
     roundTripCostBps:30,rankingScoreWeight:0.01,
     rankingMinimumReturnGapPct:0.5,rankingPairsPerTimestamp:4,
     rankingPairStrategy:'PROFITABILITY_BOUNDARY_V1',
-    rankingRepresentation:'RAW_ORDERED_696_V1',
+    rankingRepresentation:'RAW_ORDERED_696_V2',
     rankingHeadLearningRate:0.03,rankingHeadEpochs:8,rankingHeadL2:0.001,
     // Keep this compact synthetic wiring fixture on its legacy deterministic grid.
     rankingHeadLearningRateGrid:[0.003,0.006,0.01,0.02,0.03],
@@ -1640,7 +1640,7 @@ test('TCN-LSTM inner selector scores pairwise ranking on its own purged selectio
       const oofModelRows=modelRows.slice(Math.floor(modelRows.length*0.35));
       return {
         model:{training_partition_only:true,kind:'TEST_PURGED_TEMPORAL_LOGISTIC'},
-        feature_schema_id:'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V1',
+        feature_schema_id:'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V2',
         feature_schema_names:Array.from({length:696},(_,index)=>'STEP_FEATURE_'+index),
         report:{
           schema:'RADARX_TRAIN_ONLY_PURGED_EXPANDING_LOGISTIC_CV_V2',
@@ -1679,7 +1679,7 @@ test('TCN-LSTM inner selector scores pairwise ranking on its own purged selectio
   assert.equal(result.baseline.pairwise_ranking.comparison_pairs,40);
   assert.equal(result.baseline.kind,'TUNED_FULL_ORDERED_TEMPORAL_LOGISTIC_696_RAW');
   assert.equal(result.baseline.feature_schema_id,
-    'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V1');
+    'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V2');
   assert.equal(result.baseline.feature_count,696);
   assert.equal(result.baseline.probability_stage,'RAW_UNCALIBRATED');
   assert.equal(result.training_residual_anchor.kind,
@@ -2562,7 +2562,7 @@ test('ordered 696-feature pairwise ranker fits training-only normalization and l
     seed:696224,maxTrainingSamples:fitRows.length,
     rankingRows:modelTrainingRows,fitIndependentRankingHead:true,
     rankingPairStrategy:'PROFITABILITY_BOUNDARY_V1',
-    rankingRepresentation:'RAW_ORDERED_696_V1'
+    rankingRepresentation:'RAW_ORDERED_696_V2'
   };
   const profile=trainTcnLstmHybrid(fitRows,options);
   const classifierOnly=trainTcnLstmHybrid(fitRows,{
@@ -2571,7 +2571,7 @@ test('ordered 696-feature pairwise ranker fits training-only normalization and l
   const ranker=profile.training.return_ranking.ranking_head;
   assert.equal(ranker.fitted,true);
   assert.equal(ranker.schema,'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1');
-  assert.equal(ranker.representation,'RAW_ORDERED_696_V1');
+  assert.equal(ranker.representation,'RAW_ORDERED_696_V2');
   assert.equal(ranker.fit_boundary,'TRAINING_PARTITION_ONLY');
   assert.equal(ranker.feature_count,TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT);
   assert.equal(ranker.feature_count,TCN_LSTM_STEPS*TCN_LSTM_INPUT_CHANNELS);
@@ -2580,12 +2580,12 @@ test('ordered 696-feature pairwise ranker fits training-only normalization and l
   assert.equal(ranker.standardization.fit_partition,'TRAINING_PARTITION_ONLY');
   assert.equal(ranker.standardization.fit_rows,modelTrainingRows.length);
   assert.equal(ranker.feature_schema_id,
-    'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V1');
+    'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V2');
   assert.equal(ranker.classifier_parameters_updated,false);
   assert.equal(ranker.validation_or_holdout_used,false);
-  assert.equal(profile.model.rankingRepresentation,'RAW_ORDERED_696_V1');
+  assert.equal(profile.model.rankingRepresentation,'RAW_ORDERED_696_V2');
   assert.equal(profile.model.orderedRankingHeadWeights.length,696);
-  assert.equal(profile.training.return_ranking.representation,'RAW_ORDERED_696_V1');
+  assert.equal(profile.training.return_ranking.representation,'RAW_ORDERED_696_V2');
   assert.equal(profile.training.return_ranking.comparison_pairs,48);
 
   const withoutRankFields=model=>{
@@ -2611,7 +2611,7 @@ test('ordered 696-feature pairwise ranker fits training-only normalization and l
   const forward=inspectTcnLstmForward(
     modelTrainingRows[0].sequence,profile.model,0
   );
-  assert.equal(forward.ranking_representation,'RAW_ORDERED_696_V1');
+  assert.equal(forward.ranking_representation,'RAW_ORDERED_696_V2');
   assert.equal(forward.ranking_score_feature_count,696);
   assert.equal(forward.ranking_score,score);
 
@@ -2718,7 +2718,7 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
     },
     training:{
       return_ranking:{
-        representation:'RAW_ORDERED_696_V1',
+        representation:'RAW_ORDERED_696_V2',
         pair_strategy:'PROFITABILITY_BOUNDARY_V1',
         round_trip_cost_bps:30,
         minimum_return_gap_pct:0.50,
@@ -2798,7 +2798,7 @@ test('raw ordered ranker fits once on all pre-execution rows and can be injected
   const common={
     epochs:1,learningRate:0.0015,l2:0.0005,batchSize:8,
     seed:696225,maxTrainingSamples:classifierFitRows.length,
-    rankingRepresentation:'RAW_ORDERED_696_V1',
+    rankingRepresentation:'RAW_ORDERED_696_V2',
     rankingPairStrategy:'PROFITABILITY_BOUNDARY_V1',
     rankingPairsPerTimestamp:16,
     rankingRows:null,fitIndependentRankingHead:false
@@ -2936,10 +2936,10 @@ test('ordered ranker fails closed when no nested Pareto epoch checkpoint is sele
   }
   const rankHead={
     schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1',
-    representation:'RAW_ORDERED_696_V1',
+    representation:'RAW_ORDERED_696_V2',
     internal_training_validation:tuning
   };
-  assert.equal(hasFoldStableOrderedRankerQualification(rankHead,'RAW_ORDERED_696_V1'),false);
+  assert.equal(hasFoldStableOrderedRankerQualification(rankHead,'RAW_ORDERED_696_V2'),false);
 });
 
 
