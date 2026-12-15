@@ -1,0 +1,25 @@
+name: Build 224 — Expanded Replay Contract Checks
+
+on:
+  push:
+    branches:
+      - research/build224-neural-expanded-contract-and-scale-20261215
+    paths:
+      - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
+      - '.github/workflows/neural-closure-expanded-replay-contract.yml'
+      - 'phase2/tests/neural-closure-expanded-replay-contract.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  replay-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test source-run success and immutable dataset gates
+        run: node --test phase2/tests/neural-closure-expanded-replay-contract.test.mjs
