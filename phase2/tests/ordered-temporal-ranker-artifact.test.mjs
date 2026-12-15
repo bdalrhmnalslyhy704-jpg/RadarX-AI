@@ -53,9 +53,9 @@ const contract={
 
 function makeProfile(overrides={}){
   const ranker={
-    schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1',
+    schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V2',
     fitted:true,
-    representation:'RAW_ORDERED_696_V1',
+    representation:'RAW_ORDERED_696_V2',
     fit_boundary:'TRAINING_PARTITION_ONLY',
     feature_count:TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT,
     training_rows:trainingRows,
@@ -226,7 +226,7 @@ function makeProfile(overrides={}){
   };
   const profile={
     model:{
-      rankingRepresentation:'RAW_ORDERED_696_V1',
+      rankingRepresentation:'RAW_ORDERED_696_V2',
       orderedRankingHeadWeights:weights,
       orderedRankingFeatureMean:means,
       orderedRankingFeatureStd:stds,
@@ -237,7 +237,7 @@ function makeProfile(overrides={}){
     },
     training:{
       return_ranking:{
-        representation:'RAW_ORDERED_696_V1',
+        representation:'RAW_ORDERED_696_V2',
         pair_strategy:'PROFITABILITY_BOUNDARY_V1',
         round_trip_cost_bps:30,
         minimum_return_gap_pct:0.5,
@@ -281,8 +281,8 @@ test('ordered raw 696 ranker exports a fully checksummed training-only artifact'
   assert.equal(artifact.parameters.anchor_feature_mean.length,696);
   assert.equal(artifact.parameters.anchor_feature_std.length,696);
   assert.equal(artifact.parameters.anchor_bias,anchorBias);
-  assert.equal(artifact.artifact_schema_version,2);
-  assert.equal(artifact.artifact_schema,'RADARX_TCN_LSTM_ORDERED_TEMPORAL_RANKER_ARTIFACT_V2');
+  assert.equal(artifact.artifact_schema_version,3);
+  assert.equal(artifact.artifact_schema,'RADARX_TCN_LSTM_ORDERED_TEMPORAL_RANKER_ARTIFACT_V3');
   assert.equal(artifact.training_provenance.fit_partition,'TRAINING_PARTITION_ONLY');
   assert.equal(artifact.training_provenance.validation_or_holdout_used,false);
   assert.equal(artifact.training_provenance.ranker_training_config.l2,0.05);
