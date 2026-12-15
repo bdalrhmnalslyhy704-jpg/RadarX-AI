@@ -10,7 +10,7 @@ import {
 } from './temporal-lstm-hybrid.mjs';
 
 export const ORDERED_TEMPORAL_RANKER_ARTIFACT_SCHEMA =
-  'RADARX_TCN_LSTM_ORDERED_TEMPORAL_RANKER_ARTIFACT_V2';
+  'RADARX_TCN_LSTM_ORDERED_TEMPORAL_RANKER_ARTIFACT_V3';
 
 const HEX_40=/^[a-f0-9]{40}$/;
 const HEX_64=/^[a-f0-9]{64}$/;
@@ -55,7 +55,7 @@ export function compareOrderedTemporalRankerTuningCandidates(a,b){
 }
 function manifestFrom(core,contentHash){
   return {
-    schema:'RADARX_TCN_LSTM_ORDERED_TEMPORAL_RANKER_MANIFEST_V2',
+    schema:'RADARX_TCN_LSTM_ORDERED_TEMPORAL_RANKER_MANIFEST_V3',
     artifact_schema:core.artifact_schema,
     artifact_content_hash:contentHash,
     code_commit_sha:core.code_commit_sha,
@@ -90,14 +90,14 @@ function finalize(core){
 export function verifyOrderedTemporalRankerArtifact(artifact){
   try{
     if(!artifact||artifact.artifact_schema!==ORDERED_TEMPORAL_RANKER_ARTIFACT_SCHEMA||
-      artifact.artifact_schema_version!==2)
+      artifact.artifact_schema_version!==3)
       return fail('ORDERED_RANKER_ARTIFACT_SCHEMA_INVALID');
     if(!HEX_40.test(String(artifact.code_commit_sha??''))||
       !HEX_40.test(String(artifact.dataset_source_commit_sha??''))||
       !HEX_64.test(String(artifact.dataset_sha256??''))||
       !HEX_64.test(String(artifact.input_file_sha256??'')))
       return fail('ORDERED_RANKER_PROVENANCE_SHA_INVALID');
-    if(artifact.representation!=='RAW_ORDERED_696_V1'||
+    if(artifact.representation!=='RAW_ORDERED_696_V2'||
       artifact.feature_schema_id!==TCN_LSTM_ORDERED_RANKING_FEATURE_SCHEMA_ID||
       !Array.isArray(artifact.feature_names)||
       artifact.feature_names.length!==TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT||
@@ -479,9 +479,9 @@ export function createOrderedTemporalRankerArtifact({profile,provenance}={}){
   const ranking=profile?.training?.return_ranking;
   const ranker=ranking?.ranking_head;
   const contract=ranker?.downstream_feature_contract;
-  if(!model||model.rankingRepresentation!=='RAW_ORDERED_696_V1'||
-    ranking?.representation!=='RAW_ORDERED_696_V1'||
-    ranker?.schema!=='RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1'||
+  if(!model||model.rankingRepresentation!=='RAW_ORDERED_696_V2'||
+    ranking?.representation!=='RAW_ORDERED_696_V2'||
+    ranker?.schema!=='RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V2'||
     ranker?.fitted!==true)
     throw new TypeError('ORDERED_RANKER_TRAINED_RAW_696_PROFILE_REQUIRED');
   const weights=model.orderedRankingHeadWeights;
@@ -535,9 +535,9 @@ export function createOrderedTemporalRankerArtifact({profile,provenance}={}){
   const downstreamContract=ranker.downstream_feature_contract;
   const core={
     artifact_schema:ORDERED_TEMPORAL_RANKER_ARTIFACT_SCHEMA,
-    artifact_schema_version:2,
+    artifact_schema_version:3,
     model_family:'TCN_LSTM_INDEPENDENT_RAW_ORDERED_RETURN_RANKER',
-    model_version:'RAW_ORDERED_696_LOGISTIC_ANCHORED_PAIRWISE_RESIDUAL_RANKER_V2',
+    model_version:'RAW_ORDERED_696_LOGISTIC_ANCHORED_PAIRWISE_RESIDUAL_RANKER_V3',
     code_commit_sha:String(required.sourceCommitSha).toLowerCase(),
     dataset_sha256:String(required.datasetSha256).toLowerCase(),
     input_file_sha256:String(required.inputFileSha256).toLowerCase(),
@@ -555,8 +555,8 @@ export function createOrderedTemporalRankerArtifact({profile,provenance}={}){
       boundaries:provenance.splitDefinition.boundaries??null,
       holdout_scored_rows:0
     },
-    representation:'RAW_ORDERED_696_V1',
-    input_schema:'RAW_ORDERED_TCN_LSTM_SEQUENCE_24X29_ROW_MAJOR_V1',
+    representation:'RAW_ORDERED_696_V2',
+    input_schema:'RAW_ORDERED_TCN_LSTM_SEQUENCE_24X29_ROW_MAJOR_V2',
     input_shape:[TCN_LSTM_STEPS,TCN_LSTM_INPUT_CHANNELS],
     feature_schema_id:TCN_LSTM_ORDERED_RANKING_FEATURE_SCHEMA_ID,
     feature_count:TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT,
