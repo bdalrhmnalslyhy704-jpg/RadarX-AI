@@ -124,7 +124,7 @@ test('hybrid feature contract includes order flow, depth, volume profile, adapti
   for (const name of [
     'taker_buy_imbalance', 'agg_trade_imbalance', 'depth_imbalance',
     'volume_profile_poc_distance', 'volume_profile_value_area_position',
-    'volume_profile_trade_level_available', 'adaptive_volatility_ratio', 'relative_btc_available',
+    'volume_profile_available', 'taker_buy_flow_available', 'adaptive_volatility_ratio', 'relative_btc_available',
     'btc_trend_return_12bar',
     'short_return_acceleration', 'three_bar_momentum_reversal', 'fast_slow_mean_spread',
     'higher_low_reclaim', 'prior_high_reclaim'
@@ -151,13 +151,22 @@ test('hybrid feature contract includes order flow, depth, volume profile, adapti
   assert.ok(Math.abs(built.sequence.at(-1)[19] -
     Math.max(-4,Math.min(4,built.btc_trend_return_pct/4))) < 1e-6,
     'channel 19 must encode the observed 12-bar BTC trend, not book availability');
-  assert.equal(built.sequence.at(-1)[20], 1, 'aggregate trade availability mask should be set');
-  assert.equal(built.sequence.at(-1)[21], 1, 'trade-level volume profile mask should be set');
+  assert.equal(built.sequence.at(-1)[20], 1, 'real Kline taker-buy flow availability mask should be set');
+  assert.equal(built.sequence.at(-1)[21], 1, 'volume profile may use trade-level data when available');
   const sparse = buildHybridSequence({
     candles: candles.map((row, index) => index < 5 ? row : { ...row, aggTrades: [] }),
     benchmarkCandles: candles, asOf, sequenceSteps: 24
   });
-  assert.equal(sparse.sequence.at(-1)[21], 0, 'partial volume profile must be unavailable to the model');
+  assert.equal(sparse.sequence.at(-1)[21], 1, 'candle-volume proxy remains available when trade-level prints are sparse');
+  assert.equal(sparse.sequence.at(-1)[20], 1, 'Kline taker-buy flow remains available without aggregate trades');
+  const missingKlineFlow = buildHybridSequence({
+    candles:candles.map(row=>({...row,takerBuyQuoteVolume:null})),
+    benchmarkCandles:candles,asOf,sequenceSteps:24
+  });
+  assert.equal(missingKlineFlow.sequence.at(-1)[20],0,
+    'the Kline taker-flow mask must close when the official quote-volume field is missing');
+  assert.equal(missingKlineFlow.sequence.at(-1)[21],1,
+    'the candle profile remains separate from taker-flow availability');
   assert.equal(built.sequence.at(-1)[22], 1, 'relative BTC reference mask should be set');
   const misalignedBenchmark = candles.slice(0, -1);
   const missingBtc = buildHybridSequence({
