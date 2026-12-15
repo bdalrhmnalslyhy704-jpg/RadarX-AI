@@ -83,6 +83,9 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+
+      - name: Audit dependencies for high-severity vulnerabilities
+        run: npm audit --audit-level=high
       - name: Verify the collector has no generated or synthetic market data
         run: |
           node --check phase2/core/binance-spot-symbol-contract.mjs
@@ -94,6 +97,7 @@ jobs:
           node --check phase2/tools/build-neural-closure-dataset.mjs
           node --check phase2/tools/train-neural-closure-models.mjs
           node --test --test-timeout=180000 phase2/tests/binance-spot-symbol-contract.test.mjs phase2/tests/neural-closure-data-builder.test.mjs phase2/tests/neural-closure-collection-plan.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs
+          npm test
       - name: Build a 180-day first-touch cohort from the official public Spot API
         env:
           DAYS: ${{ inputs.days || '180' }}
