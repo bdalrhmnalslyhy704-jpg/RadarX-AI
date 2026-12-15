@@ -15,6 +15,8 @@ on:
       - 'phase2/core/dense-generalization-projection.mjs'
       - 'phase2/core/hybrid-tcn-attention-benchmark.mjs'
       - 'phase2/core/temporal-lstm-hybrid.mjs'
+      - 'phase2/core/ordered-temporal-ranker-artifact.mjs'
+      - 'phase2/tests/ordered-temporal-ranker-artifact.test.mjs'
       - 'phase2/tests/neural-closure-full-universe-trainer.test.mjs'
       - 'phase2/tests/neural-closure-dense-objective.test.mjs'
       - 'phase2/tests/hybrid-tcn-attention-benchmark.test.mjs'
@@ -58,6 +60,7 @@ jobs:
           node --check phase2/core/neural-closure-collection-plan.mjs
           node --test --test-timeout=180000 phase2/tests/neural-closure-collection-plan.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs phase2/tests/neural-closure-dense-objective.test.mjs phase2/tests/hybrid-tcn-attention-benchmark.test.mjs
           node --test --test-timeout=180000 phase2/tests/temporal-lstm-hybrid.test.mjs phase2/tests/neural-closure-contracts.test.mjs phase2/tests/neural-closure-full-universe-trainer.test.mjs
+          node --test --test-timeout=180000 phase2/tests/ordered-temporal-ranker-artifact.test.mjs
 
       - name: Enforce dependency vulnerability threshold
         run: npm audit --audit-level=high
