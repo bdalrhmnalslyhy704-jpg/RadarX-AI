@@ -19,7 +19,7 @@ export const HYBRID_FEATURE_NAMES = Object.freeze([
   'quote_turnover_log_ratio',
   'trade_count_log_ratio',
   'taker_buy_imbalance',
-  'agg_trade_imbalance',
+  'aggregate_trade_imbalance_optional',
   'depth_imbalance',
   'spread_bps_scaled',
   'volume_profile_poc_distance',
@@ -28,8 +28,8 @@ export const HYBRID_FEATURE_NAMES = Object.freeze([
   'adaptive_volatility_ratio',
   'relative_btc_return',
   'btc_trend_return_12bar',
-  'agg_trade_available',
-  'volume_profile_trade_level_available',
+  'taker_buy_flow_available',
+  'volume_profile_available',
   'relative_btc_available',
   'short_return_acceleration',
   'three_bar_momentum_reversal',
@@ -46,7 +46,7 @@ export const HYBRID_REPLAY_CANDLE_INTERVAL_MS = 60 * 1000;
 export const HYBRID_OUTCOME_HORIZON_MS = 4 * 60 * 60 * 1000;
 export const HYBRID_TCN_RECEPTIVE_FIELD = 1 + (3 - 1) * (1 + 2 + 4 + 8);
 export const HYBRID_TCN_ARCHITECTURE =
-  'CAUSAL_TCN_24x29_DILATIONS_1_2_4_8_KERNEL3_RECEPTIVE_FIELD31_KAMA_ER_VOLATILITY_Z_GATE_BTC_COUNTERTREND_CUMULATIVE_SHARPE_V5';
+  'CAUSAL_TCN_24x29_DILATIONS_1_2_4_8_KERNEL3_RECEPTIVE_FIELD31_KAMA_ER_VOLATILITY_Z_GATE_BTC_COUNTERTREND_CUMULATIVE_SHARPE_KLINE_TAKER_FLOW_CANDLE_PROFILE_PROXY_V6';
 
 const HIDDEN = 12;
 const DILATIONS = Object.freeze([1, 2, 4, 8]);
@@ -67,6 +67,10 @@ export const HYBRID_TCN_CONFIGURATION = Object.freeze({
   directional_filter: 'KAMA_EFFICIENCY_RATIO_10_CLOSED_CANDLES',
   volatility_gate: 'CURRENT_6_RETURN_VOLATILITY_ZSCORE_AGAINST_PRIOR_24',
   minimum_kama_efficiency_ratio: 0.20,
+  taker_buy_flow_source:'BINANCE_SPOT_KLINE_TAKER_BUY_QUOTE_VOLUME',
+  aggregate_trade_imbalance_source:'OPTIONAL_AGG_TRADE_DATA_MASKED_WHEN_UNAVAILABLE',
+  order_book_source:'OPTIONAL_ORDER_BOOK_SNAPSHOT_MASKED_WHEN_UNAVAILABLE',
+  volume_profile_source:'CANDLE_TYPICAL_PRICE_WEIGHTED_BY_REAL_KLINE_QUOTE_VOLUME_PROXY',
   minimum_volatility_zscore: 0,
   btc_countertrend_penalty: 'EXPONENTIAL_0_12_PER_NEGATIVE_1PCT_12_BAR_BTC_RETURN',
   training_objective: 'CUMULATIVE_EQUITY_SHARPE_WITH_BTC_COUNTERTREND_PENALTY_V5'
@@ -482,8 +486,8 @@ export function buildHybridSequence({
       adaptiveVol,
       relativeBtc * 100,
       btcTrendReturnPct === null ? 0 : clamp(btcTrendReturnPct / 4, -4, 4),
-      aggImbalance === null ? 0 : 1,
-      volumeProfile.source === 'AGG_TRADE_PRICE_LEVELS' ? 1 : 0,
+      takerShare === null ? 0 : 1,
+      volumeProfile.available ? 1 : 0,
       priorBenchmarkMatches ? 1 : 0,
       (oneBarReturn - previousOneBarReturn) * 100,
       (recentThreeBarReturn - precedingThreeBarReturn) * 100,
@@ -1516,6 +1520,13 @@ export function trainHybridTcnAttention(trainingRows, {
   return {
     model, architecture: HYBRID_TCN_ARCHITECTURE,
     architecture_config: HYBRID_TCN_CONFIGURATION,
+    feature_data_policy:{
+      taker_buy_flow:'OFFICIAL_BINANCE_SPOT_KLINE_TAKER_BUY_QUOTE_VOLUME',
+      aggregate_trade_imbalance:'OPTIONAL_AGG_TRADE_DATA_MASKED_WHEN_UNAVAILABLE',
+      order_book:'OPTIONAL_ORDER_BOOK_DATA_MASKED_WHEN_UNAVAILABLE',
+      volume_profile:'REAL_KLINE_QUOTE_VOLUME_WITH_CANDLE_TYPICAL_PRICE_PROXY',
+      trade_level_volume_profile_claimed:false
+    },
     receptive_field_steps: TCN_RECEPTIVE_FIELD,
     normalization,
     activation: 'LEAKY_RELU_ALPHA_0_05',
@@ -1991,11 +2002,11 @@ export function runFixedShaBenchmark(inputRows, {
     favourable_excursion_coverage_pct: rows.length
       ? round(rows.filter(row => finite(row.max_favorable_excursion_pct) !== null &&
         finite(row.max_favorable_excursion_at) !== null).length / rows.length * 100, 4) : 0,
-    agg_trade_flow_coverage_pct: rows.length
+    taker_buy_flow_coverage_pct: rows.length
       ? round(rows.filter(row =>
         row.sequence.filter(step => step[20] === 1).length / row.sequence.length >= 0.8
       ).length / rows.length * 100, 4) : 0,
-    trade_level_volume_profile_coverage_pct: rows.length
+    volume_profile_coverage_pct: rows.length
       ? round(rows.filter(row => row.sequence.at(-1)?.[21] === 1).length / rows.length * 100, 4) : 0,
     relative_btc_coverage_pct: rows.length
       ? round(rows.filter(row =>
@@ -2086,8 +2097,8 @@ export function runFixedShaBenchmark(inputRows, {
   const winRate = neural.win_rate_pct >= 55;
   const drawdown = neural.max_drawdown_pct <= 8;
   const profit = neural.net_pnl_pct > 0;
-  const flowCoverage = integrity.agg_trade_flow_coverage_pct >= 80;
-  const profileCoverage = integrity.trade_level_volume_profile_coverage_pct >= 70;
+  const flowCoverage = integrity.taker_buy_flow_coverage_pct >= 80;
+  const profileCoverage = integrity.volume_profile_coverage_pct >= 70;
   const maeCoverage = integrity.adverse_excursion_coverage_pct >= 99.9;
   const mfeCoverage = integrity.favourable_excursion_coverage_pct >= 99.9;
   const relativeBtcCoverage = integrity.relative_btc_coverage_pct >= 80;
@@ -2123,8 +2134,8 @@ export function runFixedShaBenchmark(inputRows, {
     win_rate_at_least_55_pct: winRate ? 'PASS' : 'FAIL',
     max_drawdown_at_most_8_pct: drawdown ? 'PASS' : 'FAIL',
     net_pnl_positive_after_costs: profit ? 'PASS' : 'FAIL',
-    agg_trade_flow_coverage_at_least_80_pct: flowCoverage ? 'PASS' : 'FAIL',
-    trade_level_volume_profile_coverage_at_least_70_pct: profileCoverage ? 'PASS' : 'FAIL',
+    taker_buy_kline_flow_coverage_at_least_80_pct: flowCoverage ? 'PASS' : 'FAIL',
+    candle_volume_profile_proxy_coverage_at_least_70_pct: profileCoverage ? 'PASS' : 'FAIL',
     adverse_excursion_coverage_at_least_99_9_pct: maeCoverage ? 'PASS' : 'FAIL',
     favourable_excursion_coverage_at_least_99_9_pct: mfeCoverage ? 'PASS' : 'FAIL',
     relative_btc_reference_coverage_at_least_80_pct: relativeBtcCoverage ? 'PASS' : 'FAIL',
