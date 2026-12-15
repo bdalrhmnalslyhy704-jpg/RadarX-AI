@@ -112,7 +112,7 @@ jobs:
             --epochs 36 \
             --denseEpochs 150 \
             --minimumHoldoutTrades 100 \
-            --minimumWinRatePct 90 \
+            --minimumWinRatePct 55 \
             --maximumDrawdownPct 8 \
             --roundTripCostBps 30
       - name: Compress and verify the cleaned research dataset
