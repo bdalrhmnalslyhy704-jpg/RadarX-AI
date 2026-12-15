@@ -132,9 +132,11 @@ test('hybrid feature contract includes order flow, depth, volume profile, adapti
   assert.equal(HYBRID_TCN_CONFIGURATION.taker_buy_flow_source,
     'BINANCE_SPOT_KLINE_TAKER_BUY_QUOTE_VOLUME');
   assert.equal(HYBRID_TCN_CONFIGURATION.aggregate_trade_imbalance_source,
-    'OPTIONAL_AGG_TRADE_DATA_MASKED_WHEN_UNAVAILABLE');
+    'OPTIONAL_ZERO_NEUTRAL_FALLBACK_NO_SEPARATE_AVAILABILITY_MASK');
   assert.equal(HYBRID_TCN_CONFIGURATION.volume_profile_source,
     'CANDLE_TYPICAL_PRICE_WEIGHTED_BY_REAL_KLINE_QUOTE_VOLUME_PROXY');
+  assert.equal(HYBRID_FEATURE_DATA_POLICY.channels_without_explicit_availability_masks.includes('depth_imbalance'),true);
+  assert.equal(HYBRID_FEATURE_DATA_POLICY.channels_without_explicit_availability_masks.includes('aggregate_trade_imbalance_optional'),true);
 
   const candles = makeCandles();
   const asOf = candles.at(-1).closeTime;
