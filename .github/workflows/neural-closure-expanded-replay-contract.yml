@@ -9,6 +9,7 @@ on:
       - '.github/workflows/neural-closure-expanded-replay-contract.yml'
       - 'phase2/tests/neural-closure-expanded-replay-contract.test.mjs'
       - 'phase2/tests/neural-closure-dense-objective.test.mjs'
+      - 'phase2/tests/neural-closure-full-universe-trainer.test.mjs'
       - 'phase2/tests/hybrid-tcn-attention-benchmark.test.mjs'
 
 permissions:
@@ -27,4 +28,5 @@ jobs:
         run: |
           node --test phase2/tests/neural-closure-expanded-replay-contract.test.mjs
           node --test phase2/tests/neural-closure-dense-objective.test.mjs
+          node --test phase2/tests/neural-closure-full-universe-trainer.test.mjs
           node --test phase2/tests/hybrid-tcn-attention-benchmark.test.mjs
