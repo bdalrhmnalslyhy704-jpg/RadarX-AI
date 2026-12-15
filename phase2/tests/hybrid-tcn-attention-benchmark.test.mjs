@@ -10,6 +10,7 @@ import {
 } from '../core/neural-closure-contracts.mjs';
 import {
   HYBRID_FEATURE_NAMES,
+  HYBRID_FEATURE_DATA_POLICY,
   HYBRID_SEQUENCE_CHANNELS,
   HYBRID_SEQUENCE_STEPS,
   HYBRID_TCN_ARCHITECTURE,
