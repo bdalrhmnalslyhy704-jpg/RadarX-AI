@@ -321,11 +321,21 @@ async function main(){
     input.universe?.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
     selectedSymbols.length<=maximumCandidateSymbols;
   const validCandidateUniverse=legacyCandidateUniverseValid||expandedCandidateUniverseValid;
+  const cohortSamplingValid=!expandedCandidateUniverseValid||(
+    input.cohort_sampling?.schema==='RADARX_SYMBOL_DAY_STRATIFIED_4H_COHORT_SAMPLING_V1'&&
+    [1,2,3,6].includes(Number(input.cohort_sampling?.decisions_per_symbol_per_utc_day))&&
+    Number(input.cohort_sampling?.full_decisions_per_symbol_per_utc_day)===6&&
+    input.cohort_sampling?.selected_slots_are_deterministic_per_symbol===true&&
+    input.cohort_sampling?.slot_assignment_uses_outcomes_or_labels===false&&
+    input.cohort_sampling?.raw_candle_archives_retain_full_requested_history===true
+  );
   const isExpandedUniverse=expandedCandidateUniverseValid;
   const datasetScope={
     market_data_source:input.data_quality?.source??null,
     market_data_endpoint:input.market_data_endpoint??null,
     universe_selection:input.universe?.selection??null,
+    cohort_sampling:input.cohort_sampling??null,
+    page_fetch_concurrency:input.data_quality?.page_fetch_concurrency??null,
     candidate_prefilter:input.universe?.candidate_prefilter??null,
     candidate_selection_mode:isExpandedUniverse?'ALL_ELIGIBLE_CURRENT_BINANCE_SPOT_USDT':'LEGACY_TOP_N_PREFILTER',
     historical_liquidity_eligibility:input.universe?.historical_eligibility??null,
@@ -345,7 +355,7 @@ async function main(){
   };
   const historicalPolicy=input.universe?.historical_eligibility??{};
   const historicalMinimum=Number(input.universe?.minimum_quote_volume_24h_usdt);
-  if(!validCandidateUniverse||
+  if(!validCandidateUniverse||!cohortSamplingValid||
     historicalPolicy.method!==
       'SUM_OF_96_CLOSED_15M_KLINE_QUOTE_VOLUME_AT_EACH_DECISION_CLOSE'||
     historicalPolicy.interval!=='15m'||
