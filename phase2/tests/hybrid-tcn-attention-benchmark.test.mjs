@@ -129,6 +129,12 @@ test('hybrid feature contract includes order flow, depth, volume profile, adapti
     'short_return_acceleration', 'three_bar_momentum_reversal', 'fast_slow_mean_spread',
     'higher_low_reclaim', 'prior_high_reclaim'
   ]) assert.ok(HYBRID_FEATURE_NAMES.includes(name), name);
+  assert.equal(HYBRID_TCN_CONFIGURATION.taker_buy_flow_source,
+    'BINANCE_SPOT_KLINE_TAKER_BUY_QUOTE_VOLUME');
+  assert.equal(HYBRID_TCN_CONFIGURATION.aggregate_trade_imbalance_source,
+    'OPTIONAL_AGG_TRADE_DATA_MASKED_WHEN_UNAVAILABLE');
+  assert.equal(HYBRID_TCN_CONFIGURATION.volume_profile_source,
+    'CANDLE_TYPICAL_PRICE_WEIGHTED_BY_REAL_KLINE_QUOTE_VOLUME_PROXY');
 
   const candles = makeCandles();
   const asOf = candles.at(-1).closeTime;
