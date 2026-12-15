@@ -10,6 +10,7 @@ on:
       - research/build224-neural-expanded-retrain-20261212
       - research/build224-neural-90pct-million-candle-retrain-20261213
       - research/build224-all-eligible-candle-expansion-20261214
+      - research/build224-neural-all-eligible-verified-20261215
       - research/build224-all-eligible-trainer-compat-20261214
     paths:
       - '.github/workflows/neural-closure-data-collection.yml'
@@ -80,6 +81,10 @@ jobs:
         run: npm ci
       - name: Verify the collector has no generated or synthetic market data
         run: |
+          node --check phase2/core/binance-spot-symbol-contract.mjs
+          node --check phase2/core/neural-closure-raw-archive.mjs
+          node --check phase2/core/neural-closure-archive-guardian.mjs
+          node --check phase2/core/neural-closure-universe.mjs
           node --check phase2/core/neural-closure-data-builder.mjs
           node --check phase2/tools/build-neural-closure-dataset.mjs
           node --check phase2/tools/train-neural-closure-models.mjs
