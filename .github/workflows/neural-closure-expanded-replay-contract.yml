@@ -8,6 +8,8 @@ on:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - '.github/workflows/neural-closure-expanded-replay-contract.yml'
       - 'phase2/tests/neural-closure-expanded-replay-contract.test.mjs'
+      - 'phase2/tests/neural-closure-dense-objective.test.mjs'
+      - 'phase2/tests/hybrid-tcn-attention-benchmark.test.mjs'
 
 permissions:
   contents: read
@@ -22,4 +24,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test source-run success and immutable dataset gates
-        run: node --test phase2/tests/neural-closure-expanded-replay-contract.test.mjs
+        run: |
+          node --test phase2/tests/neural-closure-expanded-replay-contract.test.mjs
+          node --test phase2/tests/neural-closure-dense-objective.test.mjs
+          node --test phase2/tests/hybrid-tcn-attention-benchmark.test.mjs
