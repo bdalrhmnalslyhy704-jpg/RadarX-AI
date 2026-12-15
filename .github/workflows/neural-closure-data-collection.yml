@@ -113,19 +113,6 @@ jobs:
             --minQuoteVolumeUsdt 750000 \
             --output artifacts/neural-closure/dataset.json \
             --archiveDir artifacts/neural-closure/raw
-      - name: Train neural challengers on one fixed-SHA first-touch cohort
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
-        run: |
-          node --expose-gc phase2/tools/train-neural-closure-models.mjs \
-            --input artifacts/neural-closure/dataset.json \
-            --output artifacts/neural-closure/fixed-sha-neural-benchmark.json \
-            --epochs 36 \
-            --denseEpochs 150 \
-            --minimumHoldoutTrades 100 \
-            --minimumWinRatePct 55 \
-            --maximumDrawdownPct 8 \
-            --roundTripCostBps 30
       - name: Compress and verify the cleaned research dataset
         if: always()
         shell: bash
@@ -142,7 +129,7 @@ jobs:
           else
             echo "::warning::No cleaned dataset file was produced; training report will preserve the collection failure."
           fi
-      - name: Upload dataset, raw candles, trained models and fixed-SHA report
+      - name: Upload the immutable dataset, raw candles and collection evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
