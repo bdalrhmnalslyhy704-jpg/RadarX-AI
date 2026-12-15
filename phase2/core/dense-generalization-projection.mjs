@@ -858,8 +858,7 @@ export function runDense4hGeneralizationBenchmark(prepared,split,{
   const anchor=fitDenseLogisticAnchor(train,scaler);
   const config={
     dropout:0.15,l2:0.06,rank:6,hidden:12,epochs,seed,learningRate:0.008,
-    lossObjective:'FOCAL_ASYMMETRIC_BRIER',
-    focalGammaPositive:1,focalGammaNegative:2
+    lossObjective:'BRIER'
   };
   const fit=fitDenseGeneralizationProjection(train,anchor,scaler,config);
   const validationResult=evaluateDenseProjectionSplit(validation,fit,anchor,{
