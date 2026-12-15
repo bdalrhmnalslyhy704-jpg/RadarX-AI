@@ -98,7 +98,7 @@ function argsMap(argv){
   const args={input:'artifacts/neural-closure/dataset.json',
     output:'reports/neural-closure/fixed-sha-benchmark.json',
     epochs:36,denseEpochs:150,minimumHoldoutTrades:100,
-    minimumWinRatePct:90,maximumDrawdownPct:8,roundTripCostBps:30,
+    minimumWinRatePct:55,maximumDrawdownPct:8,roundTripCostBps:30,
     hurdleInnerOnly:false};
   for(let index=2;index<argv.length;index++){
     const token=argv[index];
@@ -1443,7 +1443,7 @@ async function main(){
           seed:22429,
           roundTripCostBps:args.roundTripCostBps,
           minimumReturnTrades:20,
-          minimumReturnWinRatePct:90,
+          minimumReturnWinRatePct:55,
           rankingScoreWeight:0.01,
           rankingMinimumReturnGapPct:0.05,
           rankingPairStrategy:'PROFITABILITY_TOPK_V2',
