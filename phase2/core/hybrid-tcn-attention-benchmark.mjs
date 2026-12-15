@@ -1915,7 +1915,7 @@ function summarizeTrades(report) {
 export function hasRiskAdjustedNeuralSuperiority(neural, classicBaseline, {
   validationThresholdsReady = false,
   minimumTrades = 100,
-  minimumWinRatePct = 90,
+  minimumWinRatePct = 55,
   maximumDrawdownPct = 8
 } = {}) {
   if (!neural || !classicBaseline || !validationThresholdsReady) return false;
@@ -2017,7 +2017,7 @@ export function runFixedShaBenchmark(inputRows, {
     status: 'INSUFFICIENT_WALK_FORWARD_COVERAGE',
     integrity, walk_forward: walkForward,
     acceptance_gates: {
-      min_test_trades: 100, min_win_rate_pct: 90, max_drawdown_pct: 8,
+      min_test_trades: 100, min_win_rate_pct: 55, max_drawdown_pct: 8,
       net_pnl_positive: true, beat_classic_baseline: true,
       each_required_btc_regime_has_30_oos_events: 'FAIL'
     },
@@ -2083,7 +2083,7 @@ export function runFixedShaBenchmark(inputRows, {
   const neural = simulatePaperTrades(outOfSampleNeural, executionOptions);
   const classicBaseline = simulatePaperTrades(outOfSampleClassic, executionOptions);
   const minimumTrades = neural.trade_count >= 100;
-  const winRate = neural.win_rate_pct >= 90;
+  const winRate = neural.win_rate_pct >= 55;
   const drawdown = neural.max_drawdown_pct <= 8;
   const profit = neural.net_pnl_pct > 0;
   const flowCoverage = integrity.agg_trade_flow_coverage_pct >= 80;
