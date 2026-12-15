@@ -49,6 +49,9 @@ jobs:
           node --check phase2/core/neural-closure-collection-plan.mjs
           node --test --test-timeout=180000 phase2/tests/neural-closure-collection-plan.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs
 
+      - name: Enforce dependency vulnerability threshold
+        run: npm audit --audit-level=high
+
       - name: Capture dependency vulnerability inventory
         if: always()
         run: |
@@ -81,8 +84,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_WORKFLOW_ID: "418369641"
           EXPECTED_SOURCE_BRANCH: "research/build224-neural-expanded-contract-and-scale-20261215"
-          EXPECTED_SOURCE_SHA: "dcfa84ec4406caf8d5811d7b583a318a763a4891"
-          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-dcfa84ec4406caf8d5811d7b583a318a763a4891"
+          EXPECTED_SOURCE_SHA: "75dd44a338ea37096838b6ae18520038508191e5"
+          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-75dd44a338ea37096838b6ae18520038508191e5"
         run: |
           set -euo pipefail
           source_run_id=""
