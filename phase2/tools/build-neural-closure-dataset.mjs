@@ -523,6 +523,9 @@ async function main(){
   const included=symbolSummaries.filter(item=>item.status==='INCLUDED');
   const excludedWithoutRows=symbolSummaries.filter(item=>
     item.status==='EXCLUDED_NO_TRAINABLE_EVENT_ROWS');
+  // Candidate coverage is audited separately from the historically eligible
+  // training set: each current pair is either included with >=1 valid event
+  // or listed as a no-row exclusion with its point-in-time reason.
   const useHistoricalEventEligibleUniverse=allEligibleMode&&!args.prospectiveOnly;
   const candidateUniverseCount=universe.selected.length;
   const includedSymbolSet=new Set(included.map(item=>String(item.symbol).toUpperCase()));
