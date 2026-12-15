@@ -141,7 +141,7 @@ test('expanded collector emits the exact candidate-universe contract required by
 test('expanded trainer requires the deterministic symbol-day sampling provenance',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
   assert.ok(trainer.includes("input.cohort_sampling?.schema==='RADARX_SYMBOL_DAY_STRATIFIED_4H_COHORT_SAMPLING_V1'"));
-  assert.ok(trainer.includes('cohortSamplingValid=!expandedUniverseSelection'));
+  assert.ok(trainer.includes('cohortSamplingValid=!expandedUniverseValid'));
   assert.ok(trainer.includes('cohort_sampling:input.cohort_sampling??null'));
   assert.ok(trainer.includes('page_fetch_concurrency:input.data_quality?.page_fetch_concurrency??null'));
   assert.ok(trainer.includes('!validCandidateUniverse||!cohortSamplingValid'));
