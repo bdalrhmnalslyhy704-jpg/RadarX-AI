@@ -80,7 +80,10 @@ export const HYBRID_FEATURE_DATA_POLICY = Object.freeze({
   aggregate_trade_imbalance:'OPTIONAL_ZERO_NEUTRAL_FALLBACK_NO_SEPARATE_AVAILABILITY_MASK',
   order_book:'OPTIONAL_ZERO_NEUTRAL_FALLBACK_NO_SEPARATE_AVAILABILITY_MASK',
   volume_profile:'REAL_KLINE_QUOTE_VOLUME_WITH_CANDLE_TYPICAL_PRICE_PROXY',
-  trade_level_volume_profile_claimed:false
+  trade_level_volume_profile_claimed:false,
+  channels_without_explicit_availability_masks:[
+    'aggregate_trade_imbalance_optional','depth_imbalance','spread_bps_scaled'
+  ]
 });
 const EPS = 1e-8;
 const DEFAULT_COST_BPS = 30; // 10 bps fee + 5 bps slippage on each side.
