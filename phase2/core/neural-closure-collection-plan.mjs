@@ -1,4 +1,6 @@
 const DAY_SLOTS=6;
+const FOUR_HOURS_MS=4*60*60_000;
+const DECISION_OFFSET_MS=15*60_000-1;
 
 export function createBinanceKlinePageWindows({
   startTime,endTime,intervalMs,pageLimit=1000
@@ -40,7 +42,9 @@ export function selectSymbolDecisionTimes(
   if(!Array.isArray(decisionTimes)||decisionTimes.length===0||
     decisionTimes.length%DAY_SLOTS!==0||
     decisionTimes.some((value,index)=>
-      !Number.isSafeInteger(value)||(index>0&&value<=decisionTimes[index-1]))||
+      !Number.isSafeInteger(value)||
+      value%FOUR_HOURS_MS!==DECISION_OFFSET_MS||
+      (index>0&&value-decisionTimes[index-1]!==FOUR_HOURS_MS))||
     typeof symbol!=='string'||!symbol.trim()||
     ![1,2,3,6].includes(decisionsPerUtcDay))
     throw new TypeError('NEURAL_COHORT_DECISION_SAMPLING_ARGUMENTS_INVALID');
