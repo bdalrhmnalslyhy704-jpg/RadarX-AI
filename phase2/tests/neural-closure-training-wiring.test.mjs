@@ -69,7 +69,8 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
   assert.match(collector,/REJECTED_INCOMPLETE_RAW_ARCHIVE/);
   assert.match(collector,/REJECTED_LOW_VALID_EVENT_COVERAGE/);
   assert.match(collector,/rejection_reasons:symbolRejectedReasons/);
-  assert.match(collector,/CURRENT_TOP_100_CANDIDATE_PREFILTER_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V1/);
+  assert.ok(collector.includes('`CURRENT_TOP_${args.maxSymbols}_CANDIDATE_PREFILTER_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V1`'),
+    'the legacy path must retain an explicit dynamic Top-N cohort identity');
   assert.match(policy,/CURRENT_BINANCE_SPOT_24H_TICKER_TOP_100_AT_COLLECTION_TIME/);
   const universeHelper=await readFile(new URL('../core/neural-closure-universe.mjs',import.meta.url),'utf8');
   assert.match(universeHelper,/includeAllEligible/);
@@ -141,7 +142,7 @@ test('expanded collector emits the exact candidate-universe contract required by
 test('expanded trainer requires the deterministic symbol-day sampling provenance',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
   assert.ok(trainer.includes("input.cohort_sampling?.schema==='RADARX_SYMBOL_DAY_STRATIFIED_4H_COHORT_SAMPLING_V1'"));
-  assert.ok(trainer.includes('cohortSamplingValid=!expandedUniverseValid'));
+  assert.ok(trainer.includes('cohortSamplingValid=!expandedCandidateUniverseValid'));
   assert.ok(trainer.includes('cohort_sampling:input.cohort_sampling??null'));
   assert.ok(trainer.includes('page_fetch_concurrency:input.data_quality?.page_fetch_concurrency??null'));
   assert.ok(trainer.includes('!validCandidateUniverse||!cohortSamplingValid'));
