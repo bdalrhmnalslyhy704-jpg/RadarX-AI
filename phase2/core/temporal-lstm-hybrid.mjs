@@ -3534,7 +3534,7 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
     bestWeights.some(value=>!finite(value))||expandedWeights.some(value=>!finite(value)))
     throw new TypeError('TCN_LSTM_ORDERED_RANKING_HEAD_FINAL_STATE_INVALID');
   return {
-    schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1',
+    schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V2',
     fitted:epochSelectionMode==='FIXED_EPOCHS'||validationCheckpointSelected,
     representation:'RAW_ORDERED_696_V2',
     parameterization_id:parameterizationId,
@@ -3542,7 +3542,7 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
     steps_per_block:stepsPerBlock,
     parameter_count:parameterCount,
     fit_boundary:'TRAINING_PARTITION_ONLY',
-    input:'RAW_ORDERED_TCN_LSTM_SEQUENCE_24X29_ROW_MAJOR_V1',
+    input:'RAW_ORDERED_TCN_LSTM_SEQUENCE_24X29_ROW_MAJOR_V2',
     feature_schema_id:TCN_LSTM_ORDERED_RANKING_FEATURE_SCHEMA_ID,
     feature_count:featureCount,
     standardization:{
@@ -4338,7 +4338,7 @@ export function trainTcnLstmHybrid(trainingRows, {
       state.orderedRankingAnchorFeatureStd.length!==TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT||
       state.orderedRankingAnchorFeatureStd.some(value=>!finite(value)||value<=0)||
       !finite(state?.orderedRankingAnchorBias)||
-      metadata?.schema!=='RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1'||
+      metadata?.schema!=='RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V2'||
       metadata?.fitted!==true||
       metadata?.representation!=='RAW_ORDERED_696_V2'||
       metadata?.feature_count!==TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT||
@@ -4634,7 +4634,7 @@ export function trainTcnLstmHybrid(trainingRows, {
         })
       :{
       schema:rankingRepresentation==='RAW_ORDERED_696_V2'
-        ?'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1'
+        ?'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V2'
         :'RADARX_TCN_LSTM_INDEPENDENT_MULTISCALE_RETURN_RANKER_V2',
       fitted:false,representation:rankingRepresentation,
       reason:fitIndependentRankingHead
@@ -5109,7 +5109,7 @@ export function hasFoldStableOrderedRankerQualification(rankHead, rankingReprese
   const isOrderedRanker =
     rankingRepresentation === 'RAW_ORDERED_696_V2' ||
     rankHead?.representation === 'RAW_ORDERED_696_V2' ||
-    rankHead?.schema === 'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1';
+    rankHead?.schema === 'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V2';
   if (!isOrderedRanker) return true;
 
   const tuning = rankHead?.internal_training_validation;
