@@ -6,6 +6,7 @@ import {writeJsonObjectWithArrayStreaming} from '../core/neural-closure-json-wri
 import {writeRawSpotKlineArchive} from '../core/neural-closure-raw-archive.mjs';
 import {verifyBinanceRawArchives} from '../core/neural-closure-archive-guardian.mjs';
 import {binanceServerRetryDelayMs} from '../core/binance-server-retry-policy.mjs';
+import {createBinanceKlinePageWindows,selectSymbolDecisionTimes} from '../core/neural-closure-collection-plan.mjs';
 import {selectBinanceSpotUsdtUniverse,verifyProspectiveUniverseCapture} from '../core/neural-closure-universe.mjs';
 import {
   NEURAL_CLOSURE_DATASET_SCHEMA,NEURAL_CLOSURE_DATASET_INTERVALS,
@@ -21,6 +22,7 @@ import {
 
 const BASE_URL='https://data-api.binance.vision';
 const KLINE_LIMIT=1000;
+const KLINE_PAGE_CONCURRENCY=4;
 const REQUEST_WEIGHT={
   TIME:1,EXCHANGE_INFO:20,TICKER_24HR_ALL:80,KLINES:2
 };
@@ -33,7 +35,8 @@ const LEGACY_COHORT_LAST_LABEL_RESOLVED_AT=
   LEGACY_COHORT_LAST_DECISION_AT+4*60*60_000;
 function parseArgs(argv){
   const result={days:180,maxSymbols:200,minSymbols:40,
-    minQuoteVolumeUsdt:750_000,prospectiveOnly:false,includeAllEligible:false,startAt:null,
+    minQuoteVolumeUsdt:750_000,prospectiveOnly:false,includeAllEligible:false,
+    decisionsPerSymbolPerDay:6,startAt:null,
     output:'artifacts/neural-closure/dataset.json',
     archiveDir:'artifacts/neural-closure/raw'};
   for(let index=2;index<argv.length;index++){
@@ -41,7 +44,7 @@ function parseArgs(argv){
     if(!token.startsWith('--'))throw new Error('UNKNOWN_ARGUMENT:'+token);
     const name=token.slice(2),value=argv[index+1];
     if(value===undefined||value.startsWith('--'))throw new Error('ARGUMENT_VALUE_MISSING:'+token);
-    if(['days','maxSymbols','minSymbols','minQuoteVolumeUsdt'].includes(name)){
+    if(['days','maxSymbols','minSymbols','minQuoteVolumeUsdt','decisionsPerSymbolPerDay'].includes(name)){
       const number=Number(value);
       if(!Number.isFinite(number))throw new Error('ARGUMENT_NOT_NUMERIC:'+token);
       result[name]=number;
@@ -69,6 +72,8 @@ function parseArgs(argv){
     throw new Error('MIN_SYMBOLS_MUST_BE_AT_LEAST_10_AND_NOT_EXCEED_MAX_SYMBOLS');
   if(!Number.isFinite(result.minQuoteVolumeUsdt)||result.minQuoteVolumeUsdt<750_000)
     throw new Error('MINIMUM_QUOTE_VOLUME_CANNOT_BE_LOWER_THAN_750000_USDT');
+  if(![1,2,3,6].includes(result.decisionsPerSymbolPerDay))
+    throw new Error('DECISIONS_PER_SYMBOL_PER_DAY_MUST_BE_1_2_3_OR_6');
   if(result.prospectiveOnly){
     if(result.startAt===null)
       throw new Error('PROSPECTIVE_START_AT_REQUIRED');
@@ -203,39 +208,45 @@ async function getExchangeInfo(){
 }
 
 async function fetchKlines(symbol,interval,startTime,endTime,intervalMs,serverTime){
-  const rawRows=[];
-  const expectedCandles=Math.floor((endTime-startTime)/intervalMs)+1;
-  if(!Number.isInteger(expectedCandles)||expectedCandles<1)
-    throw new Error('BINANCE_KLINE_EXPECTED_CANDLE_WINDOW_INVALID:'+symbol+':'+interval);
-  // Derive the page ceiling from the requested inclusive window. A fixed
-  // 250-page cap incorrectly rejected a valid 180-day 1m archive (260 pages).
-  const maximumPages=Math.ceil(expectedCandles/KLINE_LIMIT)+1;
-  let cursor=startTime,requests=0;
-  while(cursor<=endTime){
-    const {payload}=await getJson('klines',{
-      symbol,interval,startTime:cursor,endTime,limit:KLINE_LIMIT
-    },REQUEST_WEIGHT.KLINES);
-    if(!Array.isArray(payload))throw new Error('BINANCE_KLINES_RESPONSE_NOT_ARRAY:'+symbol+':'+interval);
-    if(!payload.length)break;
-    let lastOpen=null;
-    for(const raw of payload){
-      const open=num(raw?.[0]);
-      if(open===null)throw new Error('BINANCE_KLINE_OPEN_TIME_INVALID:'+symbol+':'+interval);
-      if(open>=startTime&&open<=endTime)rawRows.push(raw);
-      lastOpen=open;
+  const pages=createBinanceKlinePageWindows({
+    startTime,endTime,intervalMs,pageLimit:KLINE_LIMIT
+  });
+  const pageRows=new Array(pages.length);
+  let nextPage=0;
+  async function worker(){
+    while(true){
+      const pageIndex=nextPage++;
+      if(pageIndex>=pages.length)return;
+      const page=pages[pageIndex];
+      const {payload}=await getJson('klines',{
+        symbol,interval,startTime:page.start_time,endTime:page.end_time,limit:KLINE_LIMIT
+      },REQUEST_WEIGHT.KLINES);
+      if(!Array.isArray(payload))
+        throw new Error('BINANCE_KLINES_RESPONSE_NOT_ARRAY:'+symbol+':'+interval+':page='+pageIndex);
+      if(payload.length>KLINE_LIMIT)
+        throw new Error('BINANCE_KLINE_PAGE_EXCEEDS_LIMIT:'+symbol+':'+interval+':page='+pageIndex);
+      const rows=[];
+      let previousOpen=null;
+      for(const raw of payload){
+        const open=num(raw?.[0]);
+        if(open===null||!Number.isSafeInteger(open))
+          throw new Error('BINANCE_KLINE_OPEN_TIME_INVALID:'+symbol+':'+interval);
+        if(open<page.start_time||open>page.end_time)
+          throw new Error('BINANCE_KLINE_PAGE_RANGE_INVALID:'+symbol+':'+interval+':page='+pageIndex);
+        if(previousOpen!==null&&open<=previousOpen)
+          throw new Error('BINANCE_KLINE_PAGE_ORDER_INVALID:'+symbol+':'+interval+':page='+pageIndex);
+        previousOpen=open;
+        rows.push(raw);
+      }
+      pageRows[pageIndex]=rows;
     }
-    if(lastOpen===null||lastOpen<cursor)
-      throw new Error('BINANCE_KLINE_PAGINATION_STALLED:'+symbol+':'+interval);
-    cursor=lastOpen+intervalMs;
-    requests++;
-    if(requests>maximumPages)
-      throw new Error('BINANCE_KLINE_PAGE_LIMIT_EXCEEDED:'+symbol+':'+interval+
-        ':requested='+expectedCandles+':pages='+requests+':maximum='+maximumPages);
-    if(payload.length<KLINE_LIMIT)break;
   }
+  const workerCount=Math.min(KLINE_PAGE_CONCURRENCY,pages.length);
+  await Promise.all(Array.from({length:workerCount},()=>worker()));
+  const rawRows=pageRows.flat();
   const candles=rawRows.map(row=>parseBinanceSpotKline(row,{serverTime,intervalMs}))
     .sort((a,b)=>a.openTime-b.openTime);
-  return {rawRows,candles,request_pages:requests};
+  return {rawRows,candles,request_pages:pages.length,page_concurrency:workerCount};
 }
 const num=value=>value===null||value===undefined||value===''?null:Number(value);
 
@@ -311,6 +322,10 @@ async function main(){
     const pendingArchives=[];
     try{
     const symbol=asset.symbol;
+    const symbolSampling=selectSymbolDecisionTimes(
+      schedule.decision_times,symbol,args.decisionsPerSymbolPerDay
+    );
+    const sampledDecisionTimes=symbolSampling.decision_times;
     const minute=await fetchKlines(symbol,'1m',
       schedule.one_minute_start_open_at,schedule.one_minute_end_open_at,
       60_000,serverTimeAtStart);
@@ -375,7 +390,7 @@ async function main(){
     let historicallyIneligibleEvents=0;
     const symbolRejectedReasons={};
     const historicalIneligibilityReasons={};
-    for(const decisionAt of schedule.decision_times){
+    for(const decisionAt of sampledDecisionTimes){
       if(firstProspectiveEligibleAt===null||decisionAt<firstProspectiveEligibleAt){
         historicallyIneligibleEvents++;
         const key='HISTORICAL_SYMBOL_HISTORY_NOT_YET_AVAILABLE_IN_BACKFILL_WINDOW';
@@ -408,7 +423,7 @@ async function main(){
       }
       symbolRows.push(built.row);
     }
-    const availableDecisionCount=schedule.decision_times.filter(at=>
+    const availableDecisionCount=sampledDecisionTimes.filter(at=>
       firstProspectiveEligibleAt!==null&&at>=firstProspectiveEligibleAt).length;
     const minimumValidEvents=Math.max(60,Math.ceil(availableDecisionCount*0.10));
     if(!args.prospectiveOnly&&symbolRows.length<minimumValidEvents){
@@ -442,6 +457,9 @@ async function main(){
       historically_ineligible_events:historicallyIneligibleEvents,
       rejected_events:symbolRejected,
       expected_events:schedule.decision_count,
+      sampled_decision_count:sampledDecisionTimes.length,
+      decisions_per_symbol_per_utc_day:args.decisionsPerSymbolPerDay,
+      selected_slots_utc_4h:symbolSampling.selected_slots_utc_4h,
       available_history_events:availableDecisionCount,
       first_eligible_decision_at:firstProspectiveEligibleAt,
       historical_ineligibility_reasons:historicalIneligibilityReasons,
@@ -676,6 +694,7 @@ async function main(){
       first_decision_at:counts.first_decision_at,
       last_decision_at:counts.last_decision_at,
       archive_files:rawArchiveRecords.length,raw_candle_count:rawCandleCount,
+    decisions_per_symbol_per_utc_day:args.decisionsPerSymbolPerDay,
       labels_matured:true,training_started:false,model_scoring_started:false
     },null,2));
     return;
@@ -748,6 +767,16 @@ async function main(){
       execution_return_contract:validated[0].execution_return_contract
     },
     schedule,
+    cohort_sampling:{
+      schema:'RADARX_SYMBOL_DAY_STRATIFIED_4H_COHORT_SAMPLING_V1',
+      method:'FIXED_SYMBOL_HASHED_UTC_DAY_SLOT_SUBSAMPLE_V1',
+      decisions_per_symbol_per_utc_day:args.decisionsPerSymbolPerDay,
+      full_decisions_per_symbol_per_utc_day:6,
+      temporal_stride_hours:24/args.decisionsPerSymbolPerDay,
+      selected_slots_are_deterministic_per_symbol:true,
+      slot_assignment_uses_outcomes_or_labels:false,
+      raw_candle_archives_retain_full_requested_history:true
+    },
     universe:{
       selection:allEligibleMode
         ?'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3'
@@ -796,6 +825,8 @@ async function main(){
     data_quality:{
       source:'BINANCE_OFFICIAL_PUBLIC_REST_ONLY',
       intervals:NEURAL_CLOSURE_DATASET_INTERVALS,
+      page_fetch_concurrency:KLINE_PAGE_CONCURRENCY,
+      page_fetch_method:'DETERMINISTIC_NON_OVERLAPPING_TIME_WINDOWS_WITH_BOUNDED_CONCURRENCY',
       raw_archive_files:rawArchiveRecords.length,
       raw_archive_records:rawArchiveRecords,
       raw_archive_verification:rawArchiveVerification,
