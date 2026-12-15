@@ -32,9 +32,9 @@ import {
  * ablation; injecting ordinary per-step dropout here would corrupt memory.
  */
 
-export const TCN_LSTM_HYBRID_SCHEMA = 'RADARX_BUILD224_TCN_LSTM_ATTENTION_V2_MULTISCALE_INDEPENDENT_RANKER';
+export const TCN_LSTM_HYBRID_SCHEMA = 'RADARX_BUILD224_TCN_LSTM_ATTENTION_V3_KLINE_TAKER_FLOW_CANDLE_PROFILE_PROXY';
 export const TCN_LSTM_EXECUTION_HEAD_INPUT_FEATURE_SCHEMA =
-  'RADARX_TCN_LSTM_EXECUTION_HEAD_POOLED_SCORE_GATED_BY_MATCHED_FULL_SEQUENCE_LOGISTIC_CV_OOF_CLASSIFIER_AND_INDEPENDENT_RANK_SCORE_V8';
+  'RADARX_TCN_LSTM_EXECUTION_HEAD_POOLED_SCORE_GATED_BY_MATCHED_FULL_SEQUENCE_LOGISTIC_CV_OOF_CLASSIFIER_AND_INDEPENDENT_RANK_SCORE_V9';
 const TCN_LSTM_EXECUTION_HEAD_SCORE_LOGIT_SCALE = 4;
 
 export const TCN_LSTM_STEPS = 24;
@@ -66,9 +66,9 @@ export const TCN_LSTM_RANKING_HEAD_PARAMETER_COUNT = TCN_LSTM_RANKING_FEATURE_CO
 export const TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT =
   TCN_LSTM_STEPS * TCN_LSTM_INPUT_CHANNELS;
 export const TCN_LSTM_ORDERED_RANKING_FEATURE_SCHEMA_ID =
-  'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V1';
+  'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V2';
 export const TCN_LSTM_RANKING_REPRESENTATIONS = Object.freeze([
-  'LATENT_MULTI_SCALE_V2','RAW_ORDERED_696_V1'
+  'LATENT_MULTI_SCALE_V2','RAW_ORDERED_696_V2'
 ]);
 export const TCN_LSTM_TOTAL_PARAMETER_COUNT =
   TCN_LSTM_CLASSIFIER_PARAMETER_COUNT + TCN_LSTM_RANKING_HEAD_PARAMETER_COUNT;
@@ -831,7 +831,7 @@ function resolveTcnLstmProfileClassifierBaselineLogit(sequence,profile,explicitL
 }
 
 export const TCN_LSTM_FULL_SEQUENCE_LOGISTIC_FEATURE_SCHEMA_ID =
-  'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V1';
+  'RADARX_TCN_LSTM_LOGISTIC_FULL_ORDERED_SEQUENCE_24X29_696_V2';
 export const TCN_LSTM_FULL_SEQUENCE_LOGISTIC_FEATURE_COUNT =
   TCN_LSTM_STEPS * TCN_LSTM_INPUT_CHANNELS;
 
@@ -1127,7 +1127,7 @@ export function inspectTcnLstmForward(sequence, model, baselineLogit = 0, {
   const rankingRepresentation=model.rankingRepresentation??'LATENT_MULTI_SCALE_V2';
   if(!TCN_LSTM_RANKING_REPRESENTATIONS.includes(rankingRepresentation))
     throw new TypeError('TCN_LSTM_RANKING_REPRESENTATION_INVALID');
-  if(rankingRepresentation==='RAW_ORDERED_696_V1'){
+  if(rankingRepresentation==='RAW_ORDERED_696_V2'){
     const orderedWeights=model.orderedRankingHeadWeights;
     const orderedMeans=model.orderedRankingFeatureMean;
     const orderedStds=model.orderedRankingFeatureStd;
@@ -1181,7 +1181,7 @@ export function inspectTcnLstmForward(sequence, model, baselineLogit = 0, {
   const rankingLogit = rankingScore;
   return {
     probability, logit, ranking_score: rankingScore, ranking_logit: rankingLogit,
-    ranking_anchor_score:rankingRepresentation==='RAW_ORDERED_696_V1'
+    ranking_anchor_score:rankingRepresentation==='RAW_ORDERED_696_V2'
       ?(finite(model.orderedRankingAnchorBias)?rankingAnchorScore:null):null,
     ranking_representation:rankingRepresentation,
     ranking_score_feature_count:rankingScoreFeatures.length,
@@ -3524,7 +3524,7 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
     model.orderedRankingAnchorFeatureStd=[...logisticAnchor.scales];
     model.orderedRankingAnchorBias=logisticAnchor.bias;
   }
-  model.rankingRepresentation='RAW_ORDERED_696_V1';
+  model.rankingRepresentation='RAW_ORDERED_696_V2';
   const finalTrainingMetrics=evaluate(bestWeights);
   const finalValidationMetrics=validationPairs
     ?evaluate(bestWeights,validationPairs,validationVectors,validationRawVectors):null;
@@ -3536,7 +3536,7 @@ function fitTcnLstmOrderedPairwiseRankingHead(rows,pairs,model,{
   return {
     schema:'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1',
     fitted:epochSelectionMode==='FIXED_EPOCHS'||validationCheckpointSelected,
-    representation:'RAW_ORDERED_696_V1',
+    representation:'RAW_ORDERED_696_V2',
     parameterization_id:parameterizationId,
     temporal_block_count:temporalBlockCount,
     steps_per_block:stepsPerBlock,
@@ -3886,7 +3886,7 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
           orderedRankingHeadWeights:Array(TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT).fill(0),
           orderedRankingFeatureMean:Array(TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT).fill(0),
           orderedRankingFeatureStd:Array(TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT).fill(1),
-          rankingRepresentation:'RAW_ORDERED_696_V1'
+          rankingRepresentation:'RAW_ORDERED_696_V2'
         };
         const epochSelection=fitTcnLstmOrderedPairwiseRankingHead(
           fold.epochTrainingRows,fold.epochTrainingPairSupport.pairs,epochModel,{
@@ -3902,7 +3902,7 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
           orderedRankingHeadWeights:Array(TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT).fill(0),
           orderedRankingFeatureMean:Array(TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT).fill(0),
           orderedRankingFeatureStd:Array(TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT).fill(1),
-          rankingRepresentation:'RAW_ORDERED_696_V1'
+          rankingRepresentation:'RAW_ORDERED_696_V2'
         };
         // If the nested epoch window yields no Pareto checkpoint, keep a
         // deterministic fixed-budget diagnostic refit but mark the fold as
@@ -4088,7 +4088,7 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
     orderedRankingHeadWeights:Array(TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT).fill(0),
     orderedRankingFeatureMean:Array(TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT).fill(0),
     orderedRankingFeatureStd:Array(TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT).fill(1),
-    rankingRepresentation:'RAW_ORDERED_696_V1'
+    rankingRepresentation:'RAW_ORDERED_696_V2'
   };
   const training=fitTcnLstmOrderedPairwiseRankingHead(
     ordered,pairSupport.pairs,rankerModel,{
@@ -4215,7 +4215,7 @@ export function fitTcnLstmOrderedRankerForTrainingPartition(rows,{
       maximum_pairs_per_timestamp:pairSupport.maximum_pairs_per_timestamp
     },
     model_state:{
-      rankingRepresentation:'RAW_ORDERED_696_V1',
+      rankingRepresentation:'RAW_ORDERED_696_V2',
       orderedRankingHeadWeights:[...rankerModel.orderedRankingHeadWeights],
       orderedRankingFeatureMean:[...rankerModel.orderedRankingFeatureMean],
       orderedRankingFeatureStd:[...rankerModel.orderedRankingFeatureStd],
@@ -4314,7 +4314,7 @@ export function trainTcnLstmHybrid(trainingRows, {
     const prefit=preFittedIndependentRankingHead;
     const state=prefit?.model_state;
     const metadata=prefit?.training;
-    if(rankingRepresentation!=='RAW_ORDERED_696_V1'||
+    if(rankingRepresentation!=='RAW_ORDERED_696_V2'||
       prefit?.schema!=='RADARX_TCN_LSTM_PRE_EXECUTION_ORDERED_RANKER_FIT_V1'||
       prefit?.fitted!==true||
       prefit?.source_partition!=='PRE_EXECUTION_MODEL_TRAINING_PARTITION'||
@@ -4340,7 +4340,7 @@ export function trainTcnLstmHybrid(trainingRows, {
       !finite(state?.orderedRankingAnchorBias)||
       metadata?.schema!=='RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1'||
       metadata?.fitted!==true||
-      metadata?.representation!=='RAW_ORDERED_696_V1'||
+      metadata?.representation!=='RAW_ORDERED_696_V2'||
       metadata?.feature_count!==TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT||
       ![1,2,3,4,6,8,12,24].includes(metadata?.temporal_block_count)||
       metadata?.steps_per_block!==TCN_LSTM_STEPS/metadata.temporal_block_count||
@@ -4611,7 +4611,7 @@ export function trainTcnLstmHybrid(trainingRows, {
     rankingHeadFit={
       ...cloneTree(preFittedIndependentRankingHead.training),
       fitted:true,
-      representation:'RAW_ORDERED_696_V1',
+      representation:'RAW_ORDERED_696_V2',
       // The exported inference vector stays 696-wide, but parameter_count
       // records the tied free parameters actually optimized (blocks x 29).
       // Do not overwrite it with the expanded feature count.
@@ -4623,7 +4623,7 @@ export function trainTcnLstmHybrid(trainingRows, {
     };
   }else{
     rankingHeadFit=fitIndependentRankingHead&&rankingPairs.length
-      ?rankingRepresentation==='RAW_ORDERED_696_V1'
+      ?rankingRepresentation==='RAW_ORDERED_696_V2'
         ?fitTcnLstmOrderedPairwiseRankingHead(rows,rankingPairs,model,{
           learningRate:rankingHeadLearningRate,epochs:rankingHeadEpochs,
           l2:rankingHeadL2,patience:Math.min(20,Math.max(5,earlyStoppingPatience*2))
@@ -4633,7 +4633,7 @@ export function trainTcnLstmHybrid(trainingRows, {
           l2:rankingHeadL2,patience:Math.min(20,Math.max(5,earlyStoppingPatience*2))
         })
       :{
-      schema:rankingRepresentation==='RAW_ORDERED_696_V1'
+      schema:rankingRepresentation==='RAW_ORDERED_696_V2'
         ?'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1'
         :'RADARX_TCN_LSTM_INDEPENDENT_MULTISCALE_RETURN_RANKER_V2',
       fitted:false,representation:rankingRepresentation,
@@ -4642,7 +4642,7 @@ export function trainTcnLstmHybrid(trainingRows, {
         :'INDEPENDENT_RANKER_FITTING_DISABLED',
       fit_boundary:'TRAINING_PARTITION_ONLY',
       training_rows:rows.length,training_pairs:rankingPairs.length,
-      parameter_count:rankingRepresentation==='RAW_ORDERED_696_V1'
+      parameter_count:rankingRepresentation==='RAW_ORDERED_696_V2'
         ?TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT:TCN_LSTM_RANKING_HEAD_PARAMETER_COUNT,
       validation_or_holdout_used:false};
   }
@@ -4803,7 +4803,7 @@ export function trainTcnLstmHybrid(trainingRows, {
       execution_regression_heads:executionHeadFit,
       return_ranking:{
         enabled:rankingHeadFit.fitted===true,
-        method:rankingRepresentation==='RAW_ORDERED_696_V1'
+        method:rankingRepresentation==='RAW_ORDERED_696_V2'
           ?'INDEPENDENT_RAW_ORDERED_696_NET_PROFITABILITY_RANKER_V1'
           :'CLASSIFICATION_PROBABILITY_PLUS_INDEPENDENT_MULTISCALE_RETURN_RANKER_V2',
         representation:rankingRepresentation,
@@ -4823,7 +4823,7 @@ export function trainTcnLstmHybrid(trainingRows, {
         independent_ranker_fit_mode:preFittedIndependentRankingHead!==null
           ?'FITTED_ONCE_ON_COMPLETE_PRE_EXECUTION_MODEL_TRAINING_PARTITION'
           :'CANDIDATE_LOCAL_TRAINING_PARTITION',
-        ordered_feature_count:rankingRepresentation==='RAW_ORDERED_696_V1'
+        ordered_feature_count:rankingRepresentation==='RAW_ORDERED_696_V2'
           ?TCN_LSTM_ORDERED_RANKING_FEATURE_COUNT:null,
         ranking_labels_seen_outside_training_partition:false,
         classifier_parameters_updated_by_ranking_head:false,
@@ -5107,8 +5107,8 @@ export function summarizeTcnLstmSelectionReturns(rows, probabilities, {
  */
 export function hasFoldStableOrderedRankerQualification(rankHead, rankingRepresentation = null) {
   const isOrderedRanker =
-    rankingRepresentation === 'RAW_ORDERED_696_V1' ||
-    rankHead?.representation === 'RAW_ORDERED_696_V1' ||
+    rankingRepresentation === 'RAW_ORDERED_696_V2' ||
+    rankHead?.representation === 'RAW_ORDERED_696_V2' ||
     rankHead?.schema === 'RADARX_TCN_LSTM_INDEPENDENT_ORDERED_696_RETURN_RANKER_V1';
   if (!isOrderedRanker) return true;
 
@@ -5255,7 +5255,7 @@ export function selectTcnLstmHybridHyperparameters(trainingRows, selectionRows, 
   // Fit the independent raw ranker before the Logistic OOF filter. It uses
   // every matured row in the pre-execution model-training partition and no
   // later execution, selection, outer-validation, or holdout rows.
-  const preFittedIndependentRankingHead=rankingRepresentation==='RAW_ORDERED_696_V1'
+  const preFittedIndependentRankingHead=rankingRepresentation==='RAW_ORDERED_696_V2'
     ?fitTcnLstmOrderedRankerForTrainingPartition(modelTrainingRows,{
       roundTripCostBps,
       minimumReturnGapPct:rankingMinimumReturnGapPct,
@@ -5754,7 +5754,7 @@ export function selectTcnLstmHybridHyperparameters(trainingRows, selectionRows, 
       source_partition:'INNER_SELECTION_ONLY',holdout_values_used:false
     };
     const executionRiskPenaltyWeight=null;
-    const ranking_score_method=rankingRepresentation==='RAW_ORDERED_696_V1'
+    const ranking_score_method=rankingRepresentation==='RAW_ORDERED_696_V2'
       ?'RAW_ORDERED_696_INDEPENDENT_PAIRWISE_RANK_SCORE_V1'
       :'RAW_INDEPENDENT_MULTISCALE_TEMPORAL_RANK_SCORE_V2';
     const ranking_score_domain='RAW_LINEAR_SCORE_NO_SIGMOID_NO_CLASSIFIER_LOGIT_ADDITION';
@@ -6045,12 +6045,12 @@ export function selectTcnLstmHybridHyperparameters(trainingRows, selectionRows, 
       same_logistic_feature_schema_and_objective:true
     },
     selection_scoring:{
-      method:rankingRepresentation==='RAW_ORDERED_696_V1'
+      method:rankingRepresentation==='RAW_ORDERED_696_V2'
         ?'INNER_CLASSIFIER_BRIER_PLUS_RAW_ORDERED_696_RETURN_RANKING_V7'
         :'INNER_CLASSIFIER_BRIER_PLUS_INDEPENDENT_MULTISCALE_RETURN_RANKING_V6',
       ranking_representation:rankingRepresentation,
       pair_strategy:rankingPairStrategy,
-      score_separation_method:rankingRepresentation==='RAW_ORDERED_696_V1'
+      score_separation_method:rankingRepresentation==='RAW_ORDERED_696_V2'
         ?'RAW_ORDERED_696_RETURN_RANK_SCORE_NO_SIGMOID_NO_CLASSIFIER_LOGIT_ADDITION_V1'
         :'RAW_INDEPENDENT_MULTISCALE_RETURN_SCORE_NO_SIGMOID_NO_CLASSIFIER_LOGIT_ADDITION_V2',
       pairwise_score_weight:rankingScoreAvailable?rankingScoreWeight:0,
