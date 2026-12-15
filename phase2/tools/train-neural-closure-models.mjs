@@ -316,6 +316,7 @@ async function main(){
     Number(input.universe?.selected_candidate_count)===selectedSymbols.length&&
     new Set(selectedSymbols).size===selectedSymbols.length&&
     new Set(includedSymbols).size===includedSymbols.length&&
+    includedSymbols.length===selectedSymbols.length&&
     includedSymbols.every(symbol=>selectedSymbols.includes(symbol))&&
     candidatePrefilter.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
     input.universe?.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
