@@ -600,7 +600,7 @@ test('TCN-LSTM classifier Brier and independent ranking sweep stay within the se
     'the inner-only residual ranker must use the explicitly versioned 15 percent purged validation window');
   assert.match(trainer,/requiredImprovement:0\.00025/);
   assert.match(trainer,/minimumReturnWinRatePct:55/);
-  assert.match(trainer,/rankingMinimumReturnGapPct:0\.05/);
+  assert.match(trainer,/rankingMinimumReturnGapPct:0\.50/);
   // Use source offsets rather than a brace-based regex: the function has a
   // destructured options parameter whose closing brace precedes its body.
   const classifierProbabilityStart=recurrent.indexOf(
