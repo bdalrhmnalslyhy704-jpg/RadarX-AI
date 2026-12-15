@@ -68,8 +68,8 @@ export const HYBRID_TCN_CONFIGURATION = Object.freeze({
   volatility_gate: 'CURRENT_6_RETURN_VOLATILITY_ZSCORE_AGAINST_PRIOR_24',
   minimum_kama_efficiency_ratio: 0.20,
   taker_buy_flow_source:'BINANCE_SPOT_KLINE_TAKER_BUY_QUOTE_VOLUME',
-  aggregate_trade_imbalance_source:'OPTIONAL_AGG_TRADE_DATA_MASKED_WHEN_UNAVAILABLE',
-  order_book_source:'OPTIONAL_ORDER_BOOK_SNAPSHOT_MASKED_WHEN_UNAVAILABLE',
+  aggregate_trade_imbalance_source:'OPTIONAL_ZERO_NEUTRAL_FALLBACK_NO_SEPARATE_AVAILABILITY_MASK',
+  order_book_source:'OPTIONAL_ZERO_NEUTRAL_FALLBACK_NO_SEPARATE_AVAILABILITY_MASK',
   volume_profile_source:'CANDLE_TYPICAL_PRICE_WEIGHTED_BY_REAL_KLINE_QUOTE_VOLUME_PROXY',
   minimum_volatility_zscore: 0,
   btc_countertrend_penalty: 'EXPONENTIAL_0_12_PER_NEGATIVE_1PCT_12_BAR_BTC_RETURN',
@@ -77,8 +77,8 @@ export const HYBRID_TCN_CONFIGURATION = Object.freeze({
 });
 export const HYBRID_FEATURE_DATA_POLICY = Object.freeze({
   taker_buy_flow:'OFFICIAL_BINANCE_SPOT_KLINE_TAKER_BUY_QUOTE_VOLUME',
-  aggregate_trade_imbalance:'OPTIONAL_AGG_TRADE_DATA_MASKED_WHEN_UNAVAILABLE',
-  order_book:'OPTIONAL_ORDER_BOOK_DATA_MASKED_WHEN_UNAVAILABLE',
+  aggregate_trade_imbalance:'OPTIONAL_ZERO_NEUTRAL_FALLBACK_NO_SEPARATE_AVAILABILITY_MASK',
+  order_book:'OPTIONAL_ZERO_NEUTRAL_FALLBACK_NO_SEPARATE_AVAILABILITY_MASK',
   volume_profile:'REAL_KLINE_QUOTE_VOLUME_WITH_CANDLE_TYPICAL_PRICE_PROXY',
   trade_level_volume_profile_claimed:false
 });
