@@ -109,6 +109,10 @@ jobs:
               conclusion=$(jq -r '.conclusion // "pending"' <<<"$match")
               if [ "$status" = "completed" ]; then
                 echo "COLLECTION_COMPLETED run_id=$source_run_id conclusion=$conclusion sha=$EXPECTED_SOURCE_SHA"
+                if [ "$conclusion" != "success" ]; then
+                  echo "::error::SOURCE_COLLECTION_DID_NOT_SUCCEED:$conclusion"
+                  exit 1
+                fi
                 completed=true
                 break
               fi
@@ -132,6 +136,7 @@ jobs:
           echo "source_run_id=$source_run_id" >> "$GITHUB_OUTPUT"
           echo "artifact_name=$SOURCE_ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
           echo "EXACT_SOURCE_ARTIFACT_CONFIRMED"
+          echo "SOURCE_COLLECTION_SUCCESS_CONFIRMED"
           echo "The collector job may have a training-step failure; this replay consumes only the verified raw dataset artifact."
       
       - name: Download immutable source dataset artifact
