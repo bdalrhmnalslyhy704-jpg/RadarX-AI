@@ -116,6 +116,28 @@ test('legacy fixed-SHA collector retains top-100 while prospective capture selec
     'the selected workflow universe must be passed to the collector');
 });
 
+test('expanded collector emits the exact candidate-universe contract required by the trainer',async()=>{
+  const collector=await readFile(new URL('../tools/build-neural-closure-dataset.mjs',import.meta.url),'utf8');
+  const trainer=await readFile(trainerUrl,'utf8');
+  assert.ok(collector.includes('const allEligibleMode=args.includeAllEligible===true||args.prospectiveOnly===true;'));
+  assert.ok(collector.includes('selection:allEligibleMode'));
+  assert.ok(collector.includes('ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_PAIRS_EXCLUDING_STABLE_AND_LEVERAGED_BASE_ASSETS_WITH_POINT_IN_TIME_HISTORICAL_24H_EVENT_GATE_V3'));
+  assert.ok(collector.includes('CURRENT_EXCHANGE_INFO_SPOT_TRADING_USDT_STATUS_ONLY'));
+  for(const field of [
+    'exclusion_policy:',
+    'current_24h_ticker_used_for_eligibility:',
+    'current_24h_ticker_used_for_ordering:',
+    'current_24h_ticker_volume_is_diagnostic_only:',
+    'eligible_candidate_count:universe.eligible.length',
+    'selected_candidate_count:universe.selected.length',
+    'all_eligible_candidates_included:',
+    "hard_cap_failure_mode:'FAIL_CLOSED_NO_TOP_N_TRUNCATION'"
+  ]) assert.ok(collector.includes(field),'collector manifest field missing: '+field);
+  assert.ok(trainer.includes("input.universe?.selection===expandedUniverseSelection"));
+  assert.ok(trainer.includes('candidatePrefilter.all_eligible_candidates_included===true'));
+  assert.ok(trainer.includes('input.universe?.hard_cap_failure_mode==='));
+});
+
 test('fixed-SHA trainer refuses rows without exact point-in-time 96-bar liquidity evidence',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
   assert.match(trainer,/POINT_IN_TIME_HISTORICAL_LIQUIDITY_POLICY_REQUIRED/);
