@@ -842,3 +842,16 @@ test('fixed 4h replay expands MLP and temporal training budgets while keeping ou
   assert.match(trainer,/training_partition:'FIXED_SHA_OUTER_TRAIN_ONLY'/);
   assert.match(trainer,/validation_or_holdout_rows_seen_by_fit:0/);
 });
+
+test('expanded universe coverage accounts for every eligible pair while allowing audited history exclusions',async()=>{
+  const trainer=await readFile(trainerUrl,'utf8');
+  assert.ok(trainer.includes('symbolResultsAccounted=accountedSymbols.length===selectedSymbols.length'));
+  assert.ok(trainer.includes('accountedSymbols.every(symbol=>selectedSymbolSet.has(symbol))'));
+  assert.ok(trainer.includes('selectedSymbols.every(symbol=>accountedSymbols.includes(symbol))'));
+  assert.ok(trainer.includes('includedSymbolCoverageValid=includedSymbols.length>=40'));
+  assert.ok(trainer.includes('includedSymbols.every(symbol=>selectedSymbolSet.has(symbol))'));
+  assert.ok(trainer.includes('symbolResultsAccounted&&includedSymbolCoverageValid'));
+  assert.doesNotMatch(trainer,/includedSymbols\.length===selectedSymbols\.length/,
+    'pairs rejected for incomplete historical candles must not be mistaken for silent universe truncation');
+});
+
