@@ -286,10 +286,23 @@ async function main(){
   const selectedSymbols=Array.isArray(input.universe?.symbols)
     ?input.universe.symbols.map(item=>String(item?.symbol??'').toUpperCase()).filter(Boolean)
     :[];
-  const includedSymbols=Array.isArray(input.universe?.symbol_results)
-    ?input.universe.symbol_results.filter(item=>item?.status==='INCLUDED')
-      .map(item=>String(item.symbol??'').toUpperCase()).filter(Boolean)
-    :[];
+  const symbolResults=Array.isArray(input.universe?.symbol_results)
+    ?input.universe.symbol_results:[];
+  const includedSymbols=symbolResults.filter(item=>item?.status==='INCLUDED')
+    .map(item=>String(item.symbol??'').toUpperCase()).filter(Boolean);
+  const selectedSymbolSet=new Set(selectedSymbols);
+  const accountedSymbols=symbolResults
+    .map(item=>String(item?.symbol??'').toUpperCase()).filter(Boolean);
+  // A currently eligible pair can be correctly excluded from model rows when
+  // its 180-day raw history is incomplete or its event coverage fails. That is
+  // not Top-N truncation: every selected candidate must have an explicit result.
+  const symbolResultsAccounted=accountedSymbols.length===selectedSymbols.length&&
+    new Set(accountedSymbols).size===accountedSymbols.length&&
+    accountedSymbols.every(symbol=>selectedSymbolSet.has(symbol))&&
+    selectedSymbols.every(symbol=>accountedSymbols.includes(symbol));
+  const includedSymbolCoverageValid=includedSymbols.length>=40&&
+    new Set(includedSymbols).size===includedSymbols.length&&
+    includedSymbols.every(symbol=>selectedSymbolSet.has(symbol));
   // Accept the frozen legacy top-N contract and the expanded all-eligible Spot contract.
   // The latter must prove that the collector did not silently truncate the eligible universe.
   const maximumCandidateSymbols=Number(input.universe?.maximum_symbols);
@@ -320,8 +333,7 @@ async function main(){
     Number(input.universe?.selected_candidate_count)===selectedSymbols.length&&
     new Set(selectedSymbols).size===selectedSymbols.length&&
     new Set(includedSymbols).size===includedSymbols.length&&
-    includedSymbols.length===selectedSymbols.length&&
-    includedSymbols.every(symbol=>selectedSymbols.includes(symbol))&&
+    symbolResultsAccounted&&includedSymbolCoverageValid&&
     candidatePrefilter.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
     input.universe?.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
     selectedSymbols.length<=maximumCandidateSymbols;
