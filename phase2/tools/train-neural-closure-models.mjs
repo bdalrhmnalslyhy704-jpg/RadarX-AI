@@ -420,7 +420,6 @@ async function main(){
   // so one full Buffer and one row-envelope array do not live beside the models.
   input.rows=null;
   input=null;
-  inputBytes=null;
   if(global.gc)global.gc();
   if(rows.length<600)throw new Error('NEURAL_CLOSURE_DATASET_BELOW_600_ROWS');
   if(rows.some(row=>!Array.isArray(row.temporal_feature_names)||
