@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import {readFile,mkdir,writeFile,rename} from 'node:fs/promises';
+import {mkdir,writeFile,rename} from 'node:fs/promises';
 import {dirname,resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {readJsonObjectWithArrayStreaming} from '../core/neural-closure-json-reader.mjs';
 
 import {
   NEURAL_CLOSURE_DATASET_SCHEMA
@@ -273,9 +274,12 @@ async function main(){
   const sourceCommitSha=String(process.env.GITHUB_SHA||'').toLowerCase();
   if(!/^[a-f0-9]{40}$/.test(sourceCommitSha))
     throw new Error('MODEL_SOURCE_COMMIT_SHA_REQUIRED');
-  let inputBytes=await readFile(inputPath);
-  const inputFileSha256=sha256(inputBytes);
-  let input=JSON.parse(inputBytes.toString('utf8'));
+  const {document:input,sha256:inputFileSha256,row_count:streamedRowCount}=
+    await readJsonObjectWithArrayStreaming(inputPath,'rows');
+  console.log(JSON.stringify({
+    event:'NEURAL_DATASET_STREAM_READ_COMPLETE',
+    row_count:streamedRowCount,input_file_sha256:inputFileSha256
+  }));
   if(input?.schema!==NEURAL_CLOSURE_DATASET_SCHEMA||!Array.isArray(input.rows))
     throw new Error('NEURAL_CLOSURE_DATASET_SCHEMA_INVALID');
   const datasetSourceCommitSha=input.source_commit_sha??null;
