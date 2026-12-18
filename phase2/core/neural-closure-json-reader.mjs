@@ -4,20 +4,15 @@ import {createHash} from 'node:crypto';
 
 /**
  * Read the large object/array format emitted by writeJsonObjectWithArrayStreaming.
- *
- * Metadata is parsed as a small JSON object and each array item is parsed from
- * its own physical line. This avoids Buffer.toString()/JSON.parse() on a
- * multi-hundred-megabyte or multi-gigabyte string while retaining a SHA-256
- * digest of the exact original file bytes.
+ * Metadata is parsed as a small object and each array item is parsed from its
+ * own physical line, avoiding a single multi-gigabyte JSON string.
+ * The SHA-256 digest covers the exact original file bytes.
  */
-export async function readJsonObjectWithArrayStreaming(
-  inputPath,
-  arrayKey = 'rows'
-) {
+export async function readJsonObjectWithArrayStreaming(inputPath, arrayKey = 'rows') {
   if (typeof inputPath !== 'string' || !inputPath.trim()) {
     throw new TypeError('NEURAL_STREAM_INPUT_PATH_REQUIRED');
   }
-  if (typeof arrayKey !== 'string' || !/^[A-Za-z_$][\\w$]*$/.test(arrayKey)) {
+  if (typeof arrayKey !== 'string' || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(arrayKey)) {
     throw new TypeError('NEURAL_STREAM_ARRAY_KEY_INVALID');
   }
 
@@ -43,8 +38,8 @@ export async function readJsonObjectWithArrayStreaming(
         if (last < 0 || !/,$/.test(headerLines[last].trim())) {
           throw new Error('NEURAL_STREAM_ARRAY_HEADER_SEPARATOR_INVALID');
         }
-        headerLines[last] = headerLines[last].replace(/,\\s*$/, '');
-        metadata = JSON.parse(headerLines.join('\\n').trimEnd() + '\\n}');
+        headerLines[last] = headerLines[last].replace(/,\s*$/, '');
+        metadata = JSON.parse(headerLines.join('\n').trimEnd() + '\n}');
         if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
           throw new Error('NEURAL_STREAM_METADATA_NOT_OBJECT');
         }
@@ -64,11 +59,9 @@ export async function readJsonObjectWithArrayStreaming(
         endedRows = true;
         continue;
       }
-      // The paired writer emits each JSON.stringify(arrayItem) on one line.
-      // Newlines inside strings are escaped by JSON.stringify, not literal.
-      const rowText = trimmed.endsWith(',')
-        ? trimmed.slice(0, -1)
-        : trimmed;
+      // JSON.stringify in the paired writer escapes embedded newlines, so each
+      // item occupies one physical line even when it contains nested objects.
+      const rowText = trimmed.endsWith(',') ? trimmed.slice(0, -1) : trimmed;
       if (!rowText) continue;
       rows.push(JSON.parse(rowText));
       continue;
