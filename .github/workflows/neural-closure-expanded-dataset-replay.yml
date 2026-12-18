@@ -7,6 +7,7 @@ on:
       - research/build224-neural-all-eligible-verified-20261215
       - research/build224-neural-profitability-selection-55pct-20261215
       - research/build224-neural-expanded-contract-and-scale-20261215
+      - research/build224-neural-replay-only-20261218
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
