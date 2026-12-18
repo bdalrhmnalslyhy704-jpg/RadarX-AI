@@ -274,7 +274,7 @@ async function main(){
   const sourceCommitSha=String(process.env.GITHUB_SHA||'').toLowerCase();
   if(!/^[a-f0-9]{40}$/.test(sourceCommitSha))
     throw new Error('MODEL_SOURCE_COMMIT_SHA_REQUIRED');
-  const {document:input,sha256:inputFileSha256,row_count:streamedRowCount}=
+  let {document:input,sha256:inputFileSha256,row_count:streamedRowCount}=
     await readJsonObjectWithArrayStreaming(inputPath,'rows');
   console.log(JSON.stringify({
     event:'NEURAL_DATASET_STREAM_READ_COMPLETE',
