@@ -17,7 +17,7 @@ test('streaming JSON array reader preserves metadata, rows, Unicode and exact fi
       source_commit_sha: 'a'.repeat(40),
       universe: {
         symbols: ['BTCUSDT', '币安人生USDT'],
-        details: {eligible: 2, notes: 'first line\\nsecond line'}
+        details: {eligible: 2, notes: 'first line\nsecond line'}
       },
       rows: Array.from({length: 250}, (_, index) => ({
         id: 'PAIR' + index + ':' + (index * 900000),
@@ -26,7 +26,7 @@ test('streaming JSON array reader preserves metadata, rows, Unicode and exact fi
         temporal_sequence: Array.from({length: 24}, (__, step) =>
           Array.from({length: 29}, (___, channel) => index + step + channel)
         ),
-        note: index === 0 ? 'علامة\\nUnicode ✓' : 'row-' + index
+        note: index === 0 ? 'علامة\nUnicode ✓' : 'row-' + index
       }))
     };
 
