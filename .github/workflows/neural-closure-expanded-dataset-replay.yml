@@ -11,6 +11,8 @@ on:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
       - 'phase2/tools/train-neural-closure-models.mjs'
+      - 'phase2/core/neural-closure-json-reader.mjs'
+      - 'phase2/tests/neural-closure-json-reader.test.mjs'
       - 'phase2/core/dense-generalization-projection.mjs'
       - 'phase2/core/hybrid-tcn-attention-benchmark.mjs'
       - 'phase2/tests/neural-closure-dense-objective.test.mjs'
@@ -50,6 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           node --check phase2/tools/train-neural-closure-models.mjs
+          node --test --test-timeout=180000 phase2/tests/neural-closure-json-reader.test.mjs
           node --check phase2/core/temporal-lstm-hybrid.mjs
           node --check phase2/core/neural-closure-contracts.mjs
           node --check phase2/core/neural-closure-collection-plan.mjs
