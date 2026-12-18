@@ -1,0 +1,26 @@
+name: Build 224 — Streaming JSON Reader Regression
+on:
+  push:
+    branches:
+      - research/build224-neural-streaming-json-reader-20261218
+    paths:
+      - '.github/workflows/neural-closure-streaming-json-reader-check.yml'
+      - 'phase2/core/neural-closure-large-json-reader.mjs'
+      - 'phase2/tools/train-neural-closure-models.mjs'
+      - 'phase2/tests/neural-closure-large-json-reader.test.mjs'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check and test the streaming JSON reader
+        run: |
+          node --check phase2/core/neural-closure-large-json-reader.mjs
+          node --check phase2/tools/train-neural-closure-models.mjs
+          node --test phase2/tests/neural-closure-large-json-reader.test.mjs
