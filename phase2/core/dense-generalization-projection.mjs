@@ -15,6 +15,7 @@ import {
   isValidFourHourFirstTouchExecution
 } from './neural-closure-contracts.mjs';
 import {validateTemporalSequenceAlignment} from './neural-safety-contracts.mjs';
+import {normalizeBinanceSpotUsdtSymbol} from './binance-spot-symbol-contract.mjs';
 import {createVersionedModelArtifact} from './model-artifact-guardian.mjs';
 
 export const DENSE_GENERALIZATION_SCHEMA = 'RADARX_DENSE_24H_GENERALIZATION_V1';
@@ -700,7 +701,7 @@ export function validateAndPrepareDense4hRows(samples){
     const expectedResolution=outcome==='UP'?'TAKE_PROFIT_FIRST':
       outcome==='DOWN'?'STOP_LOSS_FIRST':
       outcome==='FLAT'?'HORIZON_END':null;
-    if(!id||!/^[A-Z0-9]{1,26}USDT$/.test(symbol))fail('IDENTITY_INVALID');
+    if(!id||normalizeBinanceSpotUsdtSymbol(symbol)!==symbol)fail('IDENTITY_INVALID');
     if(ids.has(id))fail('DUPLICATE_ID');
     if(events.has(symbol+':'+at))fail('DUPLICATE_SYMBOL_DECISION');
     if(source.training_eligible!==true||source.closed_candle_baseline!==true)
