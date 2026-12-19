@@ -16,6 +16,7 @@ import {
 } from './neural-closure-contracts.mjs';
 import {validateTemporalSequenceAlignment} from './neural-safety-contracts.mjs';
 import {createVersionedModelArtifact} from './model-artifact-guardian.mjs';
+import {normalizeBinanceSpotUsdtSymbol} from './binance-spot-symbol-contract.mjs';
 
 export const DENSE_GENERALIZATION_SCHEMA = 'RADARX_DENSE_24H_GENERALIZATION_V1';
 export const DENSE_GENERALIZATION_DAY_MS = 24 * 60 * 60 * 1000;
@@ -31,6 +32,15 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const sigmoid = value => 1 / (1 + Math.exp(-clamp(value, -20, 20)));
 const mean = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 const sha256Pattern = /^[a-f0-9]{64}$/i;
+
+/** Reuse the canonical Binance Spot USDT symbol alphabet, including Unicode. */
+export function normalizeDenseFourHourIdentity(source){
+  if(!source||typeof source!=='object')return null;
+  const id=String(source.id??'').trim();
+  const symbol=String(source.symbol??'').trim().toUpperCase();
+  if(!id||normalizeBinanceSpotUsdtSymbol(symbol)!==symbol)return null;
+  return {id,symbol};
+}
 
 function hashRows(rows) {
   // Stable identity digest is supplemental to the raw-file SHA-256. It detects
@@ -692,15 +702,15 @@ export function validateAndPrepareDense4hRows(samples){
       throw new Error('DENSE4H_ROW_INVALID:'+index+':'+reason);
     };
     if(!source||typeof source!=='object')fail('ROW_INVALID');
-    const id=String(source.id??'').trim();
-    const symbol=String(source.symbol??'').trim().toUpperCase();
+    const identity=normalizeDenseFourHourIdentity(source);
+    if(!identity)fail('IDENTITY_INVALID');
+    const {id,symbol}=identity;
     const at=finite(source.at),resolvedAt=finite(source.resolved_at);
     const firstTouchAt=finite(source.first_touch?.first_touch_at);
     const outcome=String(source.outcome??'').toUpperCase();
     const expectedResolution=outcome==='UP'?'TAKE_PROFIT_FIRST':
       outcome==='DOWN'?'STOP_LOSS_FIRST':
       outcome==='FLAT'?'HORIZON_END':null;
-    if(!id||!/^[A-Z0-9]{1,26}USDT$/.test(symbol))fail('IDENTITY_INVALID');
     if(ids.has(id))fail('DUPLICATE_ID');
     if(events.has(symbol+':'+at))fail('DUPLICATE_SYMBOL_DECISION');
     if(source.training_eligible!==true||source.closed_candle_baseline!==true)
