@@ -60,9 +60,9 @@ function makeSequence(positive,index){
     }));
 }
 
-function makeAuditedRow(day,index){
+function makeAuditedRow(day,index,symbolOverride=null){
   const at=START+day*DAY+index*60_000;
-  const symbol='DENSE'+String(index).padStart(2,'0')+'USDT';
+  const symbol=symbolOverride??('DENSE'+String(index).padStart(2,'0')+'USDT');
   const positive=(day+index)%2===0;
   const outcome=positive?'UP':((day+index)%4===1?'DOWN':'FLAT');
   const candles=Array.from({length:240},(_,minute)=>{
@@ -98,6 +98,17 @@ function makeCohort(){
   }
   return rows;
 }
+
+
+test('Dense 4h accepts official Binance Spot symbol characters without weakening identity checks',()=>{
+  const officialSymbolRow=makeAuditedRow(0,0,'ABC_DEF-123USDT');
+  const prepared=validateAndPrepareDense4hRows([officialSymbolRow]);
+  assert.equal(prepared.rows[0].symbol,'ABC_DEF-123USDT');
+
+  const malformedSymbolRow=makeAuditedRow(0,0,'ABC/DEFUSDT');
+  assert.throws(()=>validateAndPrepareDense4hRows([malformedSymbolRow]),
+    /IDENTITY_INVALID/);
+});
 
 test('Dense 4h accepts only the same audited first-touch cohort used by V5 and TCN',()=>{
   const rows=makeCohort();
