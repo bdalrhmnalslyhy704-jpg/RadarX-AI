@@ -4,7 +4,8 @@ import {readFile} from 'node:fs/promises';
 
 import {
   fitDenseStandardizer,fitDenseLogisticAnchor,
-  fitDenseGeneralizationProjection,predictDenseProjectionProbability
+  fitDenseGeneralizationProjection,predictDenseProjectionProbability,
+  normalizeDenseFourHourIdentity
 } from '../core/dense-generalization-projection.mjs';
 
 test('Dense MLP research benchmark and final fit use proper Brier objective',async()=>{
@@ -41,4 +42,20 @@ test('proper-Brier Dense MLP fitting returns deterministic bounded probabilities
   const second=predictDenseProjectionProbability(rows[0].vector,fit);
   assert.ok(Number.isFinite(first)&&first>=0&&first<=1);
   assert.equal(first,second);
+});
+
+test('Dense 4H identity accepts the exact official Binance Spot symbol alphabet',()=>{
+  for(const symbol of [
+    'BTCUSDT','1000SATSUSDT','AB-CDUSDT','AB_CDUSDT','币安人生USDT','牛来USDT'
+  ]){
+    const id=symbol+':1760000000000';
+    assert.deepEqual(normalizeDenseFourHourIdentity({id,symbol}),{id,symbol});
+  }
+  assert.deepEqual(
+    normalizeDenseFourHourIdentity({id:'lower:1760000000000',symbol:'ab_cdUSDT'}),
+    {id:'lower:1760000000000',symbol:'AB_CDUSDT'}
+  );
+  for(const symbol of ['BTC/BUSD','BTCUSDC','BTCUSDT-PERP','BTC USDT','_USDT']){
+    assert.equal(normalizeDenseFourHourIdentity({id:'bad:1760000000000',symbol}),null);
+  }
 });
