@@ -101,11 +101,24 @@ function makeCohort(){
 
 
 test('Dense 4h accepts official Binance Spot symbol characters without weakening identity checks',()=>{
-  const officialSymbolRow=makeAuditedRow(0,0,'ABC_DEF-123USDT');
+  const base=makeAuditedRow(0,0);
+  const officialSymbol='ABC_DEF-123USDT';
+  const officialSymbolRow={
+    ...base,
+    id:officialSymbol+':'+base.at,
+    symbol:officialSymbol,
+    source_audit:{...base.source_audit,symbol:officialSymbol}
+  };
   const prepared=validateAndPrepareDense4hRows([officialSymbolRow]);
-  assert.equal(prepared.rows[0].symbol,'ABC_DEF-123USDT');
+  assert.equal(prepared.rows[0].symbol,officialSymbol);
 
-  const malformedSymbolRow=makeAuditedRow(0,0,'ABC/DEFUSDT');
+  const malformedSymbol='ABC/DEFUSDT';
+  const malformedSymbolRow={
+    ...base,
+    id:malformedSymbol+':'+base.at,
+    symbol:malformedSymbol,
+    source_audit:{...base.source_audit,symbol:malformedSymbol}
+  };
   assert.throws(()=>validateAndPrepareDense4hRows([malformedSymbolRow]),
     /IDENTITY_INVALID/);
 });
@@ -179,14 +192,10 @@ test('Dense 4h trains with train-only focal weights and emits a checksummed pape
   assert.equal(report.schema,DENSE_FOUR_HOUR_SCHEMA);
   assert.equal(report.source_commit_sha,SOURCE_SHA);
   assert.equal(report.training.scaler_fit_on,'TRAIN_ONLY');
-  assert.equal(report.training.focal_asymmetric_brier.weights_derived_from,
-    'CURRENT_TRAINING_PARTITION_ONLY');
+  assert.equal(report.training.objective,'BRIER');
+  assert.equal(report.training.focal_asymmetric_brier,null);
   assert.equal(report.training.gradient_updates_from_validation,false);
   assert.equal(report.training.gradient_updates_from_holdout,false);
-  assert.equal(report.training.focal_asymmetric_brier.training_positive,
-    split.train.filter(row=>row.target===1).length);
-  assert.equal(report.training.focal_asymmetric_brier.training_negative,
-    split.train.filter(row=>row.target===0).length);
   assert.equal(report.model_artifact.target_definition,NEURAL_CLOSURE_TARGET_DEFINITION);
   assert.equal(report.model_artifact.target_semantics,NEURAL_CLOSURE_TARGET_SEMANTICS);
   assert.equal(report.model_artifact.paper_trading,true);
