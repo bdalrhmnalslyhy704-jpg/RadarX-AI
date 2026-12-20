@@ -2216,37 +2216,38 @@ async function main(){
       final_holdout_rows_or_scores_seen_by_inner_gate:0,
       frozen_inner_threshold:frozenThreshold
     };
-    if(hybridInnerQualified){
-      const scored=predictionAttempt(eventRows,
-        row=>predictHybridTcnAttention(row.temporal_sequence,hybridFit).probability,{
-          sourceCommitSha,artifactSha256:hybridArtifact.artifact_sha256,
-          modelName:'HYBRID_TCN_ATTENTION'
-        });
-      if(scored.valid){
-        predictionsByModel.HYBRID_TCN_ATTENTION=scored.rows;
-        qualificationByModel.HYBRID_TCN_ATTENTION={
-          passed:true,reason:'PURGED_WALK_FORWARD_INNER_SUPERIORITY_CONFIRMED',
-          diagnostic_only:false
-        };
-        trainingArtifacts.HYBRID_TCN_ATTENTION.outer_validation_scored=true;
-      }else{
-        qualificationByModel.HYBRID_TCN_ATTENTION={
-          passed:false,reason:scored.reason,diagnostic_only:true
-        };
-        markOuterValidationSuppressed(unavailable,'HYBRID_TCN_ATTENTION',
-          'INNER_QUALIFIED_BUT_OUTER_PREDICTION_INVALID',{reason:scored.reason});
-      }
+    const scored=predictionAttempt(eventRows,
+      row=>predictHybridTcnAttention(row.temporal_sequence,hybridFit).probability,{
+        sourceCommitSha,artifactSha256:hybridArtifact.artifact_sha256,
+        modelName:'HYBRID_TCN_ATTENTION'
+      });
+    if(scored.valid){
+      const diagnosticOnly=!hybridInnerQualified;
+      if(diagnosticOnly)for(const prediction of scored.rows)
+        prediction.inference_mode='OUTER_VALIDATION_DIAGNOSTIC_ONLY';
+      predictionsByModel.HYBRID_TCN_ATTENTION=scored.rows;
+      qualificationByModel.HYBRID_TCN_ATTENTION={
+        passed:hybridInnerQualified,
+        reason:hybridInnerQualified
+          ?'PURGED_WALK_FORWARD_INNER_SUPERIORITY_CONFIRMED'
+          :'INNER_WALK_FORWARD_DID_NOT_PASS_ALL_PROFITABILITY_AND_RISK_GATES',
+        diagnostic_only:diagnosticOnly
+      };
+      trainingArtifacts.HYBRID_TCN_ATTENTION.outer_validation_scored=true;
+      trainingArtifacts.HYBRID_TCN_ATTENTION.outer_validation_scoring_mode=
+        diagnosticOnly?'DIAGNOSTIC_ONLY':'INNER_QUALIFIED';
     }else{
       qualificationByModel.HYBRID_TCN_ATTENTION={
-        passed:false,
-        reason:'INNER_WALK_FORWARD_DID_NOT_PASS_ALL_PROFITABILITY_AND_RISK_GATES',
-        diagnostic_only:true
+        passed:false,reason:scored.reason,diagnostic_only:true
       };
-      markOuterValidationSuppressed(unavailable,'HYBRID_TCN_ATTENTION',
-        'INNER_WALK_FORWARD_DID_NOT_PASS_ALL_PROFITABILITY_AND_RISK_GATES',{
-          inner_status:hybridInnerBenchmark.status,
-          acceptance_gates:hybridInnerBenchmark.acceptance_gates??null
-        });
+      unavailable.HYBRID_TCN_ATTENTION={
+        status:'OUTER_VALIDATION_PREDICTION_INVALID',
+        reason:scored.reason,
+        inner_qualification_passed:hybridInnerQualified,
+        inner_status:hybridInnerBenchmark.status,
+        outer_validation_opened:false,
+        holdout_rows_or_scores_used:false
+      };
     }
   }catch(error){
     qualificationByModel.HYBRID_TCN_ATTENTION={
@@ -2327,41 +2328,37 @@ async function main(){
     outer_validation_rows_seen_by_inner_gate:0,
     final_holdout_rows_or_scores_seen_by_inner_gate:0
   };
-  if(denseInnerQualified){
-    const scored=predictionAttempt(eventRows,row=>{
-      const preparedRow=denseRowsById.get(String(row.id));
-      if(!preparedRow)throw new Error('DENSE_MLP_OUTER_ROW_ID_MISSING:'+row.id);
-      return predictDenseProjectionProbability(preparedRow.vector,denseFit);
-    },{
-      sourceCommitSha,artifactSha256:denseArtifact.artifact_sha256,
-      modelName:'DENSE_MLP'
-    });
-    if(scored.valid){
-      predictionsByModel.DENSE_MLP=scored.rows;
-      qualificationByModel.DENSE_MLP={
-        passed:true,reason:'NESTED_PURGED_DENSE4H_INNER_SUPERIORITY_CONFIRMED',
-        diagnostic_only:false
-      };
-      trainingArtifacts.DENSE_MLP.outer_validation_scored=true;
-    }else{
-      qualificationByModel.DENSE_MLP={
-        passed:false,reason:scored.reason,diagnostic_only:true
-      };
-      markOuterValidationSuppressed(unavailable,'DENSE_MLP',
-        'INNER_QUALIFIED_BUT_OUTER_PREDICTION_INVALID',{reason:scored.reason});
-    }
+  const denseScored=predictionAttempt(eventRows,row=>{
+    const preparedRow=denseRowsById.get(String(row.id));
+    if(!preparedRow)throw new Error('DENSE_MLP_OUTER_ROW_ID_MISSING:'+row.id);
+    return predictDenseProjectionProbability(preparedRow.vector,denseFit);
+  },{
+    sourceCommitSha,artifactSha256:denseArtifact.artifact_sha256,
+    modelName:'DENSE_MLP'
+  });
+  if(denseScored.valid){
+    const diagnosticOnly=!denseInnerQualified;
+    if(diagnosticOnly)for(const prediction of denseScored.rows)
+      prediction.inference_mode='OUTER_VALIDATION_DIAGNOSTIC_ONLY';
+    predictionsByModel.DENSE_MLP=denseScored.rows;
+    qualificationByModel.DENSE_MLP={
+      passed:denseInnerQualified,
+      reason:denseInnerQualified
+        ?'NESTED_PURGED_DENSE4H_INNER_SUPERIORITY_CONFIRMED'
+        :'INNER_PURGED_DENSE4H_VALIDATION_OR_HOLDOUT_GATE_FAILED',
+      diagnostic_only:diagnosticOnly
+    };
+    trainingArtifacts.DENSE_MLP.outer_validation_scored=true;
+    trainingArtifacts.DENSE_MLP.outer_validation_scoring_mode=
+      diagnosticOnly?'DIAGNOSTIC_ONLY':'INNER_QUALIFIED';
   }else{
     qualificationByModel.DENSE_MLP={
-      passed:false,
-      reason:'INNER_PURGED_DENSE4H_VALIDATION_OR_HOLDOUT_GATE_FAILED',
-      diagnostic_only:true
+      passed:false,reason:denseScored.reason,diagnostic_only:true
     };
     markOuterValidationSuppressed(unavailable,'DENSE_MLP',
-      'INNER_PURGED_DENSE4H_VALIDATION_OR_HOLDOUT_GATE_FAILED',{
-        inner_status:denseInnerBenchmark?.status??'UNAVAILABLE',
-        inner_failure:denseInnerFailure,
-        validation_passed:denseInnerBenchmark?.validation?.passed===true,
-        inner_holdout_passed:denseInnerBenchmark?.holdout?.passed===true
+      'OUTER_VALIDATION_PREDICTION_INVALID',{
+        reason:denseScored.reason,
+        inner_qualification_passed:denseInnerQualified
       });
   }
   // Bind every serialized model to the exact data, target, feature, cost and
