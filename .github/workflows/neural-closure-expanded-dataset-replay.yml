@@ -8,6 +8,7 @@ on:
       - research/build224-neural-profitability-selection-55pct-20261215
       - research/build224-neural-expanded-contract-and-scale-20261215
       - research/build224-neural-replay-only-20261218
+      - fix/build224-neural-diagnostic-inference-20261220
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - 'phase2/tools/build-neural-closure-dataset.mjs'
@@ -17,6 +18,7 @@ on:
       - 'phase2/core/dense-generalization-projection.mjs'
       - 'phase2/core/hybrid-tcn-attention-benchmark.mjs'
       - 'phase2/tests/neural-closure-dense-objective.test.mjs'
+      - 'phase2/tests/neural-closure-diagnostic-inference.test.mjs'
       - 'phase2/tests/hybrid-tcn-attention-benchmark.test.mjs'
       - 'phase2/core/neural-closure-collection-plan.mjs'
       - 'phase2/tests/neural-closure-collection-plan.test.mjs'
@@ -57,7 +59,7 @@ jobs:
           node --check phase2/core/temporal-lstm-hybrid.mjs
           node --check phase2/core/neural-closure-contracts.mjs
           node --check phase2/core/neural-closure-collection-plan.mjs
-          node --test --test-timeout=180000 phase2/tests/neural-closure-collection-plan.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs phase2/tests/neural-closure-dense-objective.test.mjs phase2/tests/hybrid-tcn-attention-benchmark.test.mjs
+          node --test --test-timeout=180000 phase2/tests/neural-closure-collection-plan.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs phase2/tests/neural-closure-dense-objective.test.mjs phase2/tests/neural-closure-diagnostic-inference.test.mjs phase2/tests/hybrid-tcn-attention-benchmark.test.mjs
           node --test --test-timeout=180000 phase2/tests/temporal-lstm-hybrid.test.mjs phase2/tests/neural-closure-contracts.test.mjs
 
       - name: Enforce dependency vulnerability threshold
