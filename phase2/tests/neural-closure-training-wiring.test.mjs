@@ -775,7 +775,7 @@ test('Hurdle class-conditional return means are separately calibrated on the lat
   assert.match(trainer,/executionHurdleReturnHeads[\s\S]*?non_positive_conditional_mean_model[\s\S]*?conditional_mean_calibration/);
 });
 
-test('neural candidates cannot open outer validation before passing their purged inner-selection and calibration gates',async()=>{
+test('neural diagnostic predictions do not bypass inner qualification or open the final holdout',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
   assert.match(trainer,/function markOuterValidationSuppressed\([\s\S]*?outer_validation_opened:false[\s\S]*?holdout_rows_or_scores_used:false/);
   assert.match(trainer,/if\(cognitiveProfile\.neural_network\?\.probability_ready===true\)/);
@@ -798,12 +798,23 @@ test('neural candidates cannot open outer validation before passing their purged
     'the frozen threshold must be derived from actual purged inner validation folds');
   assert.match(trainer,/outer_validation_rows_seen_by_inner_gate:0/);
   assert.match(trainer,/final_holdout_rows_or_scores_seen_by_inner_gate:0/);
-  assert.match(trainer,/if\(hybridInnerQualified\)[\s\S]*?predictionsByModel\.HYBRID_TCN_ATTENTION=scored\.rows/);
+  assert.match(trainer,/const scored=predictionAttempt\(eventRows,[\s\S]*?predictHybridTcnAttention\(row\.temporal_sequence,hybridFit\)/,
+    'Hybrid should emit outer-validation predictions for diagnostic measurement even when inner folds are insufficient');
+  assert.match(trainer,/passed:hybridInnerQualified[\s\S]*?diagnostic_only:diagnosticOnly/,
+    'Hybrid prediction availability must not change its inner qualification status');
   assert.match(trainer,/validateAndPrepareDense4hRows\(split\.train\)/,
     'Dense MLP inner preparation must receive only the shared outer-training rows');
   assert.match(trainer,/runDense4hGeneralizationBenchmark\([\s\S]*?denseInnerPrepared,denseInnerSplit/);
   assert.match(trainer,/denseInnerBenchmark\?\.status==='DENSE4H_OOS_SUPERIORITY_VERIFIED'/);
-  assert.match(trainer,/if\(denseInnerQualified\)[\s\S]*?predictionsByModel\.DENSE_MLP=scored\.rows/);
+  assert.match(trainer,/const denseScored=predictionAttempt\(eventRows,[\s\S]*?predictDenseProjectionProbability\(preparedRow\.vector,denseFit\)/,
+    'Dense MLP should emit outer-validation predictions for diagnostic measurement when its bootstrap gate is unavailable');
+  assert.match(trainer,/passed:denseInnerQualified[\s\S]*?diagnostic_only:diagnosticOnly/,
+    'Dense prediction availability must not change its inner qualification status');
+  const contracts=await readFile(new URL('../core/neural-closure-contracts.mjs',import.meta.url),'utf8');
+  assert.match(contracts,/inner_selection_qualified:qualification\.passed===true/,
+    'diagnostic scoring cannot satisfy the inner-selection acceptance gate');
+  assert.match(contracts,/const validationPassed=Object\.values\(validationGates\)\.every\(value=>value===true\)/,
+    'all original validation gates remain mandatory');
   assert.match(trainer,/outer_validation_rows_seen_by_inner_gate:0/);
   assert.match(trainer,/final_holdout_rows_or_scores_seen_by_inner_gate:0/);
 });
