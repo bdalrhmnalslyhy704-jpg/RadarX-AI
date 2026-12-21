@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
       - 'phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs'
+      - 'phase2/core/neural-closure-data-builder.mjs'
       - 'phase2/tools/train-neural-closure-models.mjs'
       - 'phase2/core/temporal-lstm-hybrid.mjs'
       - 'phase2/tests/temporal-neural-brain.test.mjs'
