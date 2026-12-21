@@ -92,9 +92,31 @@ jobs:
           EXPECTED_MODEL_SOURCE_SHA: ${{ github.sha }}
         run: |
           node --input-type=module <<'NODE'
-          import fs from 'node:fs';
+          import fs from 'node:fs/promises';
           const path='artifacts/rebuilt/dataset.json';
-          const data=JSON.parse(fs.readFileSync(path,'utf8'));
+          const handle=await fs.open(path,'r');
+          const marker='\n  "rows": [\n';
+          let prefix='',data=null,position=0;
+          try {
+            const maximumHeaderBytes=32*1024*1024;
+            while(position<maximumHeaderBytes) {
+              const buffer=Buffer.allocUnsafe(64*1024);
+              const {bytesRead}=await handle.read(buffer,0,buffer.length,position);
+              if(!bytesRead) break;
+              position+=bytesRead;
+              prefix+=buffer.toString('utf8',0,bytesRead);
+              const markerAt=prefix.indexOf(marker);
+              if(markerAt>=0) {
+                const metadataText=prefix.slice(0,markerAt).trimEnd().replace(/,\\s*$/,'')+'\\n}';
+                data=JSON.parse(metadataText);
+                break;
+              }
+            }
+          } finally {
+            await handle.close();
+          }
+          if(!data) throw new Error('DATASET_METADATA_HEADER_NOT_FOUND_OR_EXCEEDED_32MB');
+          console.log('DATASET_METADATA_READ_BYTES='+position);
           const failures=[];
           if(!/^[a-f0-9]{64}$/.test(String(data.dataset_sha256||''))) failures.push('DATASET_SHA_MISSING');
           if(!/^[a-f0-9]{40}$/.test(String(data.source_commit_sha||'')) ||
