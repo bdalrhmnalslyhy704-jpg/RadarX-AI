@@ -128,15 +128,28 @@ export function createNeuralClosureDecisionSchedule({serverTime,days=60,startAt=
 }
 
 function lastClosedWindow(candles,decisionAt,count,intervalMs) {
-  const eligible=candles.filter(candle=>candle.closed===true&&
-    candleCloseTime(candle)<=decisionAt)
-    .sort((a,b)=>candleCloseTime(a)-candleCloseTime(b));
-  const selected=eligible.slice(-count);
-  if(selected.length!==count||candleCloseTime(selected.at(-1))!==decisionAt)
+  // Collector and archive-rebuild paths provide chronological Binance klines.
+  // Walk backwards from the decision boundary instead of filtering and sorting
+  // the entire 180-day history for every one of the 4h event rows. This keeps
+  // historical reconstruction proportional to the requested window size.
+  if(!Array.isArray(candles)||!Number.isSafeInteger(Number(decisionAt))||
+    !Number.isInteger(count)||count<1||!Number.isInteger(intervalMs)||intervalMs<=0)
     return null;
-  for(let index=1;index<selected.length;index++)
-    if(candleCloseTime(selected[index])-candleCloseTime(selected[index-1])!==intervalMs)
-      return null;
+  const selected=[];
+  let expectedClose=Number(decisionAt);
+  for(let index=candles.length-1;index>=0&&selected.length<count;index--){
+    const candle=candles[index];
+    const close=candleCloseTime(candle);
+    if(!finite(close))return null;
+    // Ignore later candles; only closed candles at or before this decision
+    // may be used. The first included bar must end exactly at the decision.
+    if(close>Number(decisionAt))continue;
+    if(candle.closed!==true||close!==expectedClose)return null;
+    selected.push(candle);
+    expectedClose-=intervalMs;
+  }
+  if(selected.length!==count)return null;
+  selected.reverse();
   return selected;
 }
 /**
