@@ -22,7 +22,7 @@ permissions:
 
 concurrency:
   group: build224-raw-archive-fast-window-retrain-20261221
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   rebuild-and-train:
@@ -56,44 +56,34 @@ jobs:
         run: |
           node --test phase2/tests/neural-closure-json-writer.test.mjs phase2/tests/temporal-lstm-hybrid.test.mjs phase2/tests/temporal-neural-brain.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs
 
-      - name: Download the existing 1.6GB archived Binance Spot candle artifact
+      - name: Download immutable reconstructed dataset from the verified 1.6GB archive replay
         uses: actions/download-artifact@v4
         with:
-          name: radarx-build224-neural-closure-dataset-e5f65ed0c07aecf4062c65122d1d89c747bc66bd
-          path: artifacts/source
+          name: radarx-build224-16gb-archive-retrain-a697d3de1f0a4a08be3d1de6100d5f38ed0c5f34
+          path: .
           repository: ${{ github.repository }}
-          run-id: 49362146793
+          run-id: 50867441632
           github-token: ${{ github.token }}
 
-      - name: Verify downloaded archive layout and size
+      - name: Restore and verify immutable reconstructed dataset
         shell: bash
         run: |
           set -euo pipefail
-          test -d artifacts/source/raw
-          archive_count=$(find artifacts/source/raw -maxdepth 1 -type f -name '*.json.gz' | wc -l)
-          test "$archive_count" -ge 120
-          du -sh artifacts/source
-          du -sh artifacts/source/raw
-          echo "RAW_ARCHIVE_FILES=$archive_count"
-          find artifacts/source/raw -maxdepth 1 -type f -name '*.json.gz' | sort | head -20
-
-      - name: Reconstruct point-in-time first-touch training rows from the raw candles
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-          GITHUB_SHA: ${{ github.sha }}
-        run: |
-          node --expose-gc phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs \
-            --inputDir artifacts/source/raw \
-            --output artifacts/rebuilt/dataset.json \
-            --days 180 \
-            --minSymbols 40 \
-            --maxSymbols 1000 \
-            --minQuoteVolumeUsdt 750000 \
-            --sourceRunId 49362146793
+          test -s artifacts/rebuilt/dataset.json.gz
+          gzip -t artifacts/rebuilt/dataset.json.gz
+          gzip -dc artifacts/rebuilt/dataset.json.gz > artifacts/rebuilt/dataset.restored.json
+          mv artifacts/rebuilt/dataset.restored.json artifacts/rebuilt/dataset.json
+          dataset_sha=$(sha256sum artifacts/rebuilt/dataset.json | cut -d' ' -f1)
+          compressed_sha=$(sha256sum artifacts/rebuilt/dataset.json.gz | cut -d' ' -f1)
+          test "$dataset_sha" = "4c2f571cee54fcb83f8a4cc922094e097a68ac0f0570feb8d6215bd3e7f4f267"
+          test "$compressed_sha" = "53ef95360cad620f62bca1285d53471e42b7f6f60053f913e32abc42b4e93c40"
+          echo "REUSED_DATASET_FILE_SHA256=$dataset_sha"
+          echo "REUSED_DATASET_GZIP_SHA256=$compressed_sha"
+          echo "REUSED_SOURCE_RECONSTRUCTION_RUN=50867441632"
 
       - name: Verify rebuilt data hash, raw candle coverage and explicit archive-only scope
         env:
-          EXPECTED_MODEL_SOURCE_SHA: ${{ github.sha }}
+          EXPECTED_DATASET_SOURCE_SHA: a697d3de1f0a4a08be3d1de6100d5f38ed0c5f34
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs/promises';
@@ -123,11 +113,13 @@ jobs:
           console.log('DATASET_METADATA_READ_BYTES='+position);
           const failures=[];
           if(!/^[a-f0-9]{64}$/.test(String(data.dataset_sha256||''))) failures.push('DATASET_SHA_MISSING');
+          if(data.dataset_sha256!=='c2e9f03b3627d5edfc304485090dbb009b74c57d83853409b3ae1ff3259f151b') failures.push('DATASET_CANONICAL_SHA_MISMATCH');
           if(!/^[a-f0-9]{40}$/.test(String(data.source_commit_sha||'')) ||
-             data.source_commit_sha!==process.env.EXPECTED_MODEL_SOURCE_SHA) failures.push('DATASET_SOURCE_SHA_MISMATCH');
+             data.source_commit_sha!==process.env.EXPECTED_DATASET_SOURCE_SHA) failures.push('DATASET_SOURCE_SHA_MISMATCH');
           if(Number(data.counts?.rows)<600) failures.push('REBUILT_ROW_COUNT_BELOW_600');
           if(Number(data.data_quality?.raw_candle_count)<1000000) failures.push('RAW_CANDLE_COUNT_BELOW_ONE_MILLION');
           if(data.data_quality?.raw_archive_reconstructed!==true) failures.push('RAW_ARCHIVE_RECONSTRUCTION_NOT_ATTESTED');
+          if(String(data.archive_source?.workflow_run_id)!=='49362146793') failures.push('RAW_ARCHIVE_SOURCE_RUN_MISMATCH');
           if(data.universe?.selection!=='ARCHIVED_RAW_SPOT_COHORT_RECONSTRUCTED_V1') failures.push('ARCHIVE_UNIVERSE_SCOPE_MISSING');
           if(data.universe?.all_eligible_candidates_included!==false) failures.push('ALL_ELIGIBLE_SCOPE_MUST_NOT_BE_CLAIMED');
           if(data.policy?.paper_trading!==true || data.policy?.real_order_execution!==false) failures.push('PAPER_ONLY_POLICY_INVALID');
@@ -171,6 +163,8 @@ jobs:
           const holdout=benchmark?.holdout_access;
           const failures=[];
           if(report.integrity?.model_source_commit_sha!==process.env.EXPECTED_MODEL_SOURCE_SHA) failures.push('MODEL_SOURCE_SHA_MISMATCH');
+          if(report.integrity?.dataset_source_commit_sha!=='a697d3de1f0a4a08be3d1de6100d5f38ed0c5f34') failures.push('DATASET_SOURCE_SHA_MISMATCH');
+          if(report.integrity?.dataset_sha256!=='c2e9f03b3627d5edfc304485090dbb009b74c57d83853409b3ae1ff3259f151b') failures.push('CANONICAL_DATASET_SHA_MISMATCH');
           if(!/^[a-f0-9]{64}$/.test(String(report.integrity?.dataset_sha256||''))) failures.push('CANONICAL_DATASET_SHA_MISSING');
           if(Number(report.integrity?.row_count)<600) failures.push('TRAINED_ROW_COUNT_INVALID');
           if(report.training?.dataset_scope?.candidate_selection_mode!=='ARCHIVED_RAW_SPOT_COHORT_RECONSTRUCTED') failures.push('ARCHIVE_COHORT_SCOPE_MISMATCH');
