@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build224-raw-archive-retrain-20261221
+  group: build224-raw-archive-fast-window-retrain-20261221
   cancel-in-progress: false
 
 jobs:
