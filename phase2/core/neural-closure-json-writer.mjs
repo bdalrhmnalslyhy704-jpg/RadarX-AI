@@ -1,5 +1,7 @@
 import {open,rename,unlink} from 'node:fs/promises';
-import {randomUUID} from 'node:crypto';
+import {createReadStream} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
+import {StringDecoder} from 'node:string_decoder';
 
 /**
  * Write a JSON object containing one large array without serializing the full
@@ -66,4 +68,69 @@ export async function writeJsonObjectWithArrayStreaming(
     await unlink(temporaryPath).catch(()=>{});
     throw error;
   }
+}
+
+
+/**
+ * Read a JSON object whose final property is one streamed array. The metadata
+ * header is parsed once, then each compact array row is parsed independently.
+ * This avoids V8's maximum single-string limit for large research datasets.
+ */
+export async function readJsonObjectArrayStreaming(inputPath,arrayKey='rows'){
+  if(typeof inputPath!=='string'||!inputPath.trim())
+    throw new TypeError('NEURAL_STREAM_INPUT_PATH_REQUIRED');
+  if(typeof arrayKey!=='string'||!arrayKey)
+    throw new TypeError('NEURAL_STREAM_ARRAY_KEY_INVALID');
+  const stream=createReadStream(inputPath);
+  const decoder=new StringDecoder('utf8');
+  const hash=createHash('sha256');
+  const rows=[];
+  let header='',pending='',metadata=null,inArray=false,arrayClosed=false;
+  const consumeLine=line=>{
+    const normalized=line.endsWith('\\r')?line.slice(0,-1):line;
+    if(!inArray){
+      if(normalized===`  "${arrayKey}": [`){
+        const metadataText=header.trimEnd().replace(/,\\s*$/,'')+'\\n}';
+        metadata=JSON.parse(metadataText);
+        inArray=true;
+      }else{
+        header+=normalized+'\\n';
+      }
+      return;
+    }
+    if(arrayClosed)return;
+    const trimmed=normalized.trim();
+    if(!trimmed)return;
+    if(trimmed===']'){
+      arrayClosed=true;
+      return;
+    }
+    if(trimmed===',')return;
+    let rowText=trimmed;
+    if(rowText.startsWith(','))rowText=rowText.slice(1).trimStart();
+    if(rowText.endsWith(','))rowText=rowText.slice(0,-1).trimEnd();
+    if(rowText)rows.push(JSON.parse(rowText));
+  };
+  try{
+    for await(const bytes of stream){
+      hash.update(bytes);
+      pending+=decoder.write(bytes);
+      let newline;
+      while((newline=pending.indexOf('\\n'))!==-1){
+        const line=pending.slice(0,newline);
+        pending=pending.slice(newline+1);
+        consumeLine(line);
+      }
+    }
+    pending+=decoder.end();
+    if(pending)consumeLine(pending);
+  }catch(error){
+    stream.destroy();
+    throw error;
+  }
+  if(!metadata||!inArray)
+    throw new Error('NEURAL_STREAM_ARRAY_HEADER_NOT_FOUND:'+arrayKey);
+  if(!arrayClosed)
+    throw new Error('NEURAL_STREAM_ARRAY_NOT_CLOSED:'+arrayKey);
+  return {metadata,rows,inputFileSha256:hash.digest('hex'),streamed:true};
 }
