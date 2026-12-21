@@ -320,14 +320,40 @@ async function main(){
     candidatePrefilter.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
     input.universe?.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
     selectedSymbols.length<=maximumCandidateSymbols;
-  const validCandidateUniverse=legacyCandidateUniverseValid||expandedCandidateUniverseValid;
+  const archiveCandidateUniverseValid=
+    input.universe?.selection==='ARCHIVED_RAW_SPOT_COHORT_RECONSTRUCTED_V1'&&
+    sharedCandidateUniverseValid&&
+    candidatePrefilter.method==='VERIFIED_COMPLETE_BINANCE_SPOT_RAW_ARCHIVE_SYMBOL_TRIPLES'&&
+    candidatePrefilter.exclusion_policy===
+      'MISSING_OR_INVALID_ARCHIVE_TRIPLES_EXCLUDED_FAIL_CLOSED'&&
+    candidatePrefilter.scope==='ARCHIVE_INCLUDED_SYMBOLS_ONLY_NOT_ALL_ELIGIBLE_CLAIM'&&
+    candidatePrefilter.all_eligible_candidates_included===false&&
+    input.universe?.all_eligible_candidates_included===false&&
+    Number(candidatePrefilter.eligible_candidate_count)===selectedSymbols.length&&
+    Number(candidatePrefilter.selected_candidate_count)===selectedSymbols.length&&
+    Number(input.universe?.eligible_candidate_count)===selectedSymbols.length&&
+    Number(input.universe?.selected_candidate_count)===selectedSymbols.length&&
+    new Set(selectedSymbols).size===selectedSymbols.length&&
+    new Set(includedSymbols).size===includedSymbols.length&&
+    includedSymbols.every(symbol=>selectedSymbols.includes(symbol))&&
+    candidatePrefilter.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
+    input.universe?.hard_cap_failure_mode==='FAIL_CLOSED_NO_TOP_N_TRUNCATION'&&
+    input.data_quality?.source==='BINANCE_OFFICIAL_PUBLIC_REST_ONLY'&&
+    input.data_quality?.raw_archive_reconstructed===true&&
+    input.archive_source?.reconstruction_schema==='RADARX_BUILD224_RAW_ARCHIVE_RECONSTRUCTION_V1'&&
+    Number(input.data_quality?.archive_integrity?.verified_count)>=includedSymbols.length*3&&
+    Number(input.data_quality?.archive_integrity?.total_rows)>=1_000_000&&
+    selectedSymbols.length<=maximumCandidateSymbols;
+  const validCandidateUniverse=
+    legacyCandidateUniverseValid||expandedCandidateUniverseValid||archiveCandidateUniverseValid;
   const isExpandedUniverse=expandedCandidateUniverseValid;
+  const isArchivedUniverse=archiveCandidateUniverseValid;
   const datasetScope={
     market_data_source:input.data_quality?.source??null,
     market_data_endpoint:input.market_data_endpoint??null,
     universe_selection:input.universe?.selection??null,
     candidate_prefilter:input.universe?.candidate_prefilter??null,
-    candidate_selection_mode:isExpandedUniverse?'ALL_ELIGIBLE_CURRENT_BINANCE_SPOT_USDT':'LEGACY_TOP_N_PREFILTER',
+    candidate_selection_mode:isExpandedUniverse?'ALL_ELIGIBLE_CURRENT_BINANCE_SPOT_USDT':isArchivedUniverse?'ARCHIVED_RAW_SPOT_COHORT_RECONSTRUCTED':'LEGACY_TOP_N_PREFILTER',
     historical_liquidity_eligibility:input.universe?.historical_eligibility??null,
     minimum_quote_volume_24h_usdt:input.universe?.minimum_quote_volume_24h_usdt??null,
     eligible_candidate_count:input.universe?.eligible_candidate_count??null,
@@ -341,7 +367,9 @@ async function main(){
     historical_delisted_asset_coverage:false,
     interpretation:isExpandedUniverse
       ?'ALL_CURRENTLY_TRADING_BINANCE_SPOT_USDT_CANDIDATES_WITH_POINT_IN_TIME_24H_LIQUIDITY_GATE; HISTORICAL_DELISTED_PAIRS_NOT_COVERED'
-      :`POINT_IN_TIME_24H_LIQUIDITY_WITHIN_CURRENT_TOP_${maximumCandidateSymbols}_CANDIDATE_PREFILTER; HISTORICAL_DELISTED_PAIRS_NOT_COVERED`
+      :isArchivedUniverse
+        ?'VERIFIED_COMPLETE_SYMBOL_TRIPLES_FROM_PREEXISTING_BINANCE_RAW_ARCHIVE; NOT_A_CLAIM_OF_ALL_CURRENTLY_ELIGIBLE_PAIRS'
+        :`POINT_IN_TIME_24H_LIQUIDITY_WITHIN_CURRENT_TOP_${maximumCandidateSymbols}_CANDIDATE_PREFILTER; HISTORICAL_DELISTED_PAIRS_NOT_COVERED`
   };
   const historicalPolicy=input.universe?.historical_eligibility??{};
   const historicalMinimum=Number(input.universe?.minimum_quote_volume_24h_usdt);
