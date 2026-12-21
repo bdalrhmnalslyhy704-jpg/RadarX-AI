@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import {readFile,mkdir,writeFile,rename} from 'node:fs/promises';
+import {mkdir,writeFile,rename} from 'node:fs/promises';
 import {dirname,resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {readJsonObjectArrayStreaming} from '../core/neural-closure-json-writer.mjs';
 
 import {
   NEURAL_CLOSURE_DATASET_SCHEMA
@@ -273,10 +274,9 @@ async function main(){
   const sourceCommitSha=String(process.env.GITHUB_SHA||'').toLowerCase();
   if(!/^[a-f0-9]{40}$/.test(sourceCommitSha))
     throw new Error('MODEL_SOURCE_COMMIT_SHA_REQUIRED');
-  let inputBytes=await readFile(inputPath);
-  const inputFileSha256=sha256(inputBytes);
-  let input=JSON.parse(inputBytes.toString('utf8'));
-  if(input?.schema!==NEURAL_CLOSURE_DATASET_SCHEMA||!Array.isArray(input.rows))
+  let {metadata:input,rows:sourceRows,inputFileSha256}=
+    await readJsonObjectArrayStreaming(inputPath,'rows');
+  if(input?.schema!==NEURAL_CLOSURE_DATASET_SCHEMA||!Array.isArray(sourceRows))
     throw new Error('NEURAL_CLOSURE_DATASET_SCHEMA_INVALID');
   const datasetSourceCommitSha=input.source_commit_sha??null;
   const selectedSymbols=Array.isArray(input.universe?.symbols)
@@ -385,7 +385,7 @@ async function main(){
     input.universe?.historical_delisted_asset_coverage!==false||
     Number(input.universe?.candidate_prefilter?.minimum_quote_volume_24h_usdt)!==750_000)
     throw new Error('POINT_IN_TIME_HISTORICAL_LIQUIDITY_POLICY_REQUIRED');
-  const rows=validateFourHourRows(input.rows);
+  const rows=validateFourHourRows(sourceRows);
   const historicalLiquidityRowsValid=rows.every(row=>{
     const evidence=row.historical_liquidity;
     return evidence?.schema==='BINANCE_SPOT_POINT_IN_TIME_24H_LIQUIDITY_V1'&&
@@ -419,9 +419,8 @@ async function main(){
   // Validation creates the immutable row envelope used by every trainer. Drop
   // the parsed source document and original bytes before feature preparation,
   // so one full Buffer and one row-envelope array do not live beside the models.
-  input.rows=null;
+  sourceRows=null;
   input=null;
-  inputBytes=null;
   if(global.gc)global.gc();
   if(rows.length<600)throw new Error('NEURAL_CLOSURE_DATASET_BELOW_600_ROWS');
   if(rows.some(row=>!Array.isArray(row.temporal_feature_names)||
