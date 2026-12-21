@@ -87,14 +87,14 @@ export async function readJsonObjectArrayStreaming(inputPath,arrayKey='rows'){
   const rows=[];
   let header='',pending='',metadata=null,inArray=false,arrayClosed=false;
   const consumeLine=line=>{
-    const normalized=line.endsWith('\\r')?line.slice(0,-1):line;
+    const normalized=line.endsWith('\r')?line.slice(0,-1):line;
     if(!inArray){
       if(normalized===`  "${arrayKey}": [`){
-        const metadataText=header.trimEnd().replace(/,\\s*$/,'')+'\\n}';
+        const metadataText=header.trimEnd().replace(/,\s*$/,'')+'\n}';
         metadata=JSON.parse(metadataText);
         inArray=true;
       }else{
-        header+=normalized+'\\n';
+        header+=normalized+'\n';
       }
       return;
     }
@@ -116,7 +116,7 @@ export async function readJsonObjectArrayStreaming(inputPath,arrayKey='rows'){
       hash.update(bytes);
       pending+=decoder.write(bytes);
       let newline;
-      while((newline=pending.indexOf('\\n'))!==-1){
+      while((newline=pending.indexOf('\n'))!==-1){
         const line=pending.slice(0,newline);
         pending=pending.slice(newline+1);
         consumeLine(line);
