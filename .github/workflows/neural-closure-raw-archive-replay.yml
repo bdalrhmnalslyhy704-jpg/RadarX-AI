@@ -29,7 +29,7 @@ jobs:
       - name: Checkout exact research code SHA
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -55,9 +55,9 @@ jobs:
         with:
           name: radarx-build224-neural-closure-dataset-e5f65ed0c07aecf4062c65122d1d89c747bc66bd
           path: artifacts/source
-          repository: \${{ github.repository }}
+          repository: ${{ github.repository }}
           run-id: 49362146793
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
 
       - name: Verify downloaded archive layout and size
         shell: bash
@@ -74,7 +74,7 @@ jobs:
       - name: Reconstruct point-in-time first-touch training rows from the raw candles
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-          GITHUB_SHA: \${{ github.sha }}
+          GITHUB_SHA: ${{ github.sha }}
         run: |
           node --expose-gc phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs \
             --inputDir artifacts/source/raw \
@@ -87,7 +87,7 @@ jobs:
 
       - name: Verify rebuilt data hash, raw candle coverage and explicit archive-only scope
         env:
-          EXPECTED_MODEL_SOURCE_SHA: \${{ github.sha }}
+          EXPECTED_MODEL_SOURCE_SHA: ${{ github.sha }}
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
@@ -133,7 +133,7 @@ jobs:
 
       - name: Verify training lineage, archived cohort identity and locked holdout
         env:
-          EXPECTED_MODEL_SOURCE_SHA: \${{ github.sha }}
+          EXPECTED_MODEL_SOURCE_SHA: ${{ github.sha }}
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
@@ -178,7 +178,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: radarx-build224-16gb-archive-retrain-\${{ github.sha }}
+          name: radarx-build224-16gb-archive-retrain-${{ github.sha }}
           path: |
             artifacts/rebuilt/
             reports/neural-closure/
