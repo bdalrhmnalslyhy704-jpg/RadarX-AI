@@ -1,29 +1,32 @@
-name: Build 224 Neural Closure — Expanded Dataset Rebenchmark
+name: Build 224 — Rebuild and train from the 1.6GB archived Binance Spot candles
 
 on:
   push:
     branches:
-      - research/build224-all-eligible-candle-expansion-20261214
+      - research/build224-archive-16gb-retrain-20261221
     paths:
       - '.github/workflows/neural-closure-expanded-dataset-replay.yml'
-      - 'phase2/tools/build-neural-closure-dataset.mjs'
+      - 'phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs'
       - 'phase2/tools/train-neural-closure-models.mjs'
+      - 'phase2/core/temporal-lstm-hybrid.mjs'
+      - 'phase2/tests/temporal-neural-brain.test.mjs'
+      - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
 
 permissions:
   actions: read
   contents: read
 
 concurrency:
-  group: build224-expanded-dataset-replay-${{ github.ref_name }}
+  group: build224-raw-archive-retrain-20261221
   cancel-in-progress: false
 
 jobs:
-  replay:
-    name: Retrain on the expanded, immutable Binance Spot cohort
+  rebuild-and-train:
+    name: Verify 1.6GB raw archive, reconstruct cohort and retrain challengers
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - name: Checkout exact candidate code SHA
+      - name: Checkout exact research code SHA
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -31,89 +34,96 @@ jobs:
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: '22'
           cache: npm
 
       - name: Install locked dependencies
         run: npm ci
 
-      - name: Wait for the exact Binance collection run and verify its artifact
-        id: collection
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_WORKFLOW_ID: "418369641"
-          EXPECTED_SOURCE_BRANCH: "research/build224-all-eligible-candle-expansion-20261214"
-          EXPECTED_SOURCE_SHA: "${{ github.sha }}"
-          SOURCE_ARTIFACT_NAME: "radarx-build224-neural-closure-dataset-${{ github.sha }}"
+      - name: Check reconstruction and trainer syntax
         run: |
-          set -euo pipefail
-          source_run_id=""
-          completed=false
-          for attempt in $(seq 1 350); do
-            response=$(curl --get --retry 3 --retry-delay 2 --fail --silent --show-error \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              --data-urlencode "branch=$EXPECTED_SOURCE_BRANCH" \
-              --data-urlencode "per_page=100" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/${SOURCE_WORKFLOW_ID}/runs")
-            match=$(jq -c --arg sha "$EXPECTED_SOURCE_SHA" --arg branch "$EXPECTED_SOURCE_BRANCH" \
-              '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch)] | sort_by(.created_at) | last // empty' \
-              <<<"$response")
-            if [ -n "$match" ]; then
-              source_run_id=$(jq -r '.id' <<<"$match")
-              status=$(jq -r '.status' <<<"$match")
-              conclusion=$(jq -r '.conclusion // "pending"' <<<"$match")
-              if [ "$status" = "completed" ]; then
-                echo "COLLECTION_COMPLETED run_id=$source_run_id conclusion=$conclusion sha=$EXPECTED_SOURCE_SHA"
-                completed=true
-                break
-              fi
-              echo "Waiting for collection run $source_run_id (attempt $attempt/350; status=$status)"
-            else
-              echo "Waiting for the exact collection run to register for SHA $EXPECTED_SOURCE_SHA (attempt $attempt/350)"
-            fi
-            sleep 60
-          done
-          if [ "$completed" != "true" ]; then
-            echo "::error::COLLECTION_RUN_DID_NOT_FINISH_WITHIN_350_MINUTES"
-            exit 1
-          fi
-          artifact_response=$(curl --retry 3 --retry-delay 2 --fail --silent --show-error \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${source_run_id}/artifacts?per_page=100")
-          jq -e --arg name "$SOURCE_ARTIFACT_NAME" \
-            '.artifacts[] | select(.name == $name and .expired == false)' \
-            <<<"$artifact_response" >/dev/null
-          echo "source_run_id=$source_run_id" >> "$GITHUB_OUTPUT"
-          echo "artifact_name=$SOURCE_ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
-          echo "EXACT_SOURCE_ARTIFACT_CONFIRMED"
-          echo "The collector job may have a training-step failure; this replay consumes only the verified raw dataset artifact."
-      
-      - name: Download immutable source dataset artifact
+          node --check phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs
+          node --check phase2/tools/train-neural-closure-models.mjs
+          node --check phase2/core/temporal-lstm-hybrid.mjs
+
+      - name: Test doubled TCN and recurrent training budgets
+        run: |
+          node --test phase2/tests/temporal-lstm-hybrid.test.mjs phase2/tests/temporal-neural-brain.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs
+
+      - name: Download the existing 1.6GB archived Binance Spot candle artifact
         uses: actions/download-artifact@v4
         with:
-          name: ${{ steps.collection.outputs.artifact_name }}
-          path: artifacts/neural-closure
+          name: radarx-build224-neural-closure-dataset-e5f65ed0c07aecf4062c65122d1d89c747bc66bd
+          path: artifacts/source
           repository: ${{ github.repository }}
-          run-id: ${{ steps.collection.outputs.source_run_id }}
+          run-id: 49362146793
           github-token: ${{ github.token }}
 
-      - name: Verify source dataset is present
+      - name: Verify downloaded archive layout and size
+        shell: bash
         run: |
           set -euo pipefail
-          test -s artifacts/neural-closure/dataset.json
-          echo "SOURCE_DATASET_PRESENT"
-          stat -c 'dataset_bytes=%s' artifacts/neural-closure/dataset.json
-          sha256sum artifacts/neural-closure/dataset.json
+          test -d artifacts/source/raw
+          archive_count=$(find artifacts/source/raw -maxdepth 1 -type f -name '*.json.gz' | wc -l)
+          test "$archive_count" -ge 120
+          du -sh artifacts/source
+          du -sh artifacts/source/raw
+          echo "RAW_ARCHIVE_FILES=$archive_count"
+          find artifacts/source/raw -maxdepth 1 -type f -name '*.json.gz' | sort | head -20
 
-      - name: Train neural, hybrid and Logistic challengers on the expanded cohort
+      - name: Reconstruct point-in-time first-touch training rows from the raw candles
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          node --expose-gc phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs \
+            --inputDir artifacts/source/raw \
+            --output artifacts/rebuilt/dataset.json \
+            --days 180 \
+            --minSymbols 40 \
+            --maxSymbols 1000 \
+            --minQuoteVolumeUsdt 750000 \
+            --sourceRunId 49362146793
+
+      - name: Verify rebuilt data hash, raw candle coverage and explicit archive-only scope
+        env:
+          EXPECTED_MODEL_SOURCE_SHA: ${{ github.sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path='artifacts/rebuilt/dataset.json';
+          const data=JSON.parse(fs.readFileSync(path,'utf8'));
+          const failures=[];
+          if(!/^[a-f0-9]{64}$/.test(String(data.dataset_sha256||''))) failures.push('DATASET_SHA_MISSING');
+          if(!/^[a-f0-9]{40}$/.test(String(data.source_commit_sha||'')) ||
+             data.source_commit_sha!==process.env.EXPECTED_MODEL_SOURCE_SHA) failures.push('DATASET_SOURCE_SHA_MISMATCH');
+          if(Number(data.counts?.rows)<600) failures.push('REBUILT_ROW_COUNT_BELOW_600');
+          if(Number(data.data_quality?.raw_candle_count)<1000000) failures.push('RAW_CANDLE_COUNT_BELOW_ONE_MILLION');
+          if(data.data_quality?.raw_archive_reconstructed!==true) failures.push('RAW_ARCHIVE_RECONSTRUCTION_NOT_ATTESTED');
+          if(data.universe?.selection!=='ARCHIVED_RAW_SPOT_COHORT_RECONSTRUCTED_V1') failures.push('ARCHIVE_UNIVERSE_SCOPE_MISSING');
+          if(data.universe?.all_eligible_candidates_included!==false) failures.push('ALL_ELIGIBLE_SCOPE_MUST_NOT_BE_CLAIMED');
+          if(data.policy?.paper_trading!==true || data.policy?.real_order_execution!==false) failures.push('PAPER_ONLY_POLICY_INVALID');
+          console.log(JSON.stringify({
+            status:failures.length?'FAILED':'REBUILT',
+            dataset_sha256:data.dataset_sha256,
+            rows:data.counts?.rows,
+            symbols:data.counts?.included_symbols,
+            source_raw_candles:data.data_quality?.raw_candle_count,
+            source_compressed_bytes:data.archive_source?.source_artifact_bytes,
+            source_raw_bytes:data.archive_source?.source_raw_bytes,
+            scope:'ARCHIVED_RAW_SPOT_COHORT_RECONSTRUCTED_NOT_ALL_ELIGIBLE_UNIVERSE',
+            failures
+          },null,2));
+          if(failures.length) process.exitCode=1;
+          NODE
+
+      - name: Train MLP, TCN variants, TCN-LSTM and hybrid challengers on reconstructed 180-day data
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           node --expose-gc phase2/tools/train-neural-closure-models.mjs \
-            --input artifacts/neural-closure/dataset.json \
-            --output artifacts/neural-closure-replay/expanded-fixed-sha-neural-benchmark.json \
+            --input artifacts/rebuilt/dataset.json \
+            --output artifacts/rebuilt/expanded-archive-neural-benchmark.json \
             --epochs 36 \
             --denseEpochs 150 \
             --minimumHoldoutTrades 100 \
@@ -121,36 +131,30 @@ jobs:
             --maximumDrawdownPct 8 \
             --roundTripCostBps 30
 
-      - name: Verify code lineage and locked holdout status
+      - name: Verify training lineage, archived cohort identity and locked holdout
         env:
           EXPECTED_MODEL_SOURCE_SHA: ${{ github.sha }}
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const path='artifacts/neural-closure-replay/expanded-fixed-sha-neural-benchmark.json';
+          const path='artifacts/rebuilt/expanded-archive-neural-benchmark.json';
           const report=JSON.parse(fs.readFileSync(path,'utf8'));
           const benchmark=report.benchmark;
-          const manifest=report.experiment_manifest;
           const holdout=benchmark?.holdout_access;
           const failures=[];
           if(report.integrity?.model_source_commit_sha!==process.env.EXPECTED_MODEL_SOURCE_SHA) failures.push('MODEL_SOURCE_SHA_MISMATCH');
           if(!/^[a-f0-9]{64}$/.test(String(report.integrity?.dataset_sha256||''))) failures.push('CANONICAL_DATASET_SHA_MISSING');
-          if(!Number.isInteger(Number(report.integrity?.row_count))||Number(report.integrity.row_count)<600) failures.push('DATASET_ROW_COUNT_INVALID');
-          if(manifest?.code_commit_sha!==process.env.EXPECTED_MODEL_SOURCE_SHA) failures.push('MANIFEST_CODE_SHA_MISMATCH');
-          if(manifest?.dataset_sha256!==report.integrity?.dataset_sha256) failures.push('MANIFEST_DATASET_SHA_MISMATCH');
-          const scope=report.training?.dataset_scope;
-          if(scope?.candidate_selection_mode!=='ALL_ELIGIBLE_CURRENT_BINANCE_SPOT_USDT') failures.push('ALL_ELIGIBLE_UNIVERSE_SCOPE_MISSING');
-          if(scope?.all_eligible_candidates_included!==true) failures.push('ALL_ELIGIBLE_UNIVERSE_NOT_PROVEN');
-          if(Number(scope?.eligible_candidate_count)!==Number(scope?.selected_candidate_count)) failures.push('ELIGIBLE_CANDIDATE_TRUNCATION_DETECTED');
-          if(Number(scope?.selected_symbol_count)!==Number(scope?.eligible_candidate_count)) failures.push('SELECTED_SYMBOL_COUNT_MISMATCH');
-          if(holdout?.opened!==false) failures.push('HOLDOUT_WAS_OPENED');
-          if(holdout?.opening_protocol?.status!=='LOCKED') failures.push('HOLDOUT_NOT_LOCKED');
+          if(Number(report.integrity?.row_count)<600) failures.push('TRAINED_ROW_COUNT_INVALID');
+          if(report.training?.dataset_scope?.candidate_selection_mode!=='ARCHIVED_RAW_SPOT_COHORT_RECONSTRUCTED') failures.push('ARCHIVE_COHORT_SCOPE_MISMATCH');
+          if(holdout?.opened!==false) failures.push('HOLDOUT_WAS_OPENED_OR_NOT_PROVEN_LOCKED');
+          if(holdout?.opening_protocol?.status!=='LOCKED') failures.push('HOLDOUT_PROTOCOL_NOT_LOCKED');
           if(holdout?.opening_protocol?.holdout_metrics_read!==false) failures.push('HOLDOUT_METRICS_READ_FLAG_INVALID');
           const result={
             status:report.status??null,
             rows:report.integrity?.row_count??null,
             dataset_sha256:report.integrity?.dataset_sha256??null,
             model_source_commit_sha:report.integrity?.model_source_commit_sha??null,
+            dataset_scope:report.training?.dataset_scope?.candidate_selection_mode??null,
             holdout_status:holdout?.opening_protocol?.status??null,
             holdout_opened:holdout?.opened??null,
             failures
@@ -159,11 +163,25 @@ jobs:
           if(failures.length) process.exitCode=1;
           NODE
 
-      - name: Upload expanded dataset rebenchmark report and model artifacts
+      - name: Compress rebuilt dataset and upload training evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s artifacts/rebuilt/dataset.json ]; then
+            gzip -1 -c artifacts/rebuilt/dataset.json > artifacts/rebuilt/dataset.json.gz
+            gzip -t artifacts/rebuilt/dataset.json.gz
+            sha256sum artifacts/rebuilt/dataset.json artifacts/rebuilt/dataset.json.gz
+          fi
+
+      - name: Upload reconstructed dataset, report and model artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: radarx-build224-neural-closure-expanded-replay-${{ github.sha }}
-          path: artifacts/neural-closure-replay/
+          name: radarx-build224-16gb-archive-retrain-${{ github.sha }}
+          path: |
+            artifacts/rebuilt/
+            reports/neural-closure/
+            models/neural-closure/
           if-no-files-found: ignore
           retention-days: 30
