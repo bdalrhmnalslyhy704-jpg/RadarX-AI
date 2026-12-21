@@ -1,4 +1,5 @@
 name: Build 224 — Rebuild and train from the 1.6GB archived Binance Spot candles
+# Source is the immutable raw-candle artifact from collection run 49362146793.
 
 on:
   push:
