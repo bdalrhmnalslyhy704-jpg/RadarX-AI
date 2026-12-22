@@ -19,7 +19,7 @@ test('expensive model families are independently gated by their research stage',
   assert.ok(source.includes("args.researchStage==='FULL'||args.researchStage==='TCN_LSTM_INNER'"));
   assert.ok(source.includes("args.researchStage==='FULL'||args.researchStage==='HYBRID_ATTENTION'"));
   assert.ok(source.includes("args.researchStage==='FULL'||args.researchStage==='DENSE_MLP'"));
-  assert.ok(source.includes("NOT_SELECTED_IN_RESEARCH_STAGE:"+ "args.researchStage"));
+  assert.ok(source.includes("NOT_SELECTED_IN_RESEARCH_STAGE:'+args.researchStage"));
 });
 
 test('the dedicated TCN-LSTM inner stage stays validation-only and returns before final scoring',()=>{
