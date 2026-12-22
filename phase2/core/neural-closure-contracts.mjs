@@ -3505,14 +3505,14 @@ export function runNeuralClosureBenchmark({
     ?[...split.validation,...split.holdout]
     :[...split.validation];
   const requiredIds=eventRows.map(row=>row.id);
-  const datasetSha=sha256Canonical(rows.map(row=>({
+  const datasetSha=sha256CanonicalArrayMapped(rows,row=>({
     id:row.id,symbol:row.symbol,at:row.at,resolved_at:row.resolved_at,
     target_definition:row.target_definition,outcome_source:row.outcome_source,
     outcome:row.outcome,target:row.target,
     feature_information_cutoff_at:row.feature_information_cutoff_at,
     realized_return_pct:row.realized_return_pct??null,
     features:row.features??null,temporal_sequence:row.temporal_sequence??null
-  })));
+  }));
   // Strict external protocol: outer validation is evaluation-only. No
   // calibrator, threshold, Top-K, lambda or hyperparameter is fit/selected here.
   // Calibration is deliberately identity/no-calibration until a train-only
