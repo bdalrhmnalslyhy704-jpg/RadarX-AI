@@ -100,7 +100,7 @@ function argsMap(argv){
     output:'reports/neural-closure/fixed-sha-benchmark.json',
     epochs:36,denseEpochs:150,minimumHoldoutTrades:100,
     minimumWinRatePct:90,maximumDrawdownPct:8,roundTripCostBps:30,
-    hurdleInnerOnly:false};
+    hurdleInnerOnly:false,researchStage:'FULL'};
   for(let index=2;index<argv.length;index++){
     const token=argv[index];
     if(!token.startsWith('--'))throw new Error('UNKNOWN_ARGUMENT:'+token);
@@ -109,6 +109,7 @@ function argsMap(argv){
     if(value===undefined||value.startsWith('--'))throw new Error('ARGUMENT_VALUE_MISSING:'+token);
     const key=token.slice(2);
     if(['input','output'].includes(key))args[key]=value;
+    else if(key==='researchStage')args.researchStage=String(value).toUpperCase();
     else if(['epochs','denseEpochs','minimumHoldoutTrades','minimumWinRatePct',
       'maximumDrawdownPct','roundTripCostBps'].includes(key)){
       const parsed=Number(value);
@@ -117,6 +118,13 @@ function argsMap(argv){
     }else throw new Error('UNKNOWN_ARGUMENT:'+token);
     index++;
   }
+  const allowedResearchStages=new Set([
+    'FULL','BASE','TCN_V7','TCN_V9','TCN_V10','TCN_V11',
+    'TCN_LSTM_INNER','HYBRID_ATTENTION','DENSE_MLP'
+  ]);
+  if(!allowedResearchStages.has(args.researchStage))
+    throw new Error('NEURAL_RESEARCH_STAGE_INVALID:'+args.researchStage);
+  if(args.researchStage==='TCN_LSTM_INNER')args.hurdleInnerOnly=true;
   if(!Number.isInteger(args.epochs)||args.epochs<1||args.epochs>36)
     throw new Error('TEMPORAL_EPOCHS_MUST_BE_1_TO_36');
   if(!Number.isInteger(args.denseEpochs)||args.denseEpochs<10||args.denseEpochs>150)
@@ -621,22 +629,23 @@ async function main(){
       minimumValidationSamples:80,
       minimumHoldoutSamples:80,
       liveHoldoutSamples:100,
-      epochs:Math.max(12,Math.min(36,args.epochs)),
-      enableTemporalBoostedTree:true,
-      // Independent pooling variants share the exact purged train/selection/
-      // calibration/validation/holdout boundaries but keep separate weights.
-      // The 36-epoch base schedules members for 27/36/54 epochs; checkpointing
-      // monitors training loss only, while the disjoint selection block decides
-      // whether any non-zero neural residual is allowed through.
-      enableRegimeLocalTcnPyramid:true,
+      epochs:Math.max(1,Math.min(36,args.epochs)),
+      enableTemporalBoostedTree:args.researchStage==='FULL',
+      // Staged runs enable one expensive regime-local variant at a time.
+      // Every stage reuses the identical fixed-SHA dataset and chronological
+      // partitions; the model-specific validation gates are unchanged.
+      enableRegimeLocalTcn:args.researchStage==='FULL'||args.researchStage==='TCN_V7',
+      regimeLocalTcnMaxTrainingSamples:65536,
+      regimeLocalTcnEpochs:Math.max(1,Math.min(36,args.epochs)),
+      enableRegimeLocalTcnPyramid:args.researchStage==='FULL'||args.researchStage==='TCN_V9',
       regimeLocalTcnPyramidMaxTrainingSamples:65536,
-      regimeLocalTcnPyramidEpochs:Math.max(18,Math.min(36,args.epochs)),
-      enableRegimeLocalTcnMultiscale:true,
+      regimeLocalTcnPyramidEpochs:Math.max(1,Math.min(36,args.epochs)),
+      enableRegimeLocalTcnMultiscale:args.researchStage==='FULL'||args.researchStage==='TCN_V10',
       regimeLocalTcnMultiscaleMaxTrainingSamples:65536,
-      regimeLocalTcnMultiscaleEpochs:Math.max(18,Math.min(36,args.epochs)),
-      enableRegimeLocalTcnAttention:true,
+      regimeLocalTcnMultiscaleEpochs:Math.max(1,Math.min(36,args.epochs)),
+      enableRegimeLocalTcnAttention:args.researchStage==='FULL'||args.researchStage==='TCN_V11',
       regimeLocalTcnAttentionMaxTrainingSamples:65536,
-      regimeLocalTcnAttentionEpochs:Math.max(18,Math.min(36,args.epochs))
+      regimeLocalTcnAttentionEpochs:Math.max(1,Math.min(36,args.epochs))
     }
   });
   const cognitiveArtifacts=cognitiveProfile.research_artifacts||{};
@@ -1379,6 +1388,7 @@ async function main(){
   // cohort. Its private fitting/selection/calibration slices are drawn only
   // from the outer training partition and purged by the 4h label horizon.
   // Outer validation and untouched holdout are never passed to this trainer.
+  if(args.researchStage==='FULL'||args.researchStage==='TCN_LSTM_INNER'){
   try{
     const lstmHorizonMs=NEURAL_CLOSURE_HORIZON_MS;
     const lstmRows=split.train.map(row=>({
@@ -2031,6 +2041,10 @@ async function main(){
       reason:String(error?.message||error)
     };
   }
+  }else{
+    qualificationByModel.TCN_LSTM_HYBRID={passed:false,reason:'NOT_SELECTED_IN_RESEARCH_STAGE',diagnostic_only:true};
+    unavailable.TCN_LSTM_HYBRID={reason:'NOT_SELECTED_IN_RESEARCH_STAGE:'+args.researchStage};
+  }
 
   if(args.hurdleInnerOnly){
     const innerOnlyReport={
@@ -2149,6 +2163,7 @@ async function main(){
   // Hybrid TCN+Attention: use purged walk-forward folds inside the outer
   // training partition. Only the internal fold tests may qualify the model;
   // the shared outer validation and final holdout are not read by this gate.
+  if(args.researchStage==='FULL'||args.researchStage==='HYBRID_ATTENTION'){
   let hybridFit=null;
   let hybridInnerBenchmark=null;
   try{
@@ -2259,9 +2274,15 @@ async function main(){
     };
   }
 
+  }else{
+    qualificationByModel.HYBRID_TCN_ATTENTION={passed:false,reason:'NOT_SELECTED_IN_RESEARCH_STAGE',diagnostic_only:true};
+    unavailable.HYBRID_TCN_ATTENTION={reason:'NOT_SELECTED_IN_RESEARCH_STAGE:'+args.researchStage};
+  }
+
   // Dense MLP is qualified by a second purged 60/20/20 split made exclusively
   // inside the common outer-training partition. Its inner validation and inner
   // holdout must both beat Logistic with positive cluster-bootstrap lower CIs.
+  if(args.researchStage==='FULL'||args.researchStage==='DENSE_MLP'){
   const densePrepared=validateAndPrepareDense4hRows(rows);
   const denseSplit=splitDense4hChronologically(densePrepared.rows);
   if(!sameIds(split.train,denseSplit.train)||
@@ -2366,6 +2387,11 @@ async function main(){
         inner_holdout_passed:denseInnerBenchmark?.holdout?.passed===true
       });
   }
+  }else{
+    qualificationByModel.DENSE_MLP={passed:false,reason:'NOT_SELECTED_IN_RESEARCH_STAGE',diagnostic_only:true};
+    unavailable.DENSE_MLP={reason:'NOT_SELECTED_IN_RESEARCH_STAGE:'+args.researchStage};
+  }
+
   // Bind every serialized model to the exact data, target, feature, cost and
   // chronological split contract before hashing the final benchmark artifact.
   const modelArtifactResearchLineage={};
