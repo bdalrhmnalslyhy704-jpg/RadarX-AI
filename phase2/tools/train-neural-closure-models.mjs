@@ -119,7 +119,7 @@ function argsMap(argv){
     index++;
   }
   const allowedResearchStages=new Set([
-    'FULL','BASE','TCN_V7','TCN_V9','TCN_V10','TCN_V11',
+    'FULL','BASE','TCN_V9','TCN_V10','TCN_V11',
     'TCN_LSTM_INNER','HYBRID_ATTENTION','DENSE_MLP'
   ]);
   if(!allowedResearchStages.has(args.researchStage))
@@ -634,9 +634,6 @@ async function main(){
       // Staged runs enable one expensive regime-local variant at a time.
       // Every stage reuses the identical fixed-SHA dataset and chronological
       // partitions; the model-specific validation gates are unchanged.
-      enableRegimeLocalTcn:args.researchStage==='FULL'||args.researchStage==='TCN_V7',
-      regimeLocalTcnMaxTrainingSamples:65536,
-      regimeLocalTcnEpochs:Math.max(1,Math.min(36,args.epochs)),
       enableRegimeLocalTcnPyramid:args.researchStage==='FULL'||args.researchStage==='TCN_V9',
       regimeLocalTcnPyramidMaxTrainingSamples:65536,
       regimeLocalTcnPyramidEpochs:Math.max(1,Math.min(36,args.epochs)),
@@ -2056,6 +2053,7 @@ async function main(){
       code_commit_sha:sourceCommitSha,
       dataset_sha256:datasetSha,input_file_sha256:inputFileSha256,
       dataset_source_commit_sha:datasetSourceCommitSha,dataset_row_count:rows.length,
+      research_stage:args.researchStage,
       target_definition:NEURAL_CLOSURE_TARGET_DEFINITION,
       target_semantics:NEURAL_CLOSURE_TARGET_SEMANTICS,
       cost_model_id:NEURAL_CLOSURE_COST_MODEL_ID,round_trip_cost_bps:args.roundTripCostBps,
