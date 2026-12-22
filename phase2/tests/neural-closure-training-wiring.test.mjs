@@ -166,8 +166,8 @@ test('TCN V11 inner qualification requires BOTH BTC risk regimes to pass inner v
 
 test('fixed-SHA trainer exports V9 ordered-pyramid and V10 multiscale as separate benchmark families',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
-  assert.match(trainer,/enableRegimeLocalTcnPyramid:true/);
-  assert.match(trainer,/enableRegimeLocalTcnMultiscale:true/);
+  assert.match(trainer,/enableRegimeLocalTcnPyramid:args\\.researchStage==='FULL'\\|\\|args\\.researchStage==='TCN_V9'/);
+  assert.match(trainer,/enableRegimeLocalTcnMultiscale:args\\.researchStage==='FULL'\\|\\|args\\.researchStage==='TCN_V10'/);
   assert.match(trainer,/predictTemporalVariantResearchOutput/);
   assert.match(trainer,/family:'TCN_V9'/);
   assert.match(trainer,/family:'TCN_V10'/);
@@ -491,19 +491,19 @@ test('fixed-SHA summary exposes disjoint threshold-selection and outer-validatio
 
 test('fixed-SHA temporal challengers use extended train-only epoch budgets without relaxing validation gates',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
-  const workflow=await readFile(new URL('../../.github/workflows/neural-closure-rebenchmark.yml',import.meta.url),'utf8');
+  const workflow=await readFile(new URL('../../.github/workflows/neural-closure-expanded-dataset-replay.yml',import.meta.url),'utf8');
   const temporal=await readFile(new URL('../core/temporal-neural-brain.mjs',import.meta.url),'utf8');
   const recurrent=await readFile(lstmModuleUrl,'utf8');
   const closure=await readFile(new URL('../core/neural-closure-contracts.mjs',import.meta.url),'utf8');
 
-  // Three TCN seeds now request 18/24/36 epochs (75% / 100% / 150%
-  // profiles from the 36-epoch base) inside the immutable outer training
-  // block. Train-only checkpointing is unchanged; selection remains separate.
-  assert.match(trainer,/regimeLocalTcnPyramidEpochs:Math\.max\(18,Math\.min\(36,args\.epochs\)\)/);
-  assert.match(trainer,/regimeLocalTcnMultiscaleEpochs:Math\.max\(18,Math\.min\(36,args\.epochs\)\)/);
-  assert.match(trainer,/regimeLocalTcnAttentionEpochs:Math\.max\(18,Math\.min\(36,args\.epochs\)\)/);
-  assert.match(workflow,/--epochs 24/);
-  assert.match(workflow,/timeout-minutes: 90/);
+  // TCN variants now run in independent fixed-SHA stages so no one job
+  // exceeds the runner time budget. Every stage keeps the same epoch cap.
+  assert.match(trainer,/regimeLocalTcnPyramidEpochs:Math\.max\(1,Math\.min\(36,args\.epochs\)\)/);
+  assert.match(trainer,/regimeLocalTcnMultiscaleEpochs:Math\.max\(1,Math\.min\(36,args\.epochs\)\)/);
+  assert.match(trainer,/regimeLocalTcnAttentionEpochs:Math\.max\(1,Math\.min\(36,args\.epochs\)\)/);
+  assert.match(workflow,/--epochs 36/);
+  assert.match(workflow,/timeout-minutes: 360/);
+  assert.match(workflow,/max-parallel: 2/);
   assert.match(trainer,/args\.epochs>36/);
   assert.match(trainer,/TEMPORAL_EPOCHS_MUST_BE_1_TO_36/);
   assert.match(trainer,/epochs:24,learningRate:0\.0015,l2:0\.001,[\s\S]*?objectiveMode:'BINARY_CROSS_ENTROPY',[\s\S]*?targetDefinition:NEURAL_CLOSURE_TARGET_DEFINITION/);
