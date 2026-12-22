@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build224-raw-archive-staged-retrain-20261222
+  group: build224-raw-archive-staged-retrain-20261222-v2
   cancel-in-progress: true
 
 jobs:
