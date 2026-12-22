@@ -131,7 +131,7 @@ test('fixed-SHA trainer opts into the separate regime-local TCN V11 attention ch
   const trainer=await readFile(trainerUrl,'utf8');
   assert.match(trainer,/predictTemporalAttentionResearchOutput/,
     'the trainer must use the dedicated V11 attention predictor');
-  assert.match(trainer,/enableRegimeLocalTcnAttention:args\\.researchStage==='FULL'\\|\\|args\\.researchStage==='TCN_V11'/,
+  assert.ok(trainer.includes("enableRegimeLocalTcnAttention:args.researchStage==='FULL'||args.researchStage==='TCN_V11'"));
     'the four-hour staged trainer must train attention specialists in the dedicated V11 stage');
   assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:65536/,
     'the V11 training budget must use the expanded 65,536-row research cap');
@@ -166,8 +166,8 @@ test('TCN V11 inner qualification requires BOTH BTC risk regimes to pass inner v
 
 test('fixed-SHA trainer exports V9 ordered-pyramid and V10 multiscale as separate benchmark families',async()=>{
   const trainer=await readFile(trainerUrl,'utf8');
-  assert.match(trainer,/enableRegimeLocalTcnPyramid:args\\.researchStage==='FULL'\\|\\|args\\.researchStage==='TCN_V9'/);
-  assert.match(trainer,/enableRegimeLocalTcnMultiscale:args\\.researchStage==='FULL'\\|\\|args\\.researchStage==='TCN_V10'/);
+  assert.ok(trainer.includes("enableRegimeLocalTcnPyramid:args.researchStage==='FULL'||args.researchStage==='TCN_V9'"));
+  assert.ok(trainer.includes("enableRegimeLocalTcnMultiscale:args.researchStage==='FULL'||args.researchStage==='TCN_V10'"));
   assert.match(trainer,/predictTemporalVariantResearchOutput/);
   assert.match(trainer,/family:'TCN_V9'/);
   assert.match(trainer,/family:'TCN_V10'/);
