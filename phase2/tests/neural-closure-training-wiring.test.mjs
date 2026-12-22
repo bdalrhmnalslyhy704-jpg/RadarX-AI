@@ -131,10 +131,10 @@ test('fixed-SHA trainer opts into the separate regime-local TCN V11 attention ch
   const trainer=await readFile(trainerUrl,'utf8');
   assert.match(trainer,/predictTemporalAttentionResearchOutput/,
     'the trainer must use the dedicated V11 attention predictor');
-  assert.match(trainer,/enableRegimeLocalTcnAttention:true/,
-    'the four-hour fixed-SHA workflow must actually train attention specialists');
+  assert.match(trainer,/enableRegimeLocalTcnAttention:args\\.researchStage==='FULL'\\|\\|args\\.researchStage==='TCN_V11'/,
+    'the four-hour staged trainer must train attention specialists in the dedicated V11 stage');
   assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:65536/,
-    'the V11 training budget must use the expanded 32,768-row research cap');
+    'the V11 training budget must use the expanded 65,536-row research cap');
   assert.match(trainer,/TEMPORAL_ATTENTION_MODEL_ARCHITECTURE/,
     'the saved model identity must use the V11 attention architecture');
 });
