@@ -9,7 +9,9 @@ on:
       - 'phase2/tools/train-neural-closure-models.mjs'
       - 'phase2/tools/merge-neural-closure-stage-reports.mjs'
       - 'phase2/core/neural-closure-json-writer.mjs'
+      - 'phase2/core/neural-closure-contracts.mjs'
       - 'phase2/tests/neural-closure-json-writer.test.mjs'
+      - 'phase2/tests/neural-closure-contracts.test.mjs'
       - 'phase2/tests/neural-closure-staged-training.test.mjs'
       - 'phase2/tests/temporal-neural-brain.test.mjs'
       - 'phase2/tests/temporal-lstm-hybrid.test.mjs'
@@ -65,6 +67,7 @@ jobs:
         run: |
           node --test \
             phase2/tests/neural-closure-json-writer.test.mjs \
+            phase2/tests/neural-closure-contracts.test.mjs \
             phase2/tests/neural-closure-staged-training.test.mjs \
             phase2/tests/temporal-lstm-hybrid.test.mjs \
             phase2/tests/temporal-neural-brain.test.mjs \
