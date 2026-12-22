@@ -131,7 +131,7 @@ test('fixed-SHA trainer opts into the separate regime-local TCN V11 attention ch
   const trainer=await readFile(trainerUrl,'utf8');
   assert.match(trainer,/predictTemporalAttentionResearchOutput/,
     'the trainer must use the dedicated V11 attention predictor');
-  assert.ok(trainer.includes("enableRegimeLocalTcnAttention:args.researchStage==='FULL'||args.researchStage==='TCN_V11'"));
+  assert.ok(trainer.includes("enableRegimeLocalTcnAttention:args.researchStage==='FULL'||args.researchStage==='TCN_V11'"),
     'the four-hour staged trainer must train attention specialists in the dedicated V11 stage');
   assert.match(trainer,/regimeLocalTcnAttentionMaxTrainingSamples:65536/,
     'the V11 training budget must use the expanded 65,536-row research cap');
@@ -277,8 +277,7 @@ test('regime-local TCN families use a smaller inner discovery margin but retain 
   const trainer=await readFile(trainerUrl,'utf8');
   assert.match(neural,/TEMPORAL_TCN_INNER_SELECTION_BRIER_MARGIN = 0\.00025/);
   assert.equal((neural.match(/innerSelectionMargin:requiredInnerSelectionMargin/g)||[]).length,5,
-    'base regime-local TCN, V9, V10, V11 and pooled fallback must share the same explicit discovery margin');
-  assert.match(neural,/const qualified=candidates\.filter\([\s\S]*?requiredInnerSelectionMargin\)/);
+    'base regime-local TCN, V9, V10, V11 and pooled fallback must share the same explicit discovery margin');  assert.match(neural,/const qualified=candidates\.filter\([\s\S]*?requiredInnerSelectionMargin\)/);
   assert.match(neural,/const validationPassed=Boolean\([\s\S]*?outerPromotionMargin\)/);
   assert.match(neural,/const holdoutPassed=Boolean\([\s\S]*?outerPromotionMargin\)/);
   assert.match(neural,/required_inner_selection_brier_margin:requiredInnerSelectionMargin/);
@@ -557,8 +556,7 @@ test('TCN-LSTM classifier Brier and independent ranking sweep stay within the se
     'shared return-ranking gradients must not contaminate this Brier generalization sweep');
   assert.match(trainer,/rankingPairsPerTimestamp:32/,
     'the independent return-ranker must use the configured stratified 32-pair budget per decision');
-  assert.match(trainer,/rankingHeadLearningRateGrid:\[0\.002,0\.0025,0\.003,0\.004,0\.005,0\.006,0\.0065,0\.007,0\.008\]/,
-    'production must explicitly pass the focused low-rate grid; null silently selects the legacy 5-rate grid');
+  assert.match(trainer,/rankingHeadLearningRateGrid:\[0\.002,0\.0025,0\.003,0\.004,0\.005,0\.006,0\.0065,0\.007,0\.008\]/,    'production must explicitly pass the focused low-rate grid; null silently selects the legacy 5-rate grid');
   assert.match(trainer,/rankingHeadL2Grid:\[0\.75,1,1\.25,1\.5\]/,
     'production must explicitly pin the intended ranker regularization grid');
   assert.match(trainer,/rankingHeadTemporalBlockCounts:\[3,4,6,8\]/,
