@@ -32,7 +32,7 @@ async function main(){
   const modelResults=[];
   let datasetRows=null;
   for(const [stage,expectedFamilies] of Object.entries(STAGES)){
-    const reportPath=join(inputDir,stage,'benchmark.json');
+    const reportPath=join(inputDir,`radarx-build224-neural-stage-${stage}-${expectedSourceSha}`,'benchmark.json');
     let report;
     try{report=JSON.parse(await readFile(reportPath,'utf8'));}
     catch(error){
