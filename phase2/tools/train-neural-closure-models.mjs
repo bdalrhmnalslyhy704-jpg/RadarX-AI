@@ -1619,6 +1619,34 @@ async function main(){
             reason:'SELECTED_TCN_LSTM_FIT_HAS_NO_RAW_ORDERED_696_RANKER'
           };
         }
+        const executionRegressionDiagnostics=
+          selectedFit?.training?.execution_regression_heads??null;
+        const hurdleModelDiagnostics=Object.fromEntries(
+          ['LOGIT_CONTEXT_AUGMENTED','POOLED_ONLY'].map(variant=>{
+            const head=selectedFit?.model?.executionHurdleReturnHeads?.[variant]??null;
+            return [variant,{
+              fitted:head?.fitted===true,
+              reason:head?.reason??null,
+              positive_rows:head?.positive_rows??0,
+              non_positive_rows:head?.non_positive_rows??0,
+              probability_calibration:{
+                fitted:head?.probability_calibration?.fitted===true,
+                reason:head?.probability_calibration?.reason??null,
+                samples:head?.probability_calibration?.samples??0
+              },
+              positive_mean_calibration:{
+                fitted:head?.positive_conditional_mean_model?.conditional_mean_calibration?.fitted===true,
+                reason:head?.positive_conditional_mean_model?.conditional_mean_calibration?.reason??null,
+                samples:head?.positive_conditional_mean_model?.conditional_mean_calibration?.samples??0
+              },
+              non_positive_mean_calibration:{
+                fitted:head?.non_positive_conditional_mean_model?.conditional_mean_calibration?.fitted===true,
+                reason:head?.non_positive_conditional_mean_model?.conditional_mean_calibration?.reason??null,
+                samples:head?.non_positive_conditional_mean_model?.conditional_mean_calibration?.samples??0
+              }
+            }];
+          })
+        );
         const hurdleHeadsAvailable=selectedFit?.model?.executionRegressionHeadsFitted===true&&
           orderedRankerExportStatus?.dependency!==undefined&&
           orderedRankerExportStatus?.dependency!==null&&
@@ -1710,6 +1738,8 @@ async function main(){
           hurdleV2ExportStatus={
             status:'HURDLE_V2_DUAL_HEAD_TRAINING_UNAVAILABLE',
             reason:'DIAGNOSTIC_FIT_DID_NOT_PRODUCE_BOTH_FITTED_HURDLE_HEADS',
+            execution_regression_heads:executionRegressionDiagnostics,
+            hurdle_head_diagnostics:hurdleModelDiagnostics,
             inner_qualified:false,holdout_values_used:false
           };
         }
@@ -1738,6 +1768,8 @@ async function main(){
           baseline_selection_brier:selection.baseline?.selection_brier??null,
           candidates:selection.candidates??[],
           selected_configuration:selection.selected_configuration??null,
+          execution_regression_heads:executionRegressionDiagnostics,
+          hurdle_head_diagnostics:hurdleModelDiagnostics,
           calibration:{fitted:calibrator.fitted===true,method:calibrator.method??null,
             samples:calibrator.samples??0,positive:calibrator.positive??0,
             negative:calibrator.negative??0,reason:calibrator.reason??null},
