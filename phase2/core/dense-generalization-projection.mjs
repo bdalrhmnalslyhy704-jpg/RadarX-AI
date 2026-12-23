@@ -858,8 +858,10 @@ export function runDense4hGeneralizationBenchmark(prepared,split,{
   const anchor=fitDenseLogisticAnchor(train,scaler);
   const config={
     dropout:0.15,l2:0.06,rank:6,hidden:12,epochs,seed,learningRate:0.008,
-    lossObjective:'FOCAL_ASYMMETRIC_BRIER',
-    focalGammaPositive:1,focalGammaNegative:2
+    // The output is scored as a calibrated probability against unweighted Brier.
+    // Do not optimize a class-reweighted focal objective and then compare it as
+    // an unweighted probability; that mismatch produced severe overconfidence.
+    lossObjective:'BRIER'
   };
   const fit=fitDenseGeneralizationProjection(train,anchor,scaler,config);
   const validationResult=evaluateDenseProjectionSplit(validation,fit,anchor,{
@@ -916,7 +918,7 @@ export function runDense4hGeneralizationBenchmark(prepared,split,{
   const artifact=createVersionedModelArtifact({
     modelName:'RADARX_DENSE_PROJECTION_MLP_4H',
     modelFamily:'DENSE_PROJECTION_MLP_4H',
-    modelVersion:'4H_V1',sourceCommitSha,
+    modelVersion:'4H_V2',sourceCommitSha,
     targetDefinition:NEURAL_CLOSURE_TARGET_DEFINITION,
     featureSchemaId:COGNITIVE_FEATURE_SCHEMA,
     featureNames:[...COGNITIVE_FEATURE_NAMES],
