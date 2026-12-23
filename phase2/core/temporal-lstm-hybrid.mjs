@@ -339,12 +339,15 @@ export function splitTcnLstmHurdleProbabilityCalibrationRows(rows, netReturns, {
   const trainingIndexes = trainingItems.map(item => item.index);
   const calibrationIndexes = calibrationItems.map(item => item.index);
   const purgedIndexes = purgedItems.map(item => item.index);
+  // A decision-time group is complete when every row at that timestamp
+  // stays together and each symbol appears at most once. Different timestamps
+  // naturally contain different numbers of eligible Spot pairs; requiring equal
+  // group sizes incorrectly disabled calibration on real variable-universe data.
   const groupSizes = groups.map(group => group.items.length);
-  const completeGroups = groupSizes.every(size => size === groupSizes[0]) &&
-    groups.every(group => {
-      const symbols = group.items.map(item => String(item.row.symbol ?? ''));
-      return symbols.every(Boolean) && new Set(symbols).size === symbols.length;
-    });
+  const completeGroups = groups.every(group => {
+    const symbols = group.items.map(item => String(item.row.symbol ?? ''));
+    return symbols.every(Boolean) && new Set(symbols).size === symbols.length;
+  });
   const forwardHorizonValid = ordered.every(item =>
     Number(item.row.resolved_at) > Number(item.row.at) &&
     Number(item.row.resolved_at) <= Number(item.row.at) + Number(horizonMs)
@@ -383,6 +386,9 @@ export function splitTcnLstmHurdleProbabilityCalibrationRows(rows, netReturns, {
     training_rows:trainingItems.length,
     purged_rows:purgedItems.length,
     calibration_rows:calibrationItems.length,
+    decision_group_size_min:groupSizes.length?Math.min(...groupSizes):0,
+    decision_group_size_max:groupSizes.length?Math.max(...groupSizes):0,
+    decision_group_sizes_vary:groupSizes.some(size=>size!==groupSizes[0]),
     training_net_return_support:trainingSupport,
     calibration_net_return_support:calibrationSupport,
     training_max_at:trainingMaxAt,
