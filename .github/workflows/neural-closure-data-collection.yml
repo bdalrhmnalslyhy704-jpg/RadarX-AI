@@ -9,6 +9,7 @@ on:
       - research/build224-neural-universe-expansion-20261119
       - research/build224-neural-expanded-retrain-20261212
       - research/build224-neural-90pct-million-candle-retrain-20261213
+      - research/build224-archive-16gb-retrain-20261221
       - research/build224-all-eligible-candle-expansion-20261214
       - research/build224-all-eligible-trainer-compat-20261214
     paths:
