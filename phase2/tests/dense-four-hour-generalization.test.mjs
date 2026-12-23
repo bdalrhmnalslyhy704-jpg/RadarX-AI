@@ -157,7 +157,7 @@ test('Dense 4h uses chronological 60/20/20 partitions with full-day purge and ma
   }
 });
 
-test('Dense 4h trains with train-only focal weights and emits a checksummed paper-only artifact',()=>{
+test('Dense 4h uses a proper unweighted Brier objective and emits a checksummed paper-only artifact',()=>{
   const prepared=validateAndPrepareDense4hRows(makeCohort());
   const split=splitDense4hChronologically(prepared.rows);
   prepared.source_file_sha256='d'.repeat(64);
@@ -168,14 +168,13 @@ test('Dense 4h trains with train-only focal weights and emits a checksummed pape
   assert.equal(report.schema,DENSE_FOUR_HOUR_SCHEMA);
   assert.equal(report.source_commit_sha,SOURCE_SHA);
   assert.equal(report.training.scaler_fit_on,'TRAIN_ONLY');
-  assert.equal(report.training.focal_asymmetric_brier.weights_derived_from,
-    'CURRENT_TRAINING_PARTITION_ONLY');
+  assert.equal(report.training.objective,'BRIER');
+  assert.equal(report.training.config.lossObjective,'BRIER');
+  assert.equal(report.training.focal_asymmetric_brier,null,
+    'class-reweighted focal loss must not distort probabilities scored with unweighted Brier');
   assert.equal(report.training.gradient_updates_from_validation,false);
   assert.equal(report.training.gradient_updates_from_holdout,false);
-  assert.equal(report.training.focal_asymmetric_brier.training_positive,
-    split.train.filter(row=>row.target===1).length);
-  assert.equal(report.training.focal_asymmetric_brier.training_negative,
-    split.train.filter(row=>row.target===0).length);
+  assert.equal(report.model_artifact.model_version,'4H_V2');
   assert.equal(report.model_artifact.target_definition,NEURAL_CLOSURE_TARGET_DEFINITION);
   assert.equal(report.model_artifact.target_semantics,NEURAL_CLOSURE_TARGET_SEMANTICS);
   assert.equal(report.model_artifact.paper_trading,true);
