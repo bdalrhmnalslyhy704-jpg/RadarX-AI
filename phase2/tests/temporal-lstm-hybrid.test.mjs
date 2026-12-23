@@ -190,6 +190,53 @@ test('Hurdle probability calibration split keeps an earlier training block, four
   assert.equal(split.diagnostics.validation_or_holdout_used,false);
 });
 
+test('Hurdle calibration accepts variable-size complete decision groups without splitting timestamps',()=>{
+  const bucketMs=15*60*1000,horizonMs=4*60*60*1000;
+  const rows=[],netReturns=[],groupForRow=[];
+  for(let group=0;group<50;group++){
+    const at=BASE+group*bucketMs;
+    const symbolCount=3+(group%3);
+    for(let symbolIndex=0;symbolIndex<symbolCount;symbolIndex++){
+      const index=rows.length;
+      rows.push({
+        id:'hurdle-variable-'+group+'-'+symbolIndex,
+        symbol:'PAIR'+group+'_'+symbolIndex,
+        at,resolved_at:at+((symbolIndex%8)+1)*bucketMs
+      });
+      netReturns.push(symbolIndex%2===0?1.0:-0.7);
+      groupForRow.push(group);
+    }
+  }
+  const split=splitTcnLstmHurdleProbabilityCalibrationRows(rows,netReturns,{
+    horizonMs,bucketMs,calibrationGroupFraction:0.2,
+    minimumTrainingGroups:20,minimumCalibrationGroups:8,minimumClassRows:8
+  });
+  assert.equal(split.status,'READY');
+  assert.equal(split.diagnostics.complete_decision_groups,true);
+  assert.equal(split.diagnostics.decision_group_sizes_vary,true);
+  assert.ok(split.diagnostics.decision_group_size_min<split.diagnostics.decision_group_size_max);
+  assert.ok(split.diagnostics.training_groups>=20);
+  assert.ok(split.diagnostics.calibration_groups>=8);
+  assert.ok(split.diagnostics.training_net_return_support.positive>=8);
+  assert.ok(split.diagnostics.training_net_return_support.non_positive>=8);
+  assert.ok(split.diagnostics.calibration_net_return_support.positive>=8);
+  assert.ok(split.diagnostics.calibration_net_return_support.non_positive>=8);
+  assert.equal(split.diagnostics.chronology_valid,true);
+  assert.ok(split.diagnostics.training_decision_time_gap_ms>=horizonMs);
+  assert.equal(split.diagnostics.validation_or_holdout_used,false);
+
+  const partitionByIndex=new Map([
+    ...split.training_indexes.map(index=>[index,'TRAIN']),
+    ...split.purged_indexes.map(index=>[index,'PURGED']),
+    ...split.calibration_indexes.map(index=>[index,'CALIBRATION'])
+  ]);
+  for(let group=0;group<50;group++){
+    const owners=new Set(groupForRow.map((value,index)=>value===group
+      ?partitionByIndex.get(index):null).filter(Boolean));
+    assert.equal(owners.size,1,'every simultaneous timestamp group must stay intact');
+  }
+});
+
 test('auxiliary raw ranking logits drive deterministic Top-K per 15m bucket',()=>{
   const bucketMs=15*60*1000;
   const bucket=Math.floor(BASE/bucketMs)*bucketMs;
