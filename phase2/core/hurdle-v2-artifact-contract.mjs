@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { predictHurdleExpectedNetReturn } from './hurdle-return-head.mjs';
+import {hasPositiveNetProfitFactor} from './net-profitability-gates.mjs';
 
 export const HURDLE_V2_ARTIFACT_SCHEMA =
   'RADARX_BUILD224_HURDLE_V2_DUAL_HEAD_ARTIFACT_V2';
@@ -289,7 +290,6 @@ function hasStrictExecutionPolicyProfitabilityEvidence(policy,anchorGateName){
   const anchor=trial?.logistic_anchor_metrics;
   const gates=trial?.gates;
   const minimumTrades=policy?.minimum_trades;
-  const minimumWinRate=policy?.minimum_win_rate_pct;
   const maximumDrawdown=policy?.maximum_drawdown_pct;
   if(policy?.passed!==true||
     !['SELECTIVE_EXECUTION_POLICY_PASSED_INNER_SELECTION','EVALUATED'].includes(policy?.status)||
@@ -299,14 +299,14 @@ function hasStrictExecutionPolicyProfitabilityEvidence(policy,anchorGateName){
     policy?.holdout_values_used!==false||
     policy?.round_trip_cost_bps!==30||
     !Number.isInteger(minimumTrades)||minimumTrades<20||
-    !finite(minimumWinRate)||minimumWinRate<55||minimumWinRate>100||
     !finite(maximumDrawdown)||maximumDrawdown<=0||maximumDrawdown>8||
     policy?.top_k_per_timestamp!==1||
     trial?.passed!==true||
      trial?.top_k_per_timestamp!==1||
      !gates||gates.return_data_complete!==true||
      gates.minimum_trades!==true||
-     gates.minimum_win_rate!==true||
+     gates.profit_factor_gt_one!==true||
+     gates.positive_net_expectancy!==true||
      gates.positive_net_pnl!==true||
      gates.maximum_drawdown!==true||
      gates.genuine_abstention!==true||
@@ -318,7 +318,7 @@ function hasStrictExecutionPolicyProfitabilityEvidence(policy,anchorGateName){
      !model||model?.return_data_status!=='COMPLETE'||
      !Number.isInteger(model?.trade_count)||model.trade_count<minimumTrades||
      !Number.isInteger(model?.signal_count)||model.signal_count<model.trade_count||
-     !finite(model?.win_rate_pct)||model.win_rate_pct<minimumWinRate||model.win_rate_pct>100||
+     !hasPositiveNetProfitFactor(model)||
      !finite(model?.net_pnl_pct)||model.net_pnl_pct<=0||
      !finite(model?.max_drawdown_pct)||model.max_drawdown_pct<0||
      model.max_drawdown_pct>maximumDrawdown||
@@ -355,7 +355,7 @@ function hasContextAblationProfitabilityEvidence(ablation,executionRiskPolicy){
     !pooled||!gates||
     gates.context_policy_absolute_gates!==true||
     gates.net_pnl_strictly_improved!==true||
-    gates.win_rate_not_worse!==true||
+    gates.profit_factor_not_worse!==true||
     gates.drawdown_not_worse!==true||
     !finite(pooled.net_pnl_pct)||
     !finite(pooled.max_drawdown_pct)||
@@ -363,11 +363,12 @@ function hasContextAblationProfitabilityEvidence(ablation,executionRiskPolicy){
   if(noExposure){
     if(pooled.signal_count!==0||pooled.trade_count!==0||
       pooled.net_pnl_pct!==0||pooled.max_drawdown_pct!==0||
-      metrics.win_rate_pct<55||metrics.max_drawdown_pct>8)return false;
+      !hasPositiveNetProfitFactor(metrics)||metrics.max_drawdown_pct>8)return false;
   }else{
     if(!finite(pooled.trade_count)||pooled.trade_count<1||
-      !finite(pooled.win_rate_pct)||
-      metrics.win_rate_pct<pooled.win_rate_pct||
+      !hasPositiveNetProfitFactor(metrics)||
+      !finite(metrics.profit_factor)||!finite(pooled.profit_factor)||
+      metrics.profit_factor<pooled.profit_factor||
       metrics.max_drawdown_pct>pooled.max_drawdown_pct)return false;
   }
   return true;
@@ -568,7 +569,7 @@ export function createHurdleV2Artifact({
         holdout_values_used:candidate.execution_risk_policy.holdout_values_used,
         round_trip_cost_bps:candidate.execution_risk_policy.round_trip_cost_bps??null,
         minimum_trades:candidate.execution_risk_policy.minimum_trades??null,
-        minimum_win_rate_pct:candidate.execution_risk_policy.minimum_win_rate_pct??null,
+        minimum_win_rate_pct:null,win_rate_is_diagnostic_only:true,
         maximum_drawdown_pct:candidate.execution_risk_policy.maximum_drawdown_pct??null,
         top_k_per_timestamp:candidate.execution_risk_policy.top_k_per_timestamp??null,
         selected_trial:candidate.execution_risk_policy.selected_trial??null
@@ -585,7 +586,7 @@ export function createHurdleV2Artifact({
         holdout_values_used:candidate.ranking_execution_selection.holdout_values_used,
         round_trip_cost_bps:candidate.ranking_execution_selection.round_trip_cost_bps??null,
         minimum_trades:candidate.ranking_execution_selection.minimum_trades??null,
-        minimum_win_rate_pct:candidate.ranking_execution_selection.minimum_win_rate_pct??null,
+        minimum_win_rate_pct:null,win_rate_is_diagnostic_only:true,
         maximum_drawdown_pct:candidate.ranking_execution_selection.maximum_drawdown_pct??null,
         top_k_per_timestamp:candidate.ranking_execution_selection.top_k_per_timestamp??null,
         selected_trial:candidate.ranking_execution_selection.selected_trial??null
