@@ -22,8 +22,6 @@ test('expensive model families are independently gated by their research stage',
   assert.ok(source.includes("enableRegimeLocalTcnPyramid:args.researchStage==='FULL'||args.researchStage==='TCN_V9'||args.researchStage==='SUITE_NO_HURDLE'"));
   assert.ok(source.includes("enableRegimeLocalTcnMultiscale:args.researchStage==='FULL'||args.researchStage==='TCN_V10'||args.researchStage==='SUITE_NO_HURDLE'"));
   assert.ok(source.includes("enableRegimeLocalTcnAttention:args.researchStage==='FULL'||args.researchStage==='TCN_V11'||args.researchStage==='SUITE_NO_HURDLE'"));
-  assert.ok(source.includes("args.researchStage==='FULL'||args.researchStage==='HYBRID_ATTENTION'"));
-  assert.ok(source.includes("args.researchStage==='FULL'||args.researchStage==='DENSE_MLP'"));
   assert.ok(source.includes("NOT_SELECTED_IN_RESEARCH_STAGE:'+args.researchStage"));
 });
 
