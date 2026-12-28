@@ -149,6 +149,7 @@ async function retry(fetchPage,args,{maxRetries,baseDelayMs,maxDelayMs,sleepFn,o
 export async function collectResumableKlines({
   symbols,intervals=['1m','5m','15m'],startTime,endTime,outputDir,manifestPath,
   pageLimit=1000,chunkPages=1,maxRetries=5,baseDelayMs=500,maxDelayMs=30_000,
+  symbolStartTimes={},intervalStartTimes={},
   fetchPage=fetchBinanceSpotKlinesPage,sleepFn=sleep,stopAfterChunks=Infinity,onProgress=()=>{}
 }={}){
   if(!Array.isArray(symbols)||!symbols.length||symbols.some(s=>typeof s!=='string'||!/^[A-Z0-9]{2,30}USDT$/.test(s))||
