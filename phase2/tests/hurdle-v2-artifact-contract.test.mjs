@@ -864,13 +864,13 @@ test('33c. verifier requires strict pairwise accuracy and log-loss superiority o
     'CLASSIFIER_BRIER_MARGIN_EVIDENCE_INVALID',
     'candidate Logistic Brier must match the immutable selected Logistic baseline');
 
-  const belowWinGate=structuredClone(supported);
-  const winTrial=belowWinGate.inner_qualification.candidates[0].execution_risk_policy.selected_trial;
+  const belowWinDiagnostic=structuredClone(supported);
+  const winTrial=belowWinDiagnostic.inner_qualification.candidates[0].execution_risk_policy.selected_trial;
   winTrial.model_metrics.win_rate_pct=54.9;
-  const winResealed=resealArtifact(belowWinGate);
-  assert.equal(verifyHurdleV2Artifact(winResealed).reason,
-    'PROFITABILITY_GATE_EVIDENCE_MISSING_OR_INVALID',
-    'a candidate below the predeclared 55% win-rate gate must fail closed');
+  belowWinDiagnostic.inner_qualification.context_ablation.context_metrics.win_rate_pct=54.9;
+  const winResealed=resealArtifact(belowWinDiagnostic);
+  assert.equal(verifyHurdleV2Artifact(winResealed).valid,true,
+    'win rate below 55% remains diagnostic when net profitability, PF and drawdown gates pass');
 
   const negativePnl=structuredClone(supported);
   negativePnl.inner_qualification.candidates[0].ranking_execution_selection
