@@ -743,7 +743,7 @@ test('33c. verifier requires strict pairwise accuracy and log-loss superiority o
     baseline_and_candidate_use_matched_logistic_trade_counts:true,
     pooled_only_metrics:{signal_count:0,trade_count:0,win_rate_pct:null,
       net_pnl_pct:0,max_drawdown_pct:0},
-    context_metrics:{signal_count:24,trade_count:24,win_rate_pct:38,
+    context_metrics:{return_data_status:'COMPLETE',signal_count:24,trade_count:24,win_rate_pct:38,
       net_pnl_pct:2.1,average_net_return_pct:0.0875,
       gross_profit_pct:12,gross_loss_pct:9,profit_factor:1.333333,max_drawdown_pct:4},
     gates:{context_policy_absolute_gates:true,net_pnl_strictly_improved:true,
