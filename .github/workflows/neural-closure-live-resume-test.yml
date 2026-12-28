@@ -1,4 +1,4 @@
-name: Build 224 — Real Binance resumable-collection acceptance
+name: Build 224 — Real Binance resumable-collection acceptance (retry after unit-test fixes)
 
 on:
   push:
