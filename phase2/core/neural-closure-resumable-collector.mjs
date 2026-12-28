@@ -161,6 +161,12 @@ export async function collectResumableKlines({
     !symbolStartTimes||typeof symbolStartTimes!=='object'||Array.isArray(symbolStartTimes)||
     Object.entries(symbolStartTimes).some(([symbol,value])=>
       !symbols.includes(symbol)||!Number.isSafeInteger(Number(value)))||
+    !intervalStartTimes||typeof intervalStartTimes!=='object'||Array.isArray(intervalStartTimes)||
+    Object.entries(intervalStartTimes).some(([key,value])=>{
+      const [symbol,interval]=key.split('|');
+      return !symbols.includes(symbol)||!INTERVAL_MS[interval]||
+        !Number.isSafeInteger(Number(value));
+    })||
     typeof fetchPage!=='function')
     throw new TypeError('RESUMABLE_COLLECTION_ARGUMENTS_INVALID');
   const lockPath=resolve(manifestPath)+'.lock';
@@ -171,7 +177,9 @@ export async function collectResumableKlines({
       startTime,endTime,pageLimit,chunkPages,
       symbolStartTimes:Object.fromEntries(sortedSymbols
         .filter(symbol=>symbolStartTimes[symbol]!==undefined)
-        .map(symbol=>[symbol,Number(symbolStartTimes[symbol])]))};
+        .map(symbol=>[symbol,Number(symbolStartTimes[symbol])])),
+      intervalStartTimes:Object.fromEntries(Object.entries(intervalStartTimes)
+        .map(([key,value])=>[key,Number(value)]).sort((a,b)=>a[0].localeCompare(b[0])))};
     await mkdir(outputDir,{recursive:true});
     let manifest;
     try{manifest=JSON.parse(await readFile(manifestPath,'utf8'));}
@@ -192,7 +200,7 @@ export async function collectResumableKlines({
         const task=manifest.tasks[taskKey]??={symbol,interval,status:'PENDING',chunks:[],records:0,failed_requests:0};
         const step=INTERVAL_MS[interval];
         const requestedStart=Math.max(startTime,
-          Number(config.symbolStartTimes[symbol]??startTime));
+          Number(config.intervalStartTimes[taskKey]??config.symbolStartTimes[symbol]??startTime));
         const first=Math.ceil(requestedStart/step)*step;
         const last=Math.floor(endTime/step)*step;
         if(last<first){task.status='COMPLETE_EMPTY_RANGE';await atomicWrite(manifestPath,JSON.stringify(manifest));continue;}
