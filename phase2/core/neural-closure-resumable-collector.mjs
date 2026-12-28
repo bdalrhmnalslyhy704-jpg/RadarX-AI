@@ -7,6 +7,42 @@ const INTERVAL_MS=Object.freeze({'1m':60_000,'5m':300_000,'15m':900_000});
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const sleep=ms=>new Promise(resolveSleep=>setTimeout(resolveSleep,ms));
 
+let requestWeightLimit=6000;
+let requestWeightReserveFraction=0.5;
+let requestWeightTokens=requestWeightLimit*requestWeightReserveFraction;
+let requestWeightLast=Date.now();
+
+export function configureBinanceRequestWeightLimit(limit,{reserveFraction=0.5}={}){
+  if(!Number.isFinite(Number(limit))||Number(limit)<100||
+    !Number.isFinite(reserveFraction)||reserveFraction<=0||reserveFraction>0.8)
+    throw new TypeError('BINANCE_REQUEST_WEIGHT_LIMIT_INVALID');
+  requestWeightLimit=Number(limit);
+  requestWeightReserveFraction=reserveFraction;
+  requestWeightTokens=Math.min(requestWeightTokens,requestWeightLimit*reserveFraction);
+  requestWeightLast=Date.now();
+  return {limit:requestWeightLimit,reserve_fraction:requestWeightReserveFraction,
+    reserved_capacity:Math.floor(requestWeightLimit*reserveFraction)};
+}
+
+async function consumeRequestWeight(weight){
+  const cost=Number(weight);
+  const capacity=requestWeightLimit*requestWeightReserveFraction;
+  const refillPerMs=capacity/60_000;
+  if(!Number.isFinite(cost)||cost<=0||cost>capacity)
+    throw new Error('BINANCE_REQUEST_WEIGHT_INVALID:'+weight);
+  for(;;){
+    const now=Date.now();
+    requestWeightTokens=Math.min(capacity,
+      requestWeightTokens+Math.max(0,now-requestWeightLast)*refillPerMs);
+    requestWeightLast=now;
+    if(requestWeightTokens>=cost){
+      requestWeightTokens-=cost;
+      return;
+    }
+    await sleep(Math.ceil((cost-requestWeightTokens)/refillPerMs)+25);
+  }
+}
+
 async function atomicWrite(path,value){
   await mkdir(dirname(path),{recursive:true});
   const tmp=path+'.tmp-'+process.pid+'-'+randomUUID();
@@ -121,13 +157,21 @@ export async function collectResumableKlines({
     typeof outputDir!=='string'||!outputDir||typeof manifestPath!=='string'||!manifestPath||
     !Number.isInteger(pageLimit)||pageLimit<1||pageLimit>1000||
     !Number.isInteger(chunkPages)||chunkPages<1||chunkPages>100||
-    !Number.isInteger(maxRetries)||maxRetries<0||maxRetries>20||typeof fetchPage!=='function')
+    !Number.isInteger(maxRetries)||maxRetries<0||maxRetries>20||
+    !symbolStartTimes||typeof symbolStartTimes!=='object'||Array.isArray(symbolStartTimes)||
+    Object.entries(symbolStartTimes).some(([symbol,value])=>
+      !symbols.includes(symbol)||!Number.isSafeInteger(Number(value)))||
+    typeof fetchPage!=='function')
     throw new TypeError('RESUMABLE_COLLECTION_ARGUMENTS_INVALID');
   const lockPath=resolve(manifestPath)+'.lock';
   const release=await acquireLock(lockPath);
   try{
-    const config={symbols:[...new Set(symbols)].sort(),intervals:[...new Set(intervals)].sort(),
-      startTime,endTime,pageLimit,chunkPages};
+    const sortedSymbols=[...new Set(symbols)].sort();
+    const config={symbols:sortedSymbols,intervals:[...new Set(intervals)].sort(),
+      startTime,endTime,pageLimit,chunkPages,
+      symbolStartTimes:Object.fromEntries(sortedSymbols
+        .filter(symbol=>symbolStartTimes[symbol]!==undefined)
+        .map(symbol=>[symbol,Number(symbolStartTimes[symbol])]))};
     await mkdir(outputDir,{recursive:true});
     let manifest;
     try{manifest=JSON.parse(await readFile(manifestPath,'utf8'));}
@@ -147,9 +191,12 @@ export async function collectResumableKlines({
         const taskKey=symbol+'|'+interval;
         const task=manifest.tasks[taskKey]??={symbol,interval,status:'PENDING',chunks:[],records:0,failed_requests:0};
         const step=INTERVAL_MS[interval];
-        const first=Math.ceil(startTime/step)*step;
+        const requestedStart=Math.max(startTime,
+          Number(config.symbolStartTimes[symbol]??startTime));
+        const first=Math.ceil(requestedStart/step)*step;
         const last=Math.floor(endTime/step)*step;
         if(last<first){task.status='COMPLETE_EMPTY_RANGE';await atomicWrite(manifestPath,JSON.stringify(manifest));continue;}
+        task.requested_start_time=requestedStart;
         task.aligned_start_time=first;task.aligned_end_time=last;
         await atomicWrite(manifestPath,JSON.stringify(manifest));
         for(let chunkStart=first;chunkStart<=last;chunkStart+=width(interval)){
@@ -244,6 +291,7 @@ export async function fetchBinanceSpotKlinesPage({
   url.searchParams.set('symbol',symbol);url.searchParams.set('interval',interval);
   url.searchParams.set('startTime',String(startTime));url.searchParams.set('endTime',String(endTime));
   url.searchParams.set('limit',String(limit));
+  await consumeRequestWeight(2);
   const response=await fetchImpl(url,{signal:AbortSignal.timeout(timeoutMs),headers:{accept:'application/json'}});
   if(!response.ok){
     const error=new Error('BINANCE_HTTP_'+response.status);
