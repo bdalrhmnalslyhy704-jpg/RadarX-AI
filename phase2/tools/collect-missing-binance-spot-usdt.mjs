@@ -290,6 +290,7 @@ async function main(){
     pageLimit:1000,chunkPages:24,maxRetries:7,baseDelayMs:1000,maxDelayMs:60_000,
     onProgress:event=>console.log(JSON.stringify({event:'FULL_UNIVERSE_CHUNK_COMMITTED',...event}))
   });
+  const actualNewCandles=Object.values(result.manifest.tasks).reduce((sum,task)=>sum+Number(task.records||0),0);
   const collectionReport={
     schema:'RADARX_BUILD224_FULL_UNIVERSE_COLLECTION_RESULT_V1',
     status:result.status,
@@ -307,7 +308,8 @@ async function main(){
     request_weight_throttle:throttle,
     resumed_chunks:result.reusedThisRun,
     newly_committed_chunks:result.completedThisRun,
-    actual_candles_persisted:result.manifest.stats.chunksCompleted,
+    newly_collected_candles:actualNewCandles,
+    completed_chunk_count:result.manifest.stats.chunksCompleted,
     collection_stats:result.manifest.stats,
     raw_source_rows_before_collection:rowsBefore,
     generated_at:new Date().toISOString(),
