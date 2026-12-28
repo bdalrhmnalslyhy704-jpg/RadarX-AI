@@ -88,7 +88,7 @@ async function verifyChunk(path,record,interval){
   }catch{return false;}
 }
 
-async function retry(fetchPage,args,{maxRetries,baseDelayMs,maxDelayMs,onAttempt}){
+async function retry(fetchPage,args,{maxRetries,baseDelayMs,maxDelayMs,sleepFn,onAttempt}){
   let lastError;
   for(let attempt=0;attempt<=maxRetries;attempt++){
     onAttempt?.(attempt>0);
@@ -104,7 +104,7 @@ async function retry(fetchPage,args,{maxRetries,baseDelayMs,maxDelayMs,onAttempt
       if(!transient||attempt===maxRetries)break;
       const retryAfter=Number(error?.retryAfterMs??0);
       const delay=retryAfter>0?retryAfter:Math.min(maxDelayMs,baseDelayMs*(2**attempt));
-      await sleep(delay);
+      await sleepFn(delay);
     }
   }
   throw lastError??new Error('COLLECTION_REQUEST_FAILED');
@@ -113,7 +113,7 @@ async function retry(fetchPage,args,{maxRetries,baseDelayMs,maxDelayMs,onAttempt
 export async function collectResumableKlines({
   symbols,intervals=['1m','5m','15m'],startTime,endTime,outputDir,manifestPath,
   pageLimit=1000,chunkPages=1,maxRetries=5,baseDelayMs=500,maxDelayMs=30_000,
-  fetchPage=fetchBinanceSpotKlinesPage,stopAfterChunks=Infinity,onProgress=()=>{}
+  fetchPage=fetchBinanceSpotKlinesPage,sleepFn=sleep,stopAfterChunks=Infinity,onProgress=()=>{}
 }={}){
   if(!Array.isArray(symbols)||!symbols.length||symbols.some(s=>typeof s!=='string'||!/^[A-Z0-9]{2,30}USDT$/.test(s))||
     !Array.isArray(intervals)||!intervals.length||intervals.some(i=>!INTERVAL_MS[i])||
@@ -151,6 +151,7 @@ export async function collectResumableKlines({
         const last=Math.floor(endTime/step)*step;
         if(last<first){task.status='COMPLETE_EMPTY_RANGE';await atomicWrite(manifestPath,JSON.stringify(manifest));continue;}
         task.aligned_start_time=first;task.aligned_end_time=last;
+        await atomicWrite(manifestPath,JSON.stringify(manifest));
         for(let chunkStart=first;chunkStart<=last;chunkStart+=width(interval)){
           const chunkEnd=Math.min(last,chunkStart+width(interval)-step);
           const key=chunkStart+'-'+chunkEnd;
@@ -167,7 +168,7 @@ export async function collectResumableKlines({
             let payload;
             try{
               payload=await retry(fetchPage,{symbol,interval,startTime:cursor,endTime:chunkEnd,limit:pageLimit},
-                {maxRetries,baseDelayMs,maxDelayMs,onAttempt:isRetry=>{
+                {maxRetries,baseDelayMs,maxDelayMs,sleepFn,onAttempt:isRetry=>{
                   manifest.stats.requests++;
                   if(isRetry)manifest.stats.retries++;
                 }});
