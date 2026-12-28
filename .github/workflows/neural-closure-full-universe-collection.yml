@@ -6,6 +6,12 @@ on:
       - engineering/build224-resumable-collector-20261228
     paths:
       - .github/workflows/neural-closure-full-universe-collection.yml
+      - phase2/core/neural-closure-resumable-collector.mjs
+      - phase2/tools/collect-missing-binance-spot-usdt.mjs
+      - phase2/tools/merge-resumable-binance-archives.mjs
+      - phase2/tests/resumable-collection.test.mjs
+      - phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs
+      - phase2/core/neural-closure-json-writer.mjs
   workflow_dispatch:
     inputs:
       resume_run_id:
