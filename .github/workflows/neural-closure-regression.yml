@@ -124,6 +124,10 @@ jobs:
           node --check phase2/core/neural-closure-data-builder.mjs
           node --check phase2/tools/build-neural-closure-dataset.mjs
           node --check phase2/tools/train-neural-closure-models.mjs
+          node --check phase2/core/temporal-lstm-hybrid.mjs
+          node --check phase2/core/hurdle-v2-artifact-contract.mjs
+          node --check phase2/core/hurdle-v2-runtime-bundle.mjs
+          node --check phase2/core/net-profitability-gates.mjs
       - name: Test Binance Spot closure dataset builder and shared event features
         run: node --test --test-timeout=180000 phase2/tests/neural-closure-data-builder.test.mjs
       - name: Test shared Binance Spot symbol contract and archive compatibility
@@ -134,6 +138,8 @@ jobs:
         run: node --test --test-timeout=180000 phase2/tests/neural-closure-contracts.test.mjs
       - name: Test fixed-SHA trainer wiring and disjoint threshold-validation windows
         run: node --test --test-timeout=180000 phase2/tests/neural-closure-training-wiring.test.mjs
+      - name: Test Hurdle V2 dynamic provenance and profitability qualification
+        run: node --test --test-timeout=180000 phase2/tests/hurdle-v2-artifact-contract.test.mjs phase2/tests/hurdle-v2-runtime-bundle.test.mjs phase2/tests/temporal-lstm-hybrid.test.mjs phase2/tests/net-profitability-gates.test.mjs
       - name: Test checksummed model artifacts and fail-closed feature parity
         run: node --test --test-timeout=180000 phase2/tests/model-artifact-feature-parity.test.mjs
       - name: Test Cognitive MLP V5 focal training, calibration and shared cohort contracts
