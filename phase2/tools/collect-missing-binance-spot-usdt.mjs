@@ -158,10 +158,13 @@ async function buildOrReuseUniverse(serverTime,exchangeInfo,tickers,archiveAudit
   try{existing=JSON.parse(await readFile(universePath,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
   if(existing?.schema==='RADARX_BUILD224_FULL_UNIVERSE_COLLECTION_MANIFEST_V1'&&
     existing.source_archive?.artifact_id===SOURCE_ARTIFACT_ID&&
-    Array.isArray(existing.target_symbols)&&Number.isSafeInteger(existing.end_time)){
+    Array.isArray(existing.target_symbols)&&
+    Number.isSafeInteger(existing.schedule?.end_time)&&
+    existing.schedule?.days===180&&
+    existing.schedule?.intervals?.join(',')===INTERVALS.join(',')){
     console.log(JSON.stringify({event:'REUSING_FROZEN_UNIVERSE_MANIFEST',
-      candidate_count:existing.current_eligible_symbols?.length,
-      end_time:existing.end_time}));
+      candidate_count:existing.universe?.selected_current_eligible_count??existing.target_symbols.length,
+      end_time:existing.schedule.end_time}));
     return existing;
   }
   const {eligible,selected}=selectBinanceSpotUsdtUniverse(exchangeInfo,tickers,{
