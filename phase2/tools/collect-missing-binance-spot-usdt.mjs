@@ -110,14 +110,15 @@ async function auditSourceArchives(){
   const archiveFiles=[];
   for(let i=0;i<files.length;i++){
     const file=files[i],info=await readArchive(file);
-    archiveFiles.push({...info,file});
-    bySymbol[info.symbol]??={symbol:info.symbol,intervals:{}};
-    bySymbol[info.symbol].intervals[info.interval]=info;
+    const {rows,...metadata}=info;
+    archiveFiles.push({...metadata,file});
+    bySymbol[metadata.symbol]??={symbol:metadata.symbol,intervals:{}};
+    bySymbol[metadata.symbol].intervals[metadata.interval]={...metadata,file};
     if((i+1)%50===0)console.log(JSON.stringify({event:'SOURCE_ARCHIVE_AUDITED',files:i+1,total:files.length}));
   }
   return {files:archiveFiles,bySymbol};
 }
-function classFromArchive(group,expectedByInterval,endTime){
+async function classFromArchive(group,expectedByInterval,endTime){
   if(!group)return {status:'NOT_COLLECTED',intervals:{}};
   const intervals={};
   let needsDownload=false;
@@ -132,7 +133,8 @@ function classFromArchive(group,expectedByInterval,endTime){
     }
     const expectedStart=expectedByInterval[interval];
     const expectedEnd=Math.floor(endTime/INTERVAL_MS[interval])*INTERVAL_MS[interval];
-    const missing=firstMissingOpen(record.rows,INTERVAL_MS[interval],expectedStart,expectedEnd,
+    const archived=await readArchive(record.file);
+    const missing=firstMissingOpen(archived.rows,INTERVAL_MS[interval],expectedStart,expectedEnd,
       group.symbol,interval);
     if(missing!==null){
       needsDownload=true;
@@ -170,7 +172,8 @@ async function buildOrReuseUniverse(serverTime,exchangeInfo,tickers,archiveAudit
   const globalStart=endTime-180*24*60*60_000;
   const exchangeBySymbol=new Map(exchangeInfo.symbols.map(item=>[String(item.symbol),item]));
   const onboard={};
-  const target=selected.map(item=>{
+  const target=[];
+  for(const item of selected){
     const details=exchangeBySymbol.get(item.symbol);
     const listed=Number(details?.onboardDate);
     const firstAvailable=Number.isSafeInteger(listed)&&listed>0?Math.max(globalStart,listed):globalStart;
@@ -179,7 +182,7 @@ async function buildOrReuseUniverse(serverTime,exchangeInfo,tickers,archiveAudit
     ]));
     onboard[item.symbol]=Number.isSafeInteger(listed)&&listed>0?listed:null;
     const previous=archiveAudit.bySymbol[item.symbol];
-    const coverage=classFromArchive(previous,startTimes,endTime);
+    const coverage=await classFromArchive(previous,startTimes,endTime);
     const intervalStartTimes={};
     for(const interval of INTERVALS){
       const intervalReport=coverage.intervals?.[interval];
@@ -192,15 +195,15 @@ async function buildOrReuseUniverse(serverTime,exchangeInfo,tickers,archiveAudit
       for(const interval of INTERVALS)
         intervalStartTimes[item.symbol+'|'+interval]=startTimes[interval];
     }
-    return {
+    target.push({
       symbol:item.symbol,base_asset:item.base_asset,quote_asset:item.quote_asset,
       onboard_date:onboard[item.symbol],
       first_available_start_times:startTimes,
       previous_archive_status:coverage.status,
       previous_archive_intervals:coverage.intervals??{},
       interval_start_times:intervalStartTimes
-    };
-  });
+    });
+  }
   const currentSymbols=new Set(selected.map(item=>item.symbol));
   const archiveOnly=Object.values(archiveAudit.bySymbol)
     .filter(item=>!currentSymbols.has(item.symbol))
