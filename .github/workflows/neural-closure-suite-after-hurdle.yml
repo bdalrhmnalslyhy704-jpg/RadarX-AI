@@ -8,6 +8,7 @@ on:
       - '.github/workflows/neural-closure-suite-after-hurdle.yml'
       - 'phase2/tools/train-neural-closure-models.mjs'
       - 'phase2/tests/neural-closure-staged-training.test.mjs'
+      - 'phase2/tests/neural-closure-training-wiring.test.mjs'
 
 permissions:
   actions: read
