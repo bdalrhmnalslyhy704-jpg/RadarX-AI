@@ -5,9 +5,7 @@ on:
     branches:
       - engineering/build224-neural-repair-integration-20261228
     paths:
-      - '.github/workflows/neural-closure-hurdle-inner-replay.yml'
       - 'phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs'
-      - 'phase2/tools/train-neural-closure-models.mjs'
       - 'phase2/core/hurdle-v2-artifact-contract.mjs'
       - 'phase2/core/hurdle-v2-runtime-bundle.mjs'
       - 'phase2/core/neural-closure-contracts.mjs'
