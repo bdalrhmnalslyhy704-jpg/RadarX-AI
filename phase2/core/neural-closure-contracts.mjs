@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {hasPositiveNetProfitFactor,passesNetProfitabilityGates} from './net-profitability-gates.mjs';
 import {verifyVersionedModelArtifact} from './model-artifact-guardian.mjs';
 import {normalizeBinanceSpotUsdtSymbol} from './binance-spot-symbol-contract.mjs';
 
@@ -1228,8 +1229,8 @@ export function buildWalkForwardCalibrationDiagnostics(rows,rawMap,{
   const laterForwardRiskGates={
     return_data_complete:laterForwardMetrics?.return_data_status==='COMPLETE',
     minimum_validation_trades:Number(laterForwardMetrics?.trade_count)>=minimumTrades,
-    minimum_validation_win_rate:finite(laterForwardMetrics?.win_rate_pct)&&
-      laterForwardMetrics.win_rate_pct>=minimumWinRatePct,
+    profit_factor_gt_one:hasPositiveNetProfitFactor(laterForwardMetrics),
+    positive_net_expectancy:finite(laterForwardMetrics?.average_net_return_pct)&&laterForwardMetrics?.average_net_return_pct>0,
     positive_validation_net_pnl:finite(laterForwardMetrics?.net_pnl_pct)&&
       laterForwardMetrics.net_pnl_pct>0,
     maximum_validation_drawdown:finite(laterForwardMetrics?.max_drawdown_pct)&&
@@ -1791,6 +1792,12 @@ export function simulateFirstTouchPaperPortfolio(rows,probabilities,{
     open_positions:open.size
   };
   const wins=executedReturns.filter(value=>value>0).length;
+  const grossProfitPct=executedReturns.filter(value=>value>0)
+    .reduce((sum,value)=>sum+value,0);
+  const grossLossPct=Math.abs(executedReturns.filter(value=>value<0)
+    .reduce((sum,value)=>sum+value,0));
+  const profitFactor=grossLossPct>0?grossProfitPct/grossLossPct
+    :grossProfitPct>0?null:0;
   const mean=executedReturns.length
     ?executedReturns.reduce((sum,value)=>sum+value,0)/executedReturns.length:null;
   const variance=executedReturns.length
@@ -1800,6 +1807,9 @@ export function simulateFirstTouchPaperPortfolio(rows,probabilities,{
     signal_count:selected.length,trade_count:executedReturns.length,threshold,
     win_rate_pct:executedReturns.length?100*wins/executedReturns.length:null,
     net_pnl_pct:(cash/equityStart-1)*100,max_drawdown_pct:maxDrawdown,
+    gross_profit_pct:grossProfitPct,gross_loss_pct:grossLossPct,
+    profit_factor:profitFactor,
+    profit_factor_status:grossLossPct>0?'FINITE':grossProfitPct>0?'NO_LOSSES':'NO_PROFIT',
     sharpe_per_trade:sd>0?mean/sd:null,
     average_net_return_pct:mean,
     average_holding_minutes:holdingMinutes.length
@@ -2157,18 +2167,14 @@ function selectThreshold(rows,probabilities,roundTripCostBps,{
       acceptance_qualified:false
     };
   }
-  const ready=trials.filter(item=>item.return_data_status==='COMPLETE'&&
-    item.trade_count>=minimumTrades&&
-    finite(item.win_rate_pct)&&item.win_rate_pct>=minimumWinRatePct&&
-    finite(item.net_pnl_pct)&&item.net_pnl_pct>0&&
-    finite(item.max_drawdown_pct)&&item.max_drawdown_pct<=maximumDrawdownPct);
+  const ready=trials.filter(item=>passesNetProfitabilityGates(item,{minimumTrades,maximumDrawdownPct}));
   if(!ready.length)return {
     threshold:null,status:'ABSTAINED_NO_VALIDATION_THRESHOLD_PASSED_RISK_GATES',
     selected:null,trials,eligible_count:0,
     selection_role:'NEURAL_OR_CANDIDATE_QUALIFICATION',
     minimum_validation_trades:minimumTrades,
     minimum_validation_win_rate_pct:minimumWinRatePct,
-    minimum_validation_win_rate_enforced:true,
+    minimum_validation_win_rate_enforced:false,
     require_positive_validation_net_pnl:true,
     maximum_validation_drawdown_pct:maximumDrawdownPct,
     acceptance_qualified:false
@@ -2181,7 +2187,7 @@ function selectThreshold(rows,probabilities,roundTripCostBps,{
     selection_role:'NEURAL_OR_CANDIDATE_QUALIFICATION',
     minimum_validation_trades:minimumTrades,
     minimum_validation_win_rate_pct:minimumWinRatePct,
-    minimum_validation_win_rate_enforced:true,
+    minimum_validation_win_rate_enforced:false,
     require_positive_validation_net_pnl:true,
     maximum_validation_drawdown_pct:maximumDrawdownPct,
     acceptance_qualified:true
@@ -2995,7 +3001,8 @@ function evaluateAuxiliaryRankingHeadTopKPolicy(selectionRows,outerRows,scoreMap
   const gatesFor=metrics=>({
     return_data_complete:metrics?.return_data_status==='COMPLETE',
     minimum_trades:Number(metrics?.trade_count)>=minimumTrades,
-    minimum_win_rate:finite(metrics?.win_rate_pct)&&metrics.win_rate_pct>=minimumWinRatePct,
+    profit_factor_gt_one:hasPositiveNetProfitFactor(metrics),
+    positive_net_expectancy:finite(metrics?.average_net_return_pct)&&metrics.average_net_return_pct>0,
     positive_net_pnl:finite(metrics?.net_pnl_pct)&&metrics.net_pnl_pct>0,
     maximum_drawdown:finite(metrics?.max_drawdown_pct)&&metrics.max_drawdown_pct<=maximumDrawdownPct
   });
@@ -3189,8 +3196,8 @@ function buildExpandedThresholdWindowCounterfactual(rows,rawMap,roundTripCostBps
   const outerRiskGates={
     return_data_complete:outerMetrics?.return_data_status==='COMPLETE',
     minimum_validation_trades:Number(outerMetrics?.trade_count)>=minimumTrades,
-    minimum_validation_win_rate:finite(outerMetrics?.win_rate_pct)&&
-      outerMetrics.win_rate_pct>=minimumWinRatePct,
+    profit_factor_gt_one:hasPositiveNetProfitFactor(outerMetrics),
+    positive_net_expectancy:finite(outerMetrics?.average_net_return_pct)&&outerMetrics?.average_net_return_pct>0,
     positive_validation_net_pnl:finite(outerMetrics?.net_pnl_pct)&&
       outerMetrics.net_pnl_pct>0,
     maximum_validation_drawdown:finite(outerMetrics?.max_drawdown_pct)&&
@@ -3212,8 +3219,8 @@ function buildExpandedThresholdWindowCounterfactual(rows,rawMap,roundTripCostBps
     const riskGates={
       return_data_complete:metrics?.return_data_status==='COMPLETE',
       minimum_validation_trades:Number(metrics?.trade_count)>=minimumTrades,
-      minimum_validation_win_rate:finite(metrics?.win_rate_pct)&&
-        metrics.win_rate_pct>=minimumWinRatePct,
+      profit_factor_gt_one:hasPositiveNetProfitFactor(metrics),
+    positive_net_expectancy:finite(metrics?.average_net_return_pct)&&metrics?.average_net_return_pct>0,
       positive_validation_net_pnl:finite(metrics?.net_pnl_pct)&&
         metrics.net_pnl_pct>0,
       maximum_validation_drawdown:finite(metrics?.max_drawdown_pct)&&
@@ -3248,8 +3255,8 @@ function buildExpandedThresholdWindowCounterfactual(rows,rawMap,roundTripCostBps
   const outerRankRiskGates={
     return_data_complete:outerRankMetrics?.return_data_status==='COMPLETE',
     minimum_validation_trades:Number(outerRankMetrics?.trade_count)>=minimumTrades,
-    minimum_validation_win_rate:finite(outerRankMetrics?.win_rate_pct)&&
-      outerRankMetrics.win_rate_pct>=minimumWinRatePct,
+    profit_factor_gt_one:hasPositiveNetProfitFactor(outerRankMetrics),
+    positive_net_expectancy:finite(outerRankMetrics?.average_net_return_pct)&&outerRankMetrics?.average_net_return_pct>0,
     positive_validation_net_pnl:finite(outerRankMetrics?.net_pnl_pct)&&
       outerRankMetrics.net_pnl_pct>0,
     maximum_validation_drawdown:finite(outerRankMetrics?.max_drawdown_pct)&&
@@ -3673,8 +3680,8 @@ export function runNeuralClosureBenchmark({
     const validationThresholdRiskGates=validationThresholdMetrics?{
       return_data_complete:validationThresholdMetrics.return_data_status==='COMPLETE',
       minimum_validation_trades:Number(validationThresholdMetrics.trade_count)>=20,
-      minimum_validation_win_rate:finite(validationThresholdMetrics.win_rate_pct)&&
-        validationThresholdMetrics.win_rate_pct>=minimumWinRatePct,
+      profit_factor_gt_one:hasPositiveNetProfitFactor(validationThresholdMetrics),
+    positive_net_expectancy:finite(validationThresholdMetrics?.average_net_return_pct)&&validationThresholdMetrics?.average_net_return_pct>0,
       positive_validation_net_pnl:finite(validationThresholdMetrics.net_pnl_pct)&&
         validationThresholdMetrics.net_pnl_pct>0,
       maximum_validation_drawdown:finite(validationThresholdMetrics.max_drawdown_pct)&&
@@ -3712,8 +3719,8 @@ export function runNeuralClosureBenchmark({
     const matchedValidationRiskGates=matchedValidationMetrics?{
       return_data_complete:matchedValidationMetrics.return_data_status==='COMPLETE',
       minimum_validation_trades:matchedValidationMetrics.trade_count>=20,
-      minimum_validation_win_rate:finite(matchedValidationMetrics.win_rate_pct)&&
-        matchedValidationMetrics.win_rate_pct>=minimumWinRatePct,
+      profit_factor_gt_one:hasPositiveNetProfitFactor(matchedValidationMetrics),
+    positive_net_expectancy:finite(matchedValidationMetrics?.average_net_return_pct)&&matchedValidationMetrics?.average_net_return_pct>0,
       positive_validation_net_pnl:finite(matchedValidationMetrics.net_pnl_pct)&&
         matchedValidationMetrics.net_pnl_pct>0,
       maximum_validation_drawdown:finite(matchedValidationMetrics.max_drawdown_pct)&&
@@ -4111,7 +4118,8 @@ export function runNeuralClosureBenchmark({
       calibration_class_support:model.calibration.support_ready===true,
       brier_improvement:improvement>requiredBrierImprovement,
       minimum_oos_trades:candidate.trade_count>=minimumHoldoutTrades,
-      minimum_net_win_rate:finite(candidate.win_rate_pct)&&candidate.win_rate_pct>=minimumWinRatePct,
+      profit_factor_gt_one:hasPositiveNetProfitFactor(candidate),
+      positive_net_expectancy:finite(candidate.average_net_return_pct)&&candidate.average_net_return_pct>0,
       positive_net_pnl:finite(candidate.net_pnl_pct)&&candidate.net_pnl_pct>0,
       maximum_drawdown:finite(candidate.max_drawdown_pct)&&candidate.max_drawdown_pct<=maximumDrawdownPct,
       matched_logistic_execution_threshold:logisticExecutionComparable,

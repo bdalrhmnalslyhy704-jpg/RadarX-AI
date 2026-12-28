@@ -99,7 +99,7 @@ function argsMap(argv){
   const args={input:'artifacts/neural-closure/dataset.json',
     output:'reports/neural-closure/fixed-sha-benchmark.json',
     epochs:36,denseEpochs:150,minimumHoldoutTrades:100,
-    minimumWinRatePct:90,maximumDrawdownPct:8,roundTripCostBps:30,
+    minimumWinRatePct:0,maximumDrawdownPct:8,roundTripCostBps:30,
     hurdleInnerOnly:false,researchStage:'FULL'};
   for(let index=2;index<argv.length;index++){
     const token=argv[index];

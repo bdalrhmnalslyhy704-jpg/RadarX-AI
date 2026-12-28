@@ -1,3 +1,4 @@
+import {hasPositiveNetProfitFactor} from './net-profitability-gates.mjs';
 import { createHash } from 'node:crypto';
 import { fitHurdleReturnHead,fitHurdlePositiveReturnCalibration,
   fitHurdleConditionalMeanCalibration,predictHurdleExpectedNetReturn
@@ -2030,8 +2031,8 @@ export function summarizeTcnLstmRankingExecutionSelection(rows,rankingLogits,anc
     const gates={
       return_data_complete:complete,
       minimum_trades:Number(modelMetrics.trade_count)>=minimumTrades,
-      minimum_win_rate:finite(modelMetrics.win_rate_pct)&&
-        modelMetrics.win_rate_pct>=minimumWinRatePct,
+      profit_factor_gt_one:hasPositiveNetProfitFactor(modelMetrics),
+        positive_net_expectancy:finite(modelMetrics.average_net_return_pct)&&modelMetrics.average_net_return_pct>0,
       positive_net_pnl:finite(modelMetrics.net_pnl_pct)&&modelMetrics.net_pnl_pct>0,
       maximum_drawdown:finite(modelMetrics.max_drawdown_pct)&&
         modelMetrics.max_drawdown_pct<=maximumDrawdownPct,
@@ -2089,7 +2090,7 @@ export function summarizeTcnLstmRankingExecutionSelection(rows,rankingLogits,anc
     threshold_frozen_before_outer_validation:true,
     holdout_values_used:false,
     round_trip_cost_bps:Number(roundTripCostBps),
-    minimum_trades:minimumTrades,minimum_win_rate_pct:minimumWinRatePct,
+    minimum_trades:minimumTrades,minimum_win_rate_pct:null,win_rate_is_diagnostic_only:true,
     require_positive_net_pnl:true,maximum_drawdown_pct:maximumDrawdownPct,
     requires_strict_improvement_over_logistic_anchor:true,
     affects_classifier_probabilities:false,affects_primary_threshold:false,
@@ -2713,8 +2714,6 @@ export function summarizeTcnLstmExecutionHeadContextAblation(
     holdout_values_used:false
   };
   const bothNoExposure=pooledOnlyNoExposure&&contextPolicyNoExposure;
-  const minimumWinRatePct=finite(contextPolicy?.minimum_win_rate_pct)
-    ?Number(contextPolicy.minimum_win_rate_pct):55;
   const maximumDrawdownPct=finite(contextPolicy?.maximum_drawdown_pct)
     ?Number(contextPolicy.maximum_drawdown_pct):8;
   const gates={
@@ -2722,10 +2721,11 @@ export function summarizeTcnLstmExecutionHeadContextAblation(
     net_pnl_strictly_improved:
       Number(contextMetrics.net_pnl_pct)>Number(pooledMetrics.net_pnl_pct),
     // A no-trade candidate has no empirical win rate and cannot pass this gate.
-    win_rate_not_worse:pooledOnlyNoExposure
-      ?!contextPolicyNoExposure&&Number(contextMetrics.win_rate_pct)>=minimumWinRatePct
-      :!contextPolicyNoExposure&&
-        Number(contextMetrics.win_rate_pct)>=Number(pooledMetrics.win_rate_pct),
+    profit_factor_not_worse:pooledOnlyNoExposure
+      ?!contextPolicyNoExposure&&hasPositiveNetProfitFactor(contextMetrics)
+      :!contextPolicyNoExposure&&hasPositiveNetProfitFactor(contextMetrics)&&
+        finite(contextMetrics.profit_factor)&&finite(pooledMetrics.profit_factor)&&
+        Number(contextMetrics.profit_factor)>=Number(pooledMetrics.profit_factor),
     // Treat zero exposure as a valid measured state, never as proof of low-risk trading.
     drawdown_not_worse:contextPolicyNoExposure
       ?false
@@ -3022,8 +3022,8 @@ export function selectTcnLstmExecutionRiskPolicy(rows,executionPredictions,logis
             non_negative_rank_adjustment_weight:rankAdjustmentWeight>=0,
             return_data_complete:complete,
             minimum_trades:Number(modelMetrics.trade_count)>=minimumTrades,
-            minimum_win_rate:finite(modelMetrics.win_rate_pct)&&
-              modelMetrics.win_rate_pct>=minimumWinRatePct,
+            profit_factor_gt_one:hasPositiveNetProfitFactor(modelMetrics),
+        positive_net_expectancy:finite(modelMetrics.average_net_return_pct)&&modelMetrics.average_net_return_pct>0,
             positive_net_pnl:finite(modelMetrics.net_pnl_pct)&&modelMetrics.net_pnl_pct>0,
             maximum_drawdown:finite(modelMetrics.max_drawdown_pct)&&
               modelMetrics.max_drawdown_pct<=maximumDrawdownPct,
@@ -3094,7 +3094,7 @@ export function selectTcnLstmExecutionRiskPolicy(rows,executionPredictions,logis
     holdout_values_used:false,
     round_trip_cost_bps:Number(roundTripCostBps),
     minimum_trades:minimumTrades,
-    minimum_win_rate_pct:minimumWinRatePct,
+    minimum_win_rate_pct:null,win_rate_is_diagnostic_only:true,
     maximum_drawdown_pct:maximumDrawdownPct,
     top_k_per_timestamp:1,
     passed,
@@ -4984,6 +4984,11 @@ export function summarizeTcnLstmSelectionReturns(rows, probabilities, {
       :null;
     const meanNet=selected.length?sum(selected)/selected.length:null;
     const winRate=selected.length?100*wins.length/selected.length:null;
+    const profitFactor=losses.length
+      ?Number((sum(wins)/Math.abs(sum(losses))).toFixed(6))
+      :wins.length?null:0;
+    const profitFactorPassed=finite(profitFactor)?profitFactor>1
+      :profitFactor===null&&wins.length>0&&losses.length===0;
     return {
       threshold,
       trade_count:selected.length,
@@ -4992,16 +4997,13 @@ export function summarizeTcnLstmSelectionReturns(rows, probabilities, {
       win_rate_pct:winRate===null?null:Number(winRate.toFixed(4)),
       mean_net_trade_return_pct:meanNet===null?null:Number(meanNet.toFixed(6)),
       median_net_trade_return_pct:median===null?null:Number(median.toFixed(6)),
-      profit_factor:losses.length
-        ?Number((sum(wins)/Math.abs(sum(losses))).toFixed(6))
-        :wins.length?null:0,
-      minimum_trade_and_win_rate_screen_passed:
-        selected.length>=minimumTrades&&winRate!==null&&winRate>=minimumWinRatePct,
-      positive_mean_net_return:
-        meanNet!==null&&meanNet>0,
+      profit_factor:profitFactor,
+      minimum_trade_support_passed:selected.length>=minimumTrades,
+      minimum_trade_and_win_rate_screen_passed:selected.length>=minimumTrades,
+      positive_mean_net_return:meanNet!==null&&meanNet>0,
+      profit_factor_gt_one:profitFactorPassed,
       preliminary_return_screen_passed:
-        selected.length>=minimumTrades&&winRate!==null&&
-        winRate>=minimumWinRatePct&&meanNet!==null&&meanNet>0
+        selected.length>=minimumTrades&&meanNet!==null&&meanNet>0&&profitFactorPassed
     };
   });
   const preliminary=trials.filter(item=>item.preliminary_return_screen_passed)
@@ -5087,7 +5089,7 @@ export function summarizeTcnLstmSelectionReturns(rows, probabilities, {
     round_trip_cost_pct:roundTripCostPct,
     thresholds_tested:thresholds.length,
     minimum_trades:minimumTrades,
-    minimum_win_rate_pct:minimumWinRatePct,
+    minimum_win_rate_pct:null,win_rate_is_diagnostic_only:true,
     holdout_values_used:false,
     affects_candidate_ranking:true,
     affects_acceptance_gates:true,

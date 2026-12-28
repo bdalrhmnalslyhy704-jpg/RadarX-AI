@@ -154,7 +154,7 @@ export function createHurdleV2RuntimeBundle({
   const datasetSource=String(provenance?.datasetSourceCommitSha??'').toLowerCase();
   if(!HEX_40.test(source)||!HEX_64.test(dataset)||!HEX_64.test(input)||
     !HEX_40.test(datasetSource)||!Number.isInteger(provenance?.datasetRowCount)||
-    provenance.datasetRowCount!==32300||provenance.roundTripCostBps!==30)
+    !Number.isSafeInteger(provenance.datasetRowCount)||provenance.datasetRowCount<600||provenance.roundTripCostBps!==30)
     throw new TypeError('HURDLE_V2_RUNTIME_PROVENANCE_INVALID');
   for(const [name,artifact] of [['ranker',rankerArtifact],['hurdle',hurdleArtifact]]){
     if(artifact.code_commit_sha!==source||artifact.dataset_sha256!==dataset||

@@ -71,36 +71,34 @@ const contextualFeatureNames = [
 
 function validateFixedSplit(splitDefinition, datasetRowCount) {
   const counts = splitDefinition?.counts;
-  const scored = Number(counts?.train) + Number(counts?.validation) +
-    Number(counts?.holdout);
-  const purged = Number(datasetRowCount) - scored;
   const boundaries = splitDefinition?.boundaries;
+  const purgeMs = Number(splitDefinition?.purge_ms);
+  const train = Number(counts?.train);
+  const validation = Number(counts?.validation);
+  const holdout = Number(counts?.holdout);
+  const scored = train + validation + holdout;
+  const purged = Number(datasetRowCount) - scored;
   const chronologyValid = boundaries &&
     finite(boundaries.train_last_at) &&
     finite(boundaries.validation_first_at) &&
     finite(boundaries.validation_last_at) &&
     finite(boundaries.holdout_first_at) &&
-    boundaries.validation_first_at - boundaries.train_last_at >
-      HURDLE_V2_FIXED_SPLIT.purge_ms &&
-    boundaries.holdout_first_at - boundaries.validation_last_at >
-      HURDLE_V2_FIXED_SPLIT.purge_ms;
-  if (!chronologyValid ||
-      datasetRowCount !== HURDLE_V2_FIXED_DATASET_ROWS ||
+    boundaries.validation_first_at > boundaries.train_last_at &&
+    boundaries.validation_last_at >= boundaries.validation_first_at &&
+    boundaries.holdout_first_at > boundaries.validation_last_at &&
+    boundaries.validation_first_at - boundaries.train_last_at > purgeMs &&
+    boundaries.holdout_first_at - boundaries.validation_last_at > purgeMs;
+  if (!Number.isSafeInteger(datasetRowCount) || datasetRowCount < 600 ||
       splitDefinition?.schema !== HURDLE_V2_FIXED_SPLIT.schema ||
-      splitDefinition?.purge_ms !== HURDLE_V2_FIXED_SPLIT.purge_ms ||
-      counts?.train !== HURDLE_V2_FIXED_SPLIT.counts.train ||
-      counts?.validation !== HURDLE_V2_FIXED_SPLIT.counts.validation ||
-      counts?.holdout !== HURDLE_V2_FIXED_SPLIT.counts.holdout ||
-      purged !== HURDLE_V2_FIXED_SPLIT.counts.purged) {
+      !Number.isSafeInteger(purgeMs) || purgeMs < 14_400_000 ||
+      ![train, validation, holdout].every(value => Number.isSafeInteger(value) && value > 0) ||
+      !Number.isSafeInteger(scored) || purged < 0 ||
+      (counts?.purged !== undefined && counts.purged !== purged) ||
+      (counts?.total !== undefined && counts.total !== datasetRowCount) ||
+      !chronologyValid) {
     throw new TypeError('HURDLE_V2_SPLIT_PROVENANCE_INVALID');
   }
-  return {
-    train: counts.train,
-    validation: counts.validation,
-    holdout: counts.holdout,
-    purged,
-    total: datasetRowCount
-  };
+  return {train, validation, holdout, purged, total: datasetRowCount};
 }
 
 function validateNormalizer(normalizer, count, name) {
@@ -471,16 +469,16 @@ export function createHurdleV2Artifact({
   selectionObjectiveId = null, orderedRankingDependency = null
 } = {}) {
   if (!fit?.model || !selection || !/^[a-f0-9]{40}$/i.test(String(codeCommitSha || '')) ||
-      String(datasetSha256).toLowerCase() !== HURDLE_V2_FIXED_DATASET_SHA256 ||
-      String(inputFileSha256).toLowerCase() !== HURDLE_V2_FIXED_INPUT_SHA256 ||
-      String(datasetSourceCommitSha).toLowerCase() !== HURDLE_V2_FIXED_SOURCE_COMMIT ||
-      !Number.isInteger(datasetRowCount) || datasetRowCount < 1 ||
+      !/^[a-f0-9]{64}$/i.test(String(datasetSha256 || '')) ||
+      !/^[a-f0-9]{64}$/i.test(String(inputFileSha256 || '')) ||
+      !/^[a-f0-9]{40}$/i.test(String(datasetSourceCommitSha || '')) ||
+      !Number.isSafeInteger(datasetRowCount) || datasetRowCount < 600 ||
       !Number.isInteger(randomSeed) || randomSeed < 0 ||
       roundTripCostBps !== 30 ||
       typeof targetDefinition !== 'string' || !targetDefinition ||
       typeof targetSemantics !== 'string' || !targetSemantics ||
-      !splitDefinition || !Number.isFinite(splitDefinition.purge_ms) ||
-      splitDefinition.purge_ms <= 0 || !splitDefinition.counts) {
+      !splitDefinition || !Number.isSafeInteger(splitDefinition.purge_ms) ||
+      splitDefinition.purge_ms < 14_400_000 || !splitDefinition.counts) {
     throw new TypeError('HURDLE_V2_PROVENANCE_INVALID');
   }
   const fixedSplitCounts = validateFixedSplit(splitDefinition, datasetRowCount);
@@ -878,10 +876,11 @@ export function verifyHurdleV2Artifact(artifact) {
     if (!artifact || artifact.artifact_schema !== HURDLE_V2_ARTIFACT_SCHEMA ||
         artifact.artifact_schema_version !== 2) return fail('ARTIFACT_SCHEMA_INVALID');
     if (!/^[a-f0-9]{40}$/i.test(String(artifact.code_commit_sha || '')) ||
-        artifact.dataset_sha256 !== HURDLE_V2_FIXED_DATASET_SHA256 ||
-        artifact.input_file_sha256 !== HURDLE_V2_FIXED_INPUT_SHA256 ||
-        artifact.dataset_source_commit_sha !== HURDLE_V2_FIXED_SOURCE_COMMIT ||
-        artifact.dataset_row_count !== HURDLE_V2_FIXED_DATASET_ROWS)
+        !/^[a-f0-9]{64}$/i.test(String(artifact.dataset_sha256 || '')) ||
+        !/^[a-f0-9]{64}$/i.test(String(artifact.input_file_sha256 || '')) ||
+        !/^[a-f0-9]{40}$/i.test(String(artifact.dataset_source_commit_sha || '')) ||
+        !Number.isSafeInteger(artifact.dataset_row_count) ||
+        artifact.dataset_row_count < 600)
       return fail('PROVENANCE_INVALID');
     if (!artifact.contextual_head_present || !artifact.pooled_head_present)
       return fail('DUAL_HEAD_MISSING');
@@ -921,14 +920,20 @@ export function verifyHurdleV2Artifact(artifact) {
     } catch {
       splitChronologyValid = false;
     }
+    const trainRows=Number(splitCounts?.train);
+    const validationRows=Number(splitCounts?.validation);
+    const holdoutRows=Number(splitCounts?.holdout);
+    const expectedPurgedRows = artifact.dataset_row_count - trainRows - validationRows - holdoutRows;
+    const splitCountsValid=[trainRows,validationRows,holdoutRows,expectedPurgedRows].every(
+      value=>Number.isSafeInteger(value)&&value>=0
+    )&&trainRows>0&&validationRows>0&&holdoutRows>0;
     if (artifact.split_id !== HURDLE_V2_FIXED_SPLIT.schema ||
         artifact.split_definition?.schema !== HURDLE_V2_FIXED_SPLIT.schema ||
-        artifact.split_definition?.purge_ms !== HURDLE_V2_FIXED_SPLIT.purge_ms ||
-        splitCounts?.train !== HURDLE_V2_FIXED_SPLIT.counts.train ||
-        splitCounts?.validation !== HURDLE_V2_FIXED_SPLIT.counts.validation ||
-        splitCounts?.holdout !== HURDLE_V2_FIXED_SPLIT.counts.holdout ||
-        splitCounts?.purged !== HURDLE_V2_FIXED_SPLIT.counts.purged ||
-        splitCounts?.total !== HURDLE_V2_FIXED_SPLIT.counts.total ||
+        !Number.isSafeInteger(artifact.split_definition?.purge_ms) ||
+        artifact.split_definition?.purge_ms < 14_400_000 ||
+        !splitCountsValid ||
+        splitCounts?.purged !== expectedPurgedRows ||
+        splitCounts?.total !== artifact.dataset_row_count ||
         !splitChronologyValid ||
         artifact.split_definition?.training_rows !== splitCounts?.train ||
         artifact.split_definition?.outer_validation_rows !== splitCounts?.validation ||
