@@ -136,6 +136,7 @@ async function classFromArchive(group,expectedByInterval,endTime){
     const archived=await readArchive(record.file);
     const missing=firstMissingOpen(archived.rows,INTERVAL_MS[interval],expectedStart,expectedEnd,
       group.symbol,interval);
+    archived.rows.length=0;
     if(missing!==null){
       needsDownload=true;
       earliestMissing=Math.min(earliestMissing,missing);
