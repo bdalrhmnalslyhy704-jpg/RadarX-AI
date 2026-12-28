@@ -1,0 +1,72 @@
+name: Build 224 — Real Binance resumable-collection acceptance
+
+on:
+  push:
+    branches:
+      - engineering/build224-resumable-collector-20261228
+    paths:
+      - .github/workflows/neural-closure-live-resume-test.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build224-live-resume-acceptance
+  cancel-in-progress: false
+
+jobs:
+  live-resume:
+    name: Interrupt and resume actual Binance Spot historical downloads
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout the exact collector branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: true
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate collector and deterministic test contracts
+        run: |
+          node --check phase2/core/neural-closure-resumable-collector.mjs
+          node --check phase2/tools/collect-neural-closure-resumable.mjs
+          node --check phase2/tools/live-resumable-acceptance.mjs
+          node --test phase2/tests/resumable-collection.test.mjs
+
+      - name: Commit verified collector implementation to the isolated engineering branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add phase2/core/neural-closure-resumable-collector.mjs \
+            phase2/tools/collect-neural-closure-resumable.mjs \
+            phase2/tools/live-resumable-acceptance.mjs \
+            phase2/tests/resumable-collection.test.mjs
+          if ! git diff --cached --quiet; then
+            git commit -m "feat: integrate tested resumable Binance collector"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Execute REAL Binance interruption and restart test
+        id: live_test
+        shell: bash
+        run: |
+          set -o pipefail
+          node phase2/tools/live-resumable-acceptance.mjs \
+            2>&1 | tee reports/live-resumable-acceptance.log
+
+      - name: Preserve live collection manifest and raw candle evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radarx-build224-live-resumable-acceptance-${{ github.sha }}
+          path: |
+            artifacts/live-resume/
+            reports/live-resumable-collection-test.json
+            reports/live-resumable-acceptance.log
+          if-no-files-found: warn
+          retention-days: 30
