@@ -104,3 +104,23 @@ test('concurrent writers are refused while the first collector owns the lock',as
     assert.equal((await firstRun).status,'COLLECTION_COMPLETE');
   }finally{unblock();await rm(dir,{recursive:true,force:true});}
 });
+
+test('per-symbol onboard windows start at the correct available candle',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'radarx-symbol-start-'));
+  const startTime=start(),symbolStart=startTime+2*60_000;
+  try{
+    const result=await collectResumableKlines({
+      symbols:['ADAUSDT','BTCUSDT'],intervals:['1m'],startTime,
+      endTime:startTime+9*60_000,
+      symbolStartTimes:{BTCUSDT:symbolStart},
+      outputDir:join(dir,'raw'),manifestPath:join(dir,'manifest.json'),
+      pageLimit:5,
+      fetchPage:async args=>page(args,60_000)
+    });
+    assert.equal(result.status,'COLLECTION_COMPLETE');
+    assert.equal(result.manifest.tasks['ADAUSDT|1m'].records,10);
+    assert.equal(result.manifest.tasks['BTCUSDT|1m'].records,8);
+    assert.equal(result.manifest.tasks['BTCUSDT|1m'].requested_start_time,symbolStart);
+    assert.equal(result.manifest.tasks['BTCUSDT|1m'].aligned_start_time,symbolStart);
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
