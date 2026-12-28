@@ -1,0 +1,174 @@
+name: Build 224 — Baselines, Neural/Hybrid Suite and Outer Temporal Replay
+
+on:
+  push:
+    branches:
+      - engineering/build224-neural-repair-integration-20261228
+    paths:
+      - '.github/workflows/neural-closure-suite-after-hurdle.yml'
+      - 'phase2/tools/train-neural-closure-models.mjs'
+      - 'phase2/tests/neural-closure-staged-training.test.mjs'
+
+permissions:
+  actions: read
+  contents: read
+
+# Serialize behind the currently running inner-only Hurdle execution.
+# This job restores its artifact; it never starts a parallel Hurdle process.
+concurrency:
+  group: build224-hurdle-inner-only-archive-replay
+  cancel-in-progress: false
+
+jobs:
+  train-and-validate:
+    name: Baselines + viable neural/hybrid models + frozen outer validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout the research-suite source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Validate staged suite wiring
+        run: |
+          node --check phase2/tools/train-neural-closure-models.mjs
+          node --test phase2/tests/neural-closure-staged-training.test.mjs phase2/tests/neural-closure-training-wiring.test.mjs
+
+      - name: Restore immutable rebuilt dataset and completed Hurdle run outputs
+        uses: actions/download-artifact@v4
+        with:
+          name: radarx-build224-hurdle-inner-only-38fcd4a81271133c52ab2463a5a3ca1a34d61aba
+          path: artifacts/restored
+          repository: ${{ github.repository }}
+          run-id: 52353888018
+          github-token: ${{ github.token }}
+
+      - name: Verify dataset snapshot and retain Hurdle evidence if available
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {stat} from 'node:fs/promises';
+          import {readJsonObjectArrayStreaming} from './phase2/core/neural-closure-json-writer.mjs';
+          const datasetPath='artifacts/restored/artifacts/rebuilt/dataset.json';
+          const file=await stat(datasetPath);
+          if(!file.isFile()||file.size<1) throw new Error('RESTORED_DATASET_MISSING');
+          const parsed=await readJsonObjectArrayStreaming(datasetPath,'rows');
+          const meta=parsed.metadata, rows=parsed.rows;
+          const failures=[];
+          if(!/^[a-f0-9]{64}$/.test(String(meta.dataset_sha256||''))) failures.push('DATASET_SHA_INVALID');
+          if(!Number.isSafeInteger(Number(meta.counts?.rows))||Number(meta.counts.rows)!==rows.length) failures.push('ROW_COUNT_MISMATCH');
+          if(rows.length<600) failures.push('DATASET_TOO_SMALL');
+          if(Number(meta.target?.take_profit_pct)!==3||Number(meta.target?.stop_loss_pct)!==2) failures.push('BARRIER_CONTRACT_MISMATCH');
+          if(Number(meta.target?.horizon_ms)!==14400000) failures.push('HORIZON_MISMATCH');
+          const first=rows[0];
+          if(!Array.isArray(first?.temporal_sequence)||first.temporal_sequence.length!==24) failures.push('SEQUENCE_NOT_24_STEPS');
+          if(first?.temporal_sequence?.some(step=>!Array.isArray(step)||step.length!==29)) failures.push('SEQUENCE_NOT_29_CHANNELS');
+          const ids=new Set();
+          for(const row of rows){ if(ids.has(String(row.id))) failures.push('DUPLICATE_ROW_ID'); ids.add(String(row.id)); }
+          if(failures.length) throw new Error('DATASET_SNAPSHOT_VALIDATION_FAILED:'+failures.join(','));
+          const hurdlePath='artifacts/restored/artifacts/rebuilt/hurdle-v2-inner-only.json';
+          let hurdle=null;
+          if(fs.existsSync(hurdlePath)){
+            hurdle=JSON.parse(fs.readFileSync(hurdlePath,'utf8'));
+            if(hurdle.holdout?.status!=='LOCKED'||hurdle.holdout?.opened!==false||
+              hurdle.holdout?.metrics_read!==false||hurdle.holdout?.predictions_generated!==false)
+              throw new Error('HURDLE_REPORT_HOLDOUT_CONTRACT_FAILED');
+            if(hurdle.dataset_sha256!==meta.dataset_sha256)
+              throw new Error('HURDLE_DATASET_FINGERPRINT_MISMATCH');
+          }
+          console.log(JSON.stringify({
+            snapshot_status:'VERIFIED_IMMUTABLE_INPUT',
+            dataset_sha256:meta.dataset_sha256,
+            source_commit_sha:meta.source_commit_sha,
+            input_file_sha256:parsed.inputFileSha256,
+            bytes:file.size,rows:rows.length,
+            included_symbols:meta.counts?.included_symbols??null,
+            candidate_archive_symbols:meta.universe?.candidate_prefilter?.selected_candidate_count??null,
+            temporal_sequence_shape:[24,29],
+            target:meta.target,
+            coverage_scope:meta.universe?.selection??null,
+            hurdle_report_present:Boolean(hurdle),
+            hurdle_inner_status:hurdle?.status??'NOT_AVAILABLE',
+            holdout_status:'LOCKED'
+          },null,2));
+          NODE
+
+      - name: Run baselines, all implemented non-Hurdle neural and hybrid models, and outer-only scoring
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          mkdir -p artifacts/suite
+          node --expose-gc phase2/tools/train-neural-closure-models.mjs \
+            --input artifacts/restored/artifacts/rebuilt/dataset.json \
+            --output artifacts/suite/fixed-sha-benchmark.json \
+            --researchStage SUITE_NO_HURDLE \
+            --epochs 36 \
+            --denseEpochs 150 \
+            --minimumHoldoutTrades 100 \
+            --minimumWinRatePct 0 \
+            --maximumDrawdownPct 8 \
+            --roundTripCostBps 30
+
+      - name: Verify outer results, dataset lineage and locked final holdout
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path='artifacts/suite/fixed-sha-benchmark.json';
+          const report=JSON.parse(fs.readFileSync(path,'utf8'));
+          const m=report.experiment_manifest;
+          const failures=[];
+          if(report.integrity?.dataset_sha256!==m?.dataset_sha256) failures.push('DATASET_LINEAGE_MISMATCH');
+          if(m?.round_trip_cost_bps!==30) failures.push('ROUND_TRIP_COST_NOT_30_BPS');
+          if(m?.split?.holdout_scored_rows!==0) failures.push('HOLDOUT_ROWS_SCORED');
+          if(m?.holdout?.status!=='LOCKED'||m?.holdout?.opened!==false||
+            m?.holdout?.predictions_generated!==false||m?.holdout?.metrics_read!==false)
+            failures.push('FINAL_HOLDOUT_NOT_LOCKED');
+          if(!(Number(m?.split?.outer_validation_rows)>0)) failures.push('OUTER_VALIDATION_EMPTY');
+          if(m?.safety?.paper_trading!==true||m?.safety?.real_order_execution!==false)
+            failures.push('PAPER_ONLY_POLICY_INVALID');
+          if(failures.length) throw new Error('SUITE_RESULT_VERIFY_FAILED:'+failures.join(','));
+          console.log(JSON.stringify({
+            status:report.status,
+            dataset_sha256:m.dataset_sha256,
+            rows:m.dataset_row_count,
+            split:m.split,
+            trained_artifacts:Object.keys(report.model_artifacts??{}),
+            unavailable_models:Object.keys(report.unavailable_models??{}),
+            outer_validation_rows:m.split.outer_validation_rows,
+            models:Object.fromEntries(Object.entries(m.models??{}).map(([k,v])=>[k,{
+              training_status:v.training_status,
+              evaluation_status:v.evaluation_status,
+              raw_brier:v.raw_brier,
+              calibrated_brier:v.calibrated_brier,
+              execution_status:v.execution_status,
+              acceptance_status:v.acceptance_status
+            }])),
+            holdout:m.holdout,
+            failures
+          },null,2));
+          NODE
+
+      - name: Upload suite reports, predictions, model checkpoints and restored Hurdle artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radarx-build224-research-suite-${{ github.sha }}
+          path: |
+            artifacts/restored/artifacts/rebuilt/
+            artifacts/suite/
+          if-no-files-found: ignore
+          retention-days: 30
