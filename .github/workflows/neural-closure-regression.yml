@@ -16,6 +16,7 @@ on:
       - research/build224-neural-inner-gate-outer-isolation-20261121
       - research/build224-all-eligible-candle-expansion-20261214
       - research/build224-all-eligible-trainer-compat-20261214
+      - engineering/build224-neural-repair-integration-20261228
     paths:
       - '.github/workflows/neural-closure-regression.yml'
       - 'phase2/core/neural-closure-contracts.mjs'
