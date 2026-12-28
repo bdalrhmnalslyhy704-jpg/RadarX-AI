@@ -163,7 +163,7 @@ async function main(){
     status:outputSymbols.every(x=>x.status==='COMPLETE')?'COMPLETE':'PARTIAL',
     source_archive_run_id:universe.source.archive_run_id,
     source_archive_artifact_id:universe.source.artifact_id,
-    source_symbols:Object.keys(new Set(sourceByKey.keys())).length,
+    source_symbols:new Set([...sourceByKey.keys()].map(key=>key.split('|')[0])).size,
     target_current_symbols:universe.target_symbols.length,
     complete_symbols:outputSymbols.filter(x=>x.status==='COMPLETE').length,
     partial_symbols:outputSymbols.filter(x=>x.status==='PARTIAL').length,
