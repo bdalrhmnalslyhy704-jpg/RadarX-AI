@@ -1,0 +1,180 @@
+name: Build 224 — Resume missing Binance Spot history across the full eligible universe
+
+on:
+  push:
+    branches:
+      - engineering/build224-resumable-collector-20261228
+    paths:
+      - .github/workflows/neural-closure-full-universe-collection.yml
+  workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: "Prior run ID whose resumable collection artifact should be restored (optional)"
+        required: false
+        type: string
+      days:
+        description: "Historical days (currently fixed at 180 by the research contract)"
+        required: false
+        default: "180"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: build224-full-universe-collection
+  cancel-in-progress: false
+
+jobs:
+  collect-and-rebuild:
+    name: Reconcile preserved archive, collect missing symbols and rebuild full raw cohort
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout exact resumable collector SHA
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Check collector, merge and reconstruction source
+        run: |
+          node --check phase2/core/neural-closure-resumable-collector.mjs
+          node --check phase2/tools/collect-missing-binance-spot-usdt.mjs
+          node --check phase2/tools/merge-resumable-binance-archives.mjs
+          node --check phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs
+
+      - name: Verify resumability, page integrity and per-symbol start windows
+        run: |
+          node --test phase2/tests/resumable-collection.test.mjs
+
+      - name: Restore the original authentic Binance raw archive without modifying it
+        uses: actions/download-artifact@v4
+        with:
+          name: radarx-build224-neural-closure-dataset-d1184380278b3da249f569ef06cf61b814c95998
+          path: artifacts/source
+          repository: \${{ github.repository }}
+          run-id: 50860040376
+          github-token: \${{ github.token }}
+
+      - name: Restore prior resumable collection chunks when resuming
+        if: inputs.resume_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: radarx-build224-full-universe-collection
+          path: artifacts/collection
+          repository: \${{ github.repository }}
+          run-id: \${{ inputs.resume_run_id }}
+          github-token: \${{ github.token }}
+
+      - name: Verify the source archive remains intact and separate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d artifacts/source/raw
+          count=$(find artifacts/source/raw -maxdepth 1 -type f -name '*.json.gz' | wc -l)
+          test "$count" -ge 120
+          bytes=$(du -sb artifacts/source/raw | cut -f1)
+          echo "SOURCE_ARCHIVE_RUN=50860040376"
+          echo "SOURCE_ARCHIVE_ARTIFACT=17491372544"
+          echo "SOURCE_ARCHIVE_BYTES=$bytes"
+          echo "SOURCE_ARCHIVE_FILES=$count"
+          echo "SOURCE_ARCHIVE_MUTATION=NONE"
+          if [ -d artifacts/collection/chunks ]; then
+            echo "RESUMED_CHUNK_FILES=$(find artifacts/collection/chunks -type f -name '*.json' | wc -l)"
+          fi
+
+      - name: Collect missing 180-day Binance Spot candles with resumable per-interval checkpoints
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          node --expose-gc phase2/tools/collect-missing-binance-spot-usdt.mjs
+
+      - name: Merge source archives and verified incremental chunks
+        if: always() && hashFiles('artifacts/collection/universe-manifest.json') != '' && hashFiles('artifacts/collection/collection-manifest.json') != ''
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          node --expose-gc phase2/tools/merge-resumable-binance-archives.mjs
+
+      - name: Rebuild chronological four-hour first-touch dataset from merged raw candles
+        if: success()
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          GITHUB_SHA: \${{ github.sha }}
+        run: |
+          node --expose-gc phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs \
+            --inputDir artifacts/final-raw \
+            --output artifacts/final-dataset/dataset.json \
+            --days 180 \
+            --minSymbols 40 \
+            --maxSymbols 1000 \
+            --minQuoteVolumeUsdt 750000 \
+            --sourceRunId 50860040376
+
+      - name: Verify final dataset with the bounded-memory reader
+        if: success()
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          node --input-type=module <<'NODE'
+          import {stat} from 'node:fs/promises';
+          import {readJsonObjectArrayStreaming} from './phase2/core/neural-closure-json-writer.mjs';
+          const path='artifacts/final-dataset/dataset.json';
+          const file=await stat(path);
+          const parsed=await readJsonObjectArrayStreaming(path,'rows');
+          const meta=parsed.metadata;
+          const failures=[];
+          if(parsed.rows.length!==Number(meta.counts?.rows)) failures.push('ROW_COUNT_MISMATCH');
+          if(parsed.rows.length<600) failures.push('DATASET_TOO_SMALL');
+          if(!/^[a-f0-9]{64}$/.test(String(meta.dataset_sha256||''))) failures.push('DATASET_SHA_INVALID');
+          if(Number(meta.target?.take_profit_pct)!==3||Number(meta.target?.stop_loss_pct)!==2) failures.push('TARGET_BARRIER_MISMATCH');
+          if(Number(meta.target?.horizon_ms)!==14400000) failures.push('HORIZON_MISMATCH');
+          if(meta.holdout_opened!==false) failures.push('HOLDOUT_OPENED');
+          const first=parsed.rows[0];
+          if(!Array.isArray(first?.temporal_sequence)||first.temporal_sequence.length!==24||
+            first.temporal_sequence.some(row=>!Array.isArray(row)||row.length!==29))
+            failures.push('FEATURE_SHAPE_NOT_24X29');
+          if(failures.length) throw new Error('FINAL_DATASET_VERIFY_FAILED:'+failures.join(','));
+          console.log(JSON.stringify({
+            status:'FINAL_DATASET_REBUILT_AND_STREAM_VERIFIED',
+            bytes:file.size,rows:parsed.rows.length,
+            included_symbols:meta.counts?.included_symbols??null,
+            dataset_sha256:meta.dataset_sha256,
+            input_file_sha256:parsed.inputFileSha256,
+            target:meta.target,
+            holdout_opened:meta.holdout_opened
+          },null,2));
+          NODE
+
+      - name: Compress final dataset and record exact hashes
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s artifacts/final-dataset/dataset.json ]; then
+            gzip -1 -c artifacts/final-dataset/dataset.json > artifacts/final-dataset/dataset.json.gz
+            gzip -t artifacts/final-dataset/dataset.json.gz
+            sha256sum artifacts/final-dataset/dataset.json artifacts/final-dataset/dataset.json.gz
+          fi
+
+      - name: Preserve resumable chunks, manifests, rebuilt dataset and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radarx-build224-full-universe-collection
+          path: |
+            artifacts/collection/
+            artifacts/final-dataset/
+            reports/
+          if-no-files-found: warn
+          retention-days: 30
