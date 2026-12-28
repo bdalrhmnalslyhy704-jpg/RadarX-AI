@@ -35,7 +35,7 @@ jobs:
       - name: Checkout exact resumable collector SHA
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -62,9 +62,9 @@ jobs:
         with:
           name: radarx-build224-neural-closure-dataset-d1184380278b3da249f569ef06cf61b814c95998
           path: artifacts/source
-          repository: \${{ github.repository }}
+          repository: ${{ github.repository }}
           run-id: 50860040376
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
 
       - name: Restore prior resumable collection chunks when resuming
         if: inputs.resume_run_id != ''
@@ -72,9 +72,9 @@ jobs:
         with:
           name: radarx-build224-full-universe-collection
           path: artifacts/collection
-          repository: \${{ github.repository }}
-          run-id: \${{ inputs.resume_run_id }}
-          github-token: \${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ github.token }}
 
       - name: Verify the source archive remains intact and separate
         shell: bash
@@ -110,7 +110,7 @@ jobs:
         if: success()
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-          GITHUB_SHA: \${{ github.sha }}
+          GITHUB_SHA: ${{ github.sha }}
         run: |
           node --expose-gc phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs \
             --inputDir artifacts/final-raw \
