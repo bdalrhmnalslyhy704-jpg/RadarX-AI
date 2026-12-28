@@ -55,7 +55,8 @@ jobs:
         id: live_test
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
+          mkdir -p reports artifacts/live-resume
           node phase2/tools/live-resumable-acceptance.mjs \
             2>&1 | tee reports/live-resumable-acceptance.log
 
