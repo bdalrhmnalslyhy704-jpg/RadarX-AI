@@ -1281,12 +1281,17 @@ test('selective execution policy stays abstained when every predicted risk-adjus
 });
 
 test('score-conditioned execution-head ablation requires strict inner-selection improvement over pooled-only reference',()=>{
-  const policy=(net,win,dd,passed=true)=>({
+  const policy=(net,win,dd,profitFactor=1.2,passed=true)=>({
     status:'EVALUATED',passed,
-    selected_trial:{model_metrics:{trade_count:80,net_pnl_pct:net,win_rate_pct:win,max_drawdown_pct:dd}}
+    selected_trial:{model_metrics:{
+      return_data_status:'COMPLETE',trade_count:80,net_pnl_pct:net,
+      average_net_return_pct:net/80,win_rate_pct:win,
+      gross_profit_pct:12,gross_loss_pct:12/profitFactor,
+      profit_factor:profitFactor,max_drawdown_pct:dd
+    }}
   });
   const improved=summarizeTcnLstmExecutionHeadContextAblation(
-    policy(0.8,56,4.0,false),policy(1.1,57,3.8,true)
+    policy(0.8,56,4.0,1.2,false),policy(1.1,57,3.8,1.2,true)
   );
   assert.equal(improved.status,'EVALUATED');
   assert.equal(improved.source_partition,'INNER_SELECTION_ONLY');
@@ -1295,14 +1300,15 @@ test('score-conditioned execution-head ablation requires strict inner-selection 
   assert.equal(improved.passed,true);
   assert.equal(improved.delta.net_pnl_percentage_points,0.3);
   const noPnlLift=summarizeTcnLstmExecutionHeadContextAblation(
-    policy(0.8,56,4.0,false),policy(0.8,57,3.0,true)
+    policy(0.8,56,4.0,1.2,false),policy(0.8,57,3.0,1.2,true)
   );
   assert.equal(noPnlLift.passed,false);
   assert.equal(noPnlLift.gates.net_pnl_strictly_improved,false);
   const worseWin=summarizeTcnLstmExecutionHeadContextAblation(
-    policy(0.8,56,4.0,false),policy(1.1,55,3.0,true)
+    policy(0.8,56,4.0,1.2,false),policy(1.1,55,3.0,1.2,true)
   );
-  assert.equal(worseWin.passed,false);
+  assert.equal(worseWin.passed,true);
+  assert.equal(worseWin.gates.profit_factor_not_worse,true);
   const missing=summarizeTcnLstmExecutionHeadContextAblation(
     {status:'UNAVAILABLE'},policy(1.1,57,3.8,true)
   );
@@ -1330,9 +1336,10 @@ test('execution-head ablation treats a fully abstaining pooled policy as a zero-
     selected_trial:{
       logistic_anchor_trade_counts_matched:true,
       model_metrics:{
-        signal_count:30,trade_count:30,win_rate_pct:60,
-        net_pnl_pct:0.8,max_drawdown_pct:4,
-        return_data_status:'COMPLETE'
+        signal_count:30,trade_count:30,win_rate_pct:30,
+        net_pnl_pct:0.8,average_net_return_pct:0.026667,
+        profit_factor:1.25,gross_profit_pct:5,gross_loss_pct:4,
+        max_drawdown_pct:4,return_data_status:'COMPLETE'
       }
     }
   };
@@ -1345,7 +1352,7 @@ test('execution-head ablation treats a fully abstaining pooled policy as a zero-
   assert.equal(evaluated.delta.drawdown_percentage_points,null);
   assert.equal(evaluated.gates.context_policy_absolute_gates,true);
   assert.equal(evaluated.gates.net_pnl_strictly_improved,true);
-  assert.equal(evaluated.gates.win_rate_not_worse,true);
+  assert.equal(evaluated.gates.profit_factor_not_worse,true);
   assert.equal(evaluated.gates.drawdown_not_worse,true);
   assert.equal(evaluated.passed,true);
 
@@ -1354,9 +1361,10 @@ test('execution-head ablation treats a fully abstaining pooled policy as a zero-
     selected_trial:{
       ...contextPolicy.selected_trial,
       model_metrics:{
-        signal_count:30,trade_count:30,win_rate_pct:54,
-        net_pnl_pct:0.8,max_drawdown_pct:9,
-        return_data_status:'COMPLETE'
+        signal_count:30,trade_count:30,win_rate_pct:29,
+        net_pnl_pct:0.8,average_net_return_pct:0.026667,
+        profit_factor:1.25,gross_profit_pct:5,gross_loss_pct:4,
+        max_drawdown_pct:9,return_data_status:'COMPLETE'
       }
     }
   };
@@ -1364,7 +1372,7 @@ test('execution-head ablation treats a fully abstaining pooled policy as a zero-
   assert.equal(rejected.status,'EVALUATED');
   assert.equal(rejected.passed,false);
   assert.equal(rejected.gates.context_policy_absolute_gates,false);
-  assert.equal(rejected.gates.win_rate_not_worse,false);
+  assert.equal(rejected.gates.profit_factor_not_worse,true);
   assert.equal(rejected.gates.drawdown_not_worse,false);
 });
 
@@ -1394,7 +1402,7 @@ test('execution-head ablation records both fully abstaining policies as an evalu
   assert.equal(evaluated.delta.drawdown_percentage_points,null);
   assert.equal(evaluated.gates.context_policy_absolute_gates,false);
   assert.equal(evaluated.gates.net_pnl_strictly_improved,false);
-  assert.equal(evaluated.gates.win_rate_not_worse,false);
+  assert.equal(evaluated.gates.profit_factor_not_worse,false);
   assert.equal(evaluated.gates.drawdown_not_worse,false);
   assert.equal(evaluated.passed,false);
   assert.equal(evaluated.reason,
