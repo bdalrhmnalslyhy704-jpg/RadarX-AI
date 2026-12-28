@@ -120,7 +120,7 @@ function argsMap(argv){
   }
   const allowedResearchStages=new Set([
     'FULL','BASE','TCN_V9','TCN_V10','TCN_V11',
-    'TCN_LSTM_INNER','HYBRID_ATTENTION','DENSE_MLP'
+    'TCN_LSTM_INNER','HYBRID_ATTENTION','DENSE_MLP','SUITE_NO_HURDLE'
   ]);
   if(!allowedResearchStages.has(args.researchStage))
     throw new Error('NEURAL_RESEARCH_STAGE_INVALID:'+args.researchStage);
@@ -630,17 +630,17 @@ async function main(){
       minimumHoldoutSamples:80,
       liveHoldoutSamples:100,
       epochs:Math.max(1,Math.min(36,args.epochs)),
-      enableTemporalBoostedTree:args.researchStage==='FULL',
+      enableTemporalBoostedTree:args.researchStage==='FULL'||args.researchStage==='SUITE_NO_HURDLE',
       // Staged runs enable one expensive regime-local variant at a time.
       // Every stage reuses the identical fixed-SHA dataset and chronological
       // partitions; the model-specific validation gates are unchanged.
-      enableRegimeLocalTcnPyramid:args.researchStage==='FULL'||args.researchStage==='TCN_V9',
+      enableRegimeLocalTcnPyramid:args.researchStage==='FULL'||args.researchStage==='TCN_V9'||args.researchStage==='SUITE_NO_HURDLE',
       regimeLocalTcnPyramidMaxTrainingSamples:65536,
       regimeLocalTcnPyramidEpochs:Math.max(1,Math.min(36,args.epochs)),
-      enableRegimeLocalTcnMultiscale:args.researchStage==='FULL'||args.researchStage==='TCN_V10',
+      enableRegimeLocalTcnMultiscale:args.researchStage==='FULL'||args.researchStage==='TCN_V10'||args.researchStage==='SUITE_NO_HURDLE',
       regimeLocalTcnMultiscaleMaxTrainingSamples:65536,
       regimeLocalTcnMultiscaleEpochs:Math.max(1,Math.min(36,args.epochs)),
-      enableRegimeLocalTcnAttention:args.researchStage==='FULL'||args.researchStage==='TCN_V11',
+      enableRegimeLocalTcnAttention:args.researchStage==='FULL'||args.researchStage==='TCN_V11'||args.researchStage==='SUITE_NO_HURDLE',
       regimeLocalTcnAttentionMaxTrainingSamples:65536,
       regimeLocalTcnAttentionEpochs:Math.max(1,Math.min(36,args.epochs))
     }
@@ -2193,7 +2193,7 @@ async function main(){
   // Hybrid TCN+Attention: use purged walk-forward folds inside the outer
   // training partition. Only the internal fold tests may qualify the model;
   // the shared outer validation and final holdout are not read by this gate.
-  if(args.researchStage==='FULL'||args.researchStage==='HYBRID_ATTENTION'){
+  if(args.researchStage==='FULL'||args.researchStage==='HYBRID_ATTENTION'||args.researchStage==='SUITE_NO_HURDLE'){
   let hybridFit=null;
   let hybridInnerBenchmark=null;
   try{
@@ -2312,7 +2312,7 @@ async function main(){
   // Dense MLP is qualified by a second purged 60/20/20 split made exclusively
   // inside the common outer-training partition. Its inner validation and inner
   // holdout must both beat Logistic with positive cluster-bootstrap lower CIs.
-  if(args.researchStage==='FULL'||args.researchStage==='DENSE_MLP'){
+  if(args.researchStage==='FULL'||args.researchStage==='DENSE_MLP'||args.researchStage==='SUITE_NO_HURDLE'){
   const densePrepared=validateAndPrepareDense4hRows(rows);
   const denseSplit=splitDense4hChronologically(densePrepared.rows);
   if(!sameIds(split.train,denseSplit.train)||
