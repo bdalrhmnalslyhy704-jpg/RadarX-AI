@@ -999,13 +999,19 @@ export function verifyHurdleV2Artifact(artifact) {
         return fail('CLASSIFIER_BRIER_MARGIN_EVIDENCE_INVALID');
       if(!hasFoldStableDualMetricRankerEvidence(rankerDependency))
         return fail('RANKER_FOLD_STABILITY_EVIDENCE_MISSING_OR_INVALID');
-      if(!hasStrictExecutionPolicyProfitabilityEvidence(
-          selected.execution_risk_policy,'beats_matched_logistic_anchor')||
-        !hasStrictExecutionPolicyProfitabilityEvidence(
-          selected.ranking_execution_selection,'beats_logistic_anchor')||
-        !hasContextAblationProfitabilityEvidence(
-          qualification.context_ablation,selected.execution_risk_policy))
-        return fail('PROFITABILITY_GATE_EVIDENCE_MISSING_OR_INVALID');
+      const executionRiskProfitabilityValid=hasStrictExecutionPolicyProfitabilityEvidence(
+        selected.execution_risk_policy,'beats_matched_logistic_anchor');
+      const rankingExecutionProfitabilityValid=hasStrictExecutionPolicyProfitabilityEvidence(
+        selected.ranking_execution_selection,'beats_logistic_anchor');
+      const contextAblationProfitabilityValid=hasContextAblationProfitabilityEvidence(
+        qualification.context_ablation,selected.execution_risk_policy);
+      if(!executionRiskProfitabilityValid||!rankingExecutionProfitabilityValid||
+        !contextAblationProfitabilityValid)
+        return fail('PROFITABILITY_GATE_EVIDENCE_MISSING_OR_INVALID:'+JSON.stringify({
+          execution_risk_policy:executionRiskProfitabilityValid,
+          ranking_execution_selection:rankingExecutionProfitabilityValid,
+          context_ablation:contextAblationProfitabilityValid
+        }));
     }
     if (artifact.target_definition !== 'FIRST_TOUCH_PLUS_3_PCT_BEFORE_MINUS_2_PCT_WITHIN_4H_1M_V1' ||
         artifact.target_semantics !== 'UP_IF_PLUS_3_PCT_FIRST_BEFORE_MINUS_2_PCT_ELSE_NON_SUCCESS_WITHIN_4H_1M_V1')

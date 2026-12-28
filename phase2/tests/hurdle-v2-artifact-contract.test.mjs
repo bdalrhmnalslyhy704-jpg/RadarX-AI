@@ -653,12 +653,13 @@ test('29. verifier rejects enabling real orders even after valid hashes are rebu
   assert.equal(result.valid, false);
   assert.equal(result.reason, 'EXECUTION_POLICY_MISMATCH');
 });
-test('30. verifier rejects a different but well-formed dataset SHA after resealing', () => {
+test('30. verifier rejects a dataset SHA inconsistent with its upstream ranker dependency', () => {
   const tampered = resealArtifact(artifact, {
     dataset_sha256: 'a'.repeat(64)
   });
   const result = verifyHurdleV2Artifact(tampered);
-  assert.equal(result.valid, true, result.reason);
+  assert.equal(result.valid, false);
+  assert.equal(result.reason, 'ORDERED_RANKER_DEPENDENCY_INVALID');
 });
 test('31. verifier accepts a new, well-formed source commit when the artifact is resealed', () => {
   const tampered = resealArtifact(artifact, {
