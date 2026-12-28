@@ -1,0 +1,163 @@
+name: Build 224 — Restore archived Binance candles and run Hurdle V2 inner-only
+
+on:
+  push:
+    branches:
+      - engineering/build224-neural-repair-integration-20261228
+    paths:
+      - '.github/workflows/neural-closure-hurdle-inner-replay.yml'
+      - 'phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs'
+      - 'phase2/tools/train-neural-closure-models.mjs'
+      - 'phase2/core/hurdle-v2-artifact-contract.mjs'
+      - 'phase2/core/hurdle-v2-runtime-bundle.mjs'
+      - 'phase2/core/neural-closure-contracts.mjs'
+      - 'phase2/core/temporal-lstm-hybrid.mjs'
+      - 'phase2/core/net-profitability-gates.mjs'
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: build224-hurdle-inner-only-archive-replay
+  cancel-in-progress: false
+
+jobs:
+  restore-rebuild-train:
+    name: Restore real Binance raw archive, rebuild cohort, Hurdle V2 inner-only
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout exact repair branch commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Check rebuild and trainer syntax
+        run: |
+          node --check phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs
+          node --check phase2/tools/train-neural-closure-models.mjs
+          node --check phase2/core/hurdle-v2-artifact-contract.mjs
+          node --check phase2/core/hurdle-v2-runtime-bundle.mjs
+          node --check phase2/core/net-profitability-gates.mjs
+
+      - name: Restore latest existing real Binance archive artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: radarx-build224-neural-closure-dataset-d1184380278b3da249f569ef06cf61b814c95998
+          path: artifacts/source
+          repository: ${{ github.repository }}
+          run-id: 50860040376
+          github-token: ${{ github.token }}
+
+      - name: Verify actual downloaded archive footprint (partial coverage is not full coverage)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d artifacts/source/raw
+          archive_count=$(find artifacts/source/raw -maxdepth 1 -type f -name '*.json.gz' | wc -l)
+          test "$archive_count" -ge 120
+          bytes=$(du -sb artifacts/source/raw | cut -f1)
+          echo "RESTORED_RAW_ARCHIVE_FILES=$archive_count"
+          echo "RESTORED_RAW_ARCHIVE_BYTES=$bytes"
+          echo "SOURCE_RUN_ID=50860040376"
+          echo "SOURCE_ARTIFACT_ID=17491372544"
+          echo "SOURCE_ARTIFACT_SHA256=b82a036dd92376e2e5974ca3ff75e19193fd8a38e7b69a3ccb57d5efca6de8e8"
+          echo "COVERAGE_SCOPE=PARTIAL_ARCHIVED_UNIVERSE_NOT_ALL_532_SYMBOLS"
+          find artifacts/source/raw -maxdepth 1 -type f -name '*.json.gz' | sort | head -25
+
+      - name: Rebuild chronological first-touch dataset from authentic archived candles
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          node --expose-gc phase2/tools/rebuild-neural-closure-dataset-from-raw.mjs \
+            --inputDir artifacts/source/raw \
+            --output artifacts/rebuilt/dataset.json \
+            --days 180 \
+            --minSymbols 40 \
+            --maxSymbols 1000 \
+            --minQuoteVolumeUsdt 750000 \
+            --sourceRunId 50860040376
+
+      - name: Verify rebuilt dataset file and record source fingerprints without scoring partitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s artifacts/rebuilt/dataset.json
+          stat -c 'REBUILT_DATASET_BYTES=%s' artifacts/rebuilt/dataset.json
+          sha256sum artifacts/rebuilt/dataset.json
+          echo "DATASET_REBUILT_FROM_ARCHIVE=YES"
+          echo "HOLDOUT_METRICS_READ=NO"
+
+      - name: Train Hurdle V2 on permitted inner data only
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          node --expose-gc phase2/tools/train-neural-closure-models.mjs \
+            --input artifacts/rebuilt/dataset.json \
+            --output artifacts/rebuilt/hurdle-v2-inner-only.json \
+            --researchStage TCN_LSTM_INNER \
+            --epochs 36 \
+            --maximumDrawdownPct 8 \
+            --roundTripCostBps 30
+
+      - name: Enforce inner-only report and locked holdout status
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report=JSON.parse(fs.readFileSync('artifacts/rebuilt/hurdle-v2-inner-only.json','utf8'));
+          const failures=[];
+          if(report.holdout?.status!=='LOCKED') failures.push('HOLDOUT_NOT_LOCKED');
+          if(report.holdout?.opened!==false) failures.push('HOLDOUT_OPENED');
+          if(report.holdout?.metrics_read!==false) failures.push('HOLDOUT_METRICS_READ');
+          if(report.holdout?.predictions_generated!==false) failures.push('HOLDOUT_PREDICTIONS_GENERATED');
+          if(report.holdout_values_used!==false) failures.push('HOLDOUT_VALUES_USED');
+          if(report.outer_validation_replay_started!==false) failures.push('OUTER_VALIDATION_STARTED');
+          if(report.paper_trading!==true||report.real_order_execution!==false) failures.push('PAPER_ONLY_POLICY_INVALID');
+          if(report.round_trip_cost_bps!==30) failures.push('ROUND_TRIP_COST_NOT_30_BPS');
+          if(!Number.isSafeInteger(report.dataset_row_count)||report.dataset_row_count<600) failures.push('DATASET_ROW_COUNT_INVALID');
+          if(!/^[a-f0-9]{64}$/.test(String(report.dataset_sha256||''))) failures.push('DATASET_SHA256_INVALID');
+          if(!report.hurdle_v2?.artifact_path) failures.push('HURDLE_V2_ARTIFACT_MISSING');
+          if(report.runtime_dependency_bundle?.status!=='EXPORTED_AND_FRESH_PROCESS_COMPOSITION_VERIFIED') failures.push('RUNTIME_BUNDLE_NOT_VERIFIED');
+          console.log(JSON.stringify({
+            status:report.status,
+            rows:report.dataset_row_count,
+            dataset_sha256:report.dataset_sha256,
+            split_counts:report.split_counts,
+            hurdle_v2:{
+              status:report.hurdle_v2?.qualification_status??null,
+              inner_qualified:report.hurdle_v2?.inner_qualified??false,
+              artifact:report.hurdle_v2?.artifact_path??null,
+              artifact_content_hash:report.hurdle_v2?.artifact_content_hash??null,
+              artifact_manifest_hash:report.hurdle_v2?.artifact_manifest_hash??null
+            },
+            holdout:report.holdout,
+            outer_validation_replay_started:report.outer_validation_replay_started,
+            failures
+          },null,2));
+          if(failures.length) process.exitCode=1;
+          NODE
+
+      - name: Upload rebuilt data, inner-only report, Hurdle V2 checkpoint and model artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radarx-build224-hurdle-inner-only-${{ github.sha }}
+          path: |
+            artifacts/rebuilt/
+            models/neural-closure/
+            reports/neural-closure/
+          if-no-files-found: ignore
+          retention-days: 30
