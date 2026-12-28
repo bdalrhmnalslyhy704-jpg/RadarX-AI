@@ -89,15 +89,39 @@ jobs:
             --minQuoteVolumeUsdt 750000 \
             --sourceRunId 50860040376
 
-      - name: Verify rebuilt dataset file and record source fingerprints without scoring partitions
-        shell: bash
+      - name: Verify rebuilt dataset file with bounded-memory streaming reader
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
-          set -euo pipefail
-          test -s artifacts/rebuilt/dataset.json
-          stat -c 'REBUILT_DATASET_BYTES=%s' artifacts/rebuilt/dataset.json
-          sha256sum artifacts/rebuilt/dataset.json
-          echo "DATASET_REBUILT_FROM_ARCHIVE=YES"
-          echo "HOLDOUT_METRICS_READ=NO"
+          node --input-type=module <<'NODE'
+          import {stat} from 'node:fs/promises';
+          import {readJsonObjectArrayStreaming} from './phase2/core/neural-closure-json-writer.mjs';
+          const path='artifacts/rebuilt/dataset.json';
+          const file=await stat(path);
+          if(!file.isFile()||file.size<1) throw new Error('REBUILT_DATASET_FILE_MISSING');
+          const parsed=await readJsonObjectArrayStreaming(path,'rows');
+          const data=parsed.metadata;
+          const failures=[];
+          if(!/^[a-f0-9]{64}$/.test(String(data.dataset_sha256||''))) failures.push('DATASET_SHA_MISSING');
+          if(!Number.isSafeInteger(Number(data.counts?.rows))||Number(data.counts.rows)!==parsed.rows.length) failures.push('DATASET_ROW_COUNT_MISMATCH');
+          if(parsed.rows.length<600) failures.push('REBUILT_ROW_COUNT_BELOW_600');
+          if(Number(data.counts?.included_symbols)<40) failures.push('REBUILT_SYMBOL_COUNT_BELOW_40');
+          if(Number(data.target?.take_profit_pct)!==3||Number(data.target?.stop_loss_pct)!==2) failures.push('TARGET_BARRIER_MISMATCH');
+          if(Number(data.target?.horizon_ms)!==14400000) failures.push('TARGET_HORIZON_MISMATCH');
+          if(data.holdout_opened!==false) failures.push('HOLDOUT_OPENED_DURING_REBUILD');
+          if(failures.length) throw new Error('REBUILT_DATASET_VERIFICATION_FAILED:'+failures.join(','));
+          console.log(JSON.stringify({
+            status:'REBUILT_AND_STREAM_VERIFIED',
+            dataset_sha256:data.dataset_sha256,
+            input_file_sha256:parsed.inputFileSha256,
+            bytes:file.size,
+            rows:parsed.rows.length,
+            symbols:data.counts.included_symbols,
+            source_raw_candles:data.data_quality?.raw_candle_count??null,
+            source_raw_bytes:data.archive_source?.source_raw_bytes??null,
+            holdout_opened:data.holdout_opened
+          },null,2));
+          NODE
 
       - name: Train Hurdle V2 on permitted inner data only
         env:
